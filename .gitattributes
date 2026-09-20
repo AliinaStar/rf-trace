@@ -1,0 +1,5 @@
+# Kaggle kernels run on Linux; keep LF everywhere so rendered scripts and configs match.
+* text=auto eol=lf
+*.png binary
+*.npy binary
+*.pt binary

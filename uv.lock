@@ -995,7 +995,7 @@ wheels = [
 ]
 
 [[package]]
-name = "rfyolo"
+name = "rftrace"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -1040,8 +1040,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "scipy", specifier = ">=1.11" },
     { name = "sigmf", specifier = ">=1.2.1" },
-    { name = "torch", marker = "extra == 'cpu'", specifier = "==2.5.1", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "rfyolo", extra = "cpu" } },
-    { name = "torchvision", marker = "extra == 'cpu'", specifier = "==0.20.1", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "rfyolo", extra = "cpu" } },
+    { name = "torch", marker = "extra == 'cpu'", specifier = "==2.5.1", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "rftrace", extra = "cpu" } },
+    { name = "torchvision", marker = "extra == 'cpu'", specifier = "==0.20.1", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "rftrace", extra = "cpu" } },
     { name = "ultralytics", marker = "extra == 'cpu'", specifier = "==8.3.40" },
     { name = "ultralytics", marker = "extra == 'kaggle'", specifier = "==8.3.40" },
 ]

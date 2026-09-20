@@ -1,4 +1,4 @@
-# rf-signal-detection
+# rf-trace
 
 Detecting RF emitters in spectrograms: IQ recordings -> STFT tiles -> YOLO.
 
@@ -10,7 +10,7 @@ tests on tiny fixtures. See [CLAUDE.md](CLAUDE.md) for the full loop.
 ```bash
 uv sync --extra cpu --extra dev
 uv run pytest
-uv run python -m rfyolo.train --config configs/debug.yaml --epochs 1 --fraction 0.02
+uv run python -m rftrace.train --config configs/debug.yaml --epochs 1 --fraction 0.02
 ```
 
 ## Running on Kaggle
