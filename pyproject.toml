@@ -56,7 +56,7 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 src = ["src", "tests", "scripts"]
-extend-exclude = ["notebooks"]
+extend-exclude = ["notebooks", "*.md"]
 
 [tool.jupytext]
 # Notebooks are authored as py:percent scripts; .ipynb is generated and git-ignored.
