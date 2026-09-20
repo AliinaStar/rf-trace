@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Data and run outputs are never committed: they live in Kaggle Datasets / kernel outputs.
+data/
+runs/
+models/
+wandb/
+*.pt
+*.npy
+*.sigmf-data
+
+# Rendered Kaggle kernels (generated from kaggle/*.j2)
+kaggle/_build/
+
+# Secrets
+.env
+kaggle.json
