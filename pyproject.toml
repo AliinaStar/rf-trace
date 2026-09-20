@@ -28,6 +28,9 @@ dev = [
     "ruff>=0.6",
     "jinja2>=3.1",
     "kaggle>=1.6.17",
+    "jupytext>=1.16",
+    "pre-commit>=3.7",
+    "pyyaml>=6",
 ]
 
 [build-system]
@@ -53,6 +56,13 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 src = ["src", "tests", "scripts"]
+extend-exclude = ["notebooks"]
+
+[tool.jupytext]
+# Notebooks are authored as py:percent scripts; .ipynb is generated and git-ignored.
+formats = "ipynb,py:percent"
+notebook_metadata_filter = "-all"
+cell_metadata_filter = "-all"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
