@@ -1,0 +1,49 @@
+# Flags PRs that touch shared surfaces (src/, contracts, fixtures) but have no approval.
+# On the free plan branch protection is unavailable for private repos, so this check is visible,
+# not blocking: merging a red one is a conscious breach of docs/workflow.md §6.
+name: review-guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: does the PR touch protected paths?
+        id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE" "$HEAD")
+          echo "$changed"
+          if echo "$changed" | grep -Eq '^(src/|tests/fixtures/|docs/contracts\.md$)'; then
+            echo "protected=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "protected=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: is there an approval from someone else?
+        if: steps.paths.outputs.protected == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          approvals=$(gh api "repos/${{ github.repository }}/pulls/$PR/reviews" \
+            --jq "[.[] | select(.state == \"APPROVED\" and .user.login != \"$AUTHOR\")] | length")
+          if [ "$approvals" -eq 0 ]; then
+            echo "::error::This PR changes src/, tests/fixtures/ or docs/contracts.md and has no approval from the other person (workflow.md §6)."
+            exit 1
+          fi
+          echo "approved by someone else: $approvals review(s)"
