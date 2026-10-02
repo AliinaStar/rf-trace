@@ -1,5 +1,4 @@
 # Shared surfaces: changes here need the other person's approve (docs/workflow.md §6).
-# TODO: add the second owner's handle once known.
-src/                @AliinaStar
-tests/fixtures/     @AliinaStar
-docs/contracts.md   @AliinaStar
+src/                @AliinaStar @MartaHrudzynska
+tests/fixtures/     @AliinaStar @MartaHrudzynska
+docs/contracts.md   @AliinaStar @MartaHrudzynska
