@@ -1,17 +1,19 @@
 # Copy to <run_id>.yaml. Keep keys; leave unknown values as null rather than deleting them.
-run_id: 2026-09-25-xx-det-example
-date: 2026-09-25
-who: xx                     # initials
-stage: 3                    # 0 = data/preconditions, 1..6 = pipeline stage, scenes
-question: what this run checks, one line
-commit: abc1234
-config: configs/det_example.yaml
-inputs:                     # Kaggle dataset versions or "tests/fixtures"
-  - rftrace-frames@v3
-data: RFUAV train/val       # human description of the data slice
-metrics:
-  mAP50: null
+# Field meanings and allowed values: docs/experiments/README.md. scripts/journal.py checks them.
+run_id: 2026-10-10-as-cls-vote   # = file name: YYYY-MM-DD-<who>-<stage>-<slug>
+date: 2026-10-10
+who: as                     # as (Alina) | mh (Marta)
+stage: 5                    # 0 checks | 1..6 pipeline stage | scenes | e2e
+question: does voting over a track beat single frames?   # one line, plain words
+commit: abc1234             # git SHA the run installed; required when done
+config: configs/cls_vote.yaml   # every setting of the run; required when done
+inputs:                     # exact data versions read (Kaggle dataset@version); required when done
+  - rftrace-tracks@v1
+metrics:                    # only the names allowed for this stage (README)
+  acc_frame: null
+  acc_vote: null
+  gain_pp: null
 baseline: null              # run_id this is compared against; null only for the first of its kind
-artifacts: kaggle:<user>/<kernel> or runs/<run_id>
-status: planned             # planned | done | failed | discarded | precondition
-conclusion: null            # what was seen and what it means; fill in even when it failed
+artifacts: null             # where outputs live: kaggle:<user>/<kernel> or a dataset version
+status: planned             # planned | done | failed | discarded
+conclusion: null            # what was seen and what it means; may be filled later

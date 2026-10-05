@@ -1,0 +1,218 @@
+# Roadmap
+
+Who builds what, in which order, and by when. The *why* is in [one-pager.md](one-pager.md), file
+formats are in [contracts.md](contracts.md), and how we work in the repo is in
+[workflow.md](workflow.md). Current results: [experiments.md](experiments.md).
+
+Every task is a GitHub issue under its milestone (`phase-0` … `phase-3`). Phase 0 and 1 issues
+are complete (why, steps, output, acceptance criteria, blockers, due date), and below there is
+only an index of them. Phase 2 tasks are still short cards here; they become full issues at the
+Phase 1 meeting (P1-8). New issues use the template in `.github/ISSUE_TEMPLATE/task.md`.
+
+## Dates
+
+Each phase ends with two fixed days:
+- **Meeting** (the second-to-last day): what got done, which decisions changed, the plan for the
+  next phase. Work is due **before** the meeting.
+- **Fix day** (the last day): fixes that come out of the meeting. Do not start new work then.
+
+| phase | starts | meeting | fix day |
+|---|---|---|---|
+| 0 — checks before we build | Mon 5 Oct | Wed 7 Oct (= go / no-go) | Thu 8 Oct |
+| 1 — tracer bullet: the whole chain, dumb but working | Fri 9 Oct | Mon 19 Oct | Tue 20 Oct |
+| 2 — make each stage good | Wed 21 Oct | Mon 16 Nov | Tue 17 Nov |
+| 3 — paper | Wed 18 Nov | Thu 26 Nov | Fri 27 Nov |
+| supervisor's edits | — | — | until Fri 11 Dec |
+
+There is one extra meeting on **Fri 30 Oct**: frame vs track on oracle tracks (P2-2). It is the
+first real answer to the main question.
+
+The schedule assumes coding with Claude Code. What it does not speed up: Kaggle GPU time
+(about 30 h/week per account), training reruns, and reading papers.
+
+## Scope
+
+**In:** RFUAV subset (≈ 8–12 models) · scene generator, 1–3 drones · detector (YOLO) · tracker ·
+track classifier: frame CNN + vote, then LSTM · stage 6 minimal (`model` level) · DroneDetect as an
+optional outside test.
+
+**Out:** LSTM vs Mamba comparison · unknown-drone detection (open-set) · training stage 6 at
+`device` level · DroneRFa / DroneRF / DroneRFb-DIR beyond related work · own hardware ·
+speed optimisation.
+
+**Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
+`device`-level fingerprint, if check 3 says RFUAV has several units per model · all 37 RFUAV
+models · Mamba instead of LSTM · venue comparison table (Alina).
+
+## Owners
+
+| | Marta | Alina |
+|---|---|---|
+| Phase 0 | Kaggle setup, data checks in RFUAV, RFUAV on Kaggle | Kaggle setup, literature checks |
+| Phase 1 | fixtures, stages 1–3 | Kaggle loop, dumb stages 4–6, pipeline, then generator v0 |
+| Phase 2 | YOLO on RFUAV + scenes, SNR evaluation, DroneDetect (optional) | generator, tracker v2, LSTM, stage 6 |
+
+Marta has more work in Phase 1, Alina in Phase 2. Marta's YOLO-on-scenes waits for the
+generator, so Alina starts generator v0 as soon as the dumb stages 4–6 are merged.
+
+## Decisions waiting on data
+
+These are things we cannot decide yet. In the docs, every sentence that depends on one of them
+carries its tag, e.g. **(D2)**. When a row is answered:
+
+1. write the answer into the "status" column;
+2. search the repo for the tag (`D2`) and rewrite every hit, starting with the places listed
+   under "rewrite";
+3. remove the tag from the rewritten text.
+
+The meeting at the end of each phase goes through this table. Nothing is lost as long as every
+row ends in "decided".
+
+| # | open question | answered by | what changes when we know | rewrite | status |
+|---|---|---|---|---|---|
+| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | open |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | open |
+| D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | open |
+| D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | open |
+| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | open |
+| D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | open |
+| D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | open |
+| D8 | SNR threshold X for requirement R1 | P2-2 | the exact wording of R1 | one-pager §6 R1 | open |
+| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `frame_votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`frame_votes`); one-pager §3; experiments README `acc_frame` | open |
+| D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | open, proposal in contracts |
+
+---
+
+## Phase 0 — checks before we build (5–7 Oct)
+
+Notebooks only, nothing in `src/`. Outcome: the check statuses in
+[one-pager §7](one-pager.md#7-checks-before-we-build-phase-0) and rows D1–D7 above are filled,
+plus a go / no-go. **Every task's steps, output and acceptance criteria are in its issue**; this
+table is the index.
+
+| code | issue | task | owner | due | blocked by |
+|---|---|---|---|---|---|
+| P0-0 | [#23](https://github.com/AliinaStar/rf-trace/issues/23) | Kaggle access for both | both | Mon 5 Oct | — |
+| P0-0b | [#25](https://github.com/AliinaStar/rf-trace/issues/25) | Install rftrace on Kaggle from the private repo | Alina | Tue 6 Oct | P0-0 |
+| P0-1 | [#2](https://github.com/AliinaStar/rf-trace/issues/2) | RFUAV recordings: how the signal looks (D1, D4, D9) | Marta | Tue 6 Oct | — |
+| P0-1b | [#26](https://github.com/AliinaStar/rf-trace/issues/26) | RFUAV inventory and the subset (D2, D3, D5) | Marta | Tue 6 Oct | — |
+| P0-2 | [#3](https://github.com/AliinaStar/rf-trace/issues/3) | RFUAV subset as a Kaggle dataset (D6) | Marta | Wed 7 Oct | P0-0, P0-1b |
+| P0-3 | [#4](https://github.com/AliinaStar/rf-trace/issues/4) | SMNet: is our main claim new? (D7) | Alina | Tue 6 Oct | — |
+| P0-3b | [#27](https://github.com/AliinaStar/rf-trace/issues/27) | Literature: trackers on RF, reference numbers | Alina | Wed 7 Oct | — |
+| P0-4 | [#5](https://github.com/AliinaStar/rf-trace/issues/5) | Phase 0 meeting: go / no-go | both | Wed 7 Oct | all above |
+
+---
+
+## Phase 1 — tracer bullet (9–19 Oct)
+
+Goal: every stage exists, every seam has a fixture, and one run goes end to end on Kaggle. The
+numbers are meaningless; what matters is that the measuring machine works. Tag `phase1-tracer`.
+
+**Every new training config starts with a smoke run**: 1 epoch on a handful of recordings, to see
+that it runs end to end and writes a valid `manifest.json`. Only then comes the full run. A
+smoke run is not logged in the journal.
+
+| code | issue | task | owner | due | blocked by |
+|---|---|---|---|---|---|
+| P1-1 | [#6](https://github.com/AliinaStar/rf-trace/issues/6) | Freeze the contracts (D3, D4, D9, D10) | Marta writes, Alina approves | Fri 9 Oct | P0-4 |
+| P1-1b | [#28](https://github.com/AliinaStar/rf-trace/issues/28) | Config and manifest schemas | Alina, Marta reviews | Mon 12 Oct | P1-1 |
+| P1-2 | [#7](https://github.com/AliinaStar/rf-trace/issues/7) | Fixtures: one recording through every seam | Marta | Tue 13 Oct | P1-1 |
+| P1-3 | [#8](https://github.com/AliinaStar/rf-trace/issues/8) | Stage 1: RFUAV reader + CLI | Marta | Tue 13 Oct | P1-1, P1-1b, P0-2 |
+| P1-6 | [#11](https://github.com/AliinaStar/rf-trace/issues/11) | Kaggle loop: one command per stage | Alina | Tue 13 Oct | P0-0b, P1-1b |
+| P1-3b | [#29](https://github.com/AliinaStar/rf-trace/issues/29) | Stage 2: STFT frames + CLI | Marta | Wed 14 Oct | P1-3 |
+| P1-5a | [#31](https://github.com/AliinaStar/rf-trace/issues/31) | Stage 4: greedy tracker | Alina | Wed 14 Oct | P1-1, P1-2 |
+| P1-4 | [#9](https://github.com/AliinaStar/rf-trace/issues/9) | Stage 3: oracle backend | Marta | Thu 15 Oct | P1-3b |
+| P1-5 | [#10](https://github.com/AliinaStar/rf-trace/issues/10) | Stage 5: frame CNN + vote | Alina | Thu 15 Oct | P1-5a, P1-2, P1-6 |
+| P1-4b | [#30](https://github.com/AliinaStar/rf-trace/issues/30) | Stage 3: YOLO baseline | Marta | Fri 16 Oct | P1-4, P1-6, P0-2 |
+| P1-5c | [#32](https://github.com/AliinaStar/rf-trace/issues/32) | Stage 6 stub + pipeline on fixtures | Alina | Fri 16 Oct | P1-5, P1-4 |
+| P1-7 | [#12](https://github.com/AliinaStar/rf-trace/issues/12) | First end-to-end run on Kaggle | both | Mon 19 Oct | P1-5c, P1-4b |
+| P1-8 | [#33](https://github.com/AliinaStar/rf-trace/issues/33) | Phase 1 meeting: decisions and Phase 2 issues | both | Mon 19 Oct | P1-7 |
+
+Alina may start the scene generator (P2-1) as soon as P1-5c is merged.
+
+---
+
+## Phase 2 — make each stage good (21 Oct – 16 Nov)
+
+One issue per study, one notebook per question. Code moves to `src/` by the
+[workflow §7](workflow.md#7-promoting-code-from-a-notebook-to-src) checklist. Stages 5–6 train on
+**oracle tracks** first, so they do not wait for the detector.
+
+### P2-1 · Scene generator v0 · Alina · start after P1-5c, due Tue 27 Oct
+- **In:** mix 1–3 recordings of the same split, with time shift, frequency shift, power ratio and
+  noise. Add empty scenes as negatives. Write `labels` with `source_record` and `gt_track_id` per
+  box ([contracts](contracts.md#scene-generator)).
+- **Done when:** a scenes dataset is on Kaggle and Marta can train on it.
+
+### P2-2 · Frame vs track on oracle tracks · both · meeting Fri 30 Oct
+- **In:** stage 3 `oracle` → stage 4 → stage 5 (`vote`) on RFUAV test + scenes; `acc_frame` vs
+  `acc_vote` at several SNR levels.
+- **Output:** journal entries, and X for requirement R1 (D8).
+- **Done when:** we know whether the gain exists. If it is ≈ 0, we discuss the fallback in that
+  meeting.
+
+### P2-3 · YOLO on RFUAV + scenes · Marta
+- **In:** fine-tune the detector on the subset + generator scenes, and compare with the P1-4
+  baseline.
+- **Done when:** a journal entry holds `map50` on real test recordings and on scenes.
+
+### P2-4 · SNR evaluation · Marta
+- **In:** one evaluation script for all stages, which gives accuracy as `{snr_db: value}`
+  (`*_by_snr` in the journal) plus a plot, **and** the required diagnostics per stage
+  ([experiments README](experiments/README.md#metrics-plainly)). Where the dataset has no SNR
+  level, it adds noise to a known one. It matches YOLO boxes to true boxes to give each track its
+  true answer (D10).
+- **Done when:** the P2-2 and P2-8 numbers come out of this script, not out of notebooks.
+
+### P2-5 · Tracker v2 · Alina
+- **In:** association by signal features (bandwidth, burst length, period), not only by
+  frequency distance, because hopping signals jump. A filter on `gaps`. `idf1` on scenes.
+- **Done when:** `idf1` is better than the greedy tracker, as recorded in the journal.
+
+### P2-6 · LSTM over tracks · Alina
+- **In:** the `lstm` backend for stage 5 over the frame CNN's per-frame features. It is trained
+  on oracle tracks, then checked on tracker output.
+- **Done when:** `acc_lstm` sits next to `acc_frame` and `acc_vote` in the journal.
+
+### P2-7 · Stage 6 minimal · Alina
+- **In:** a small 1D CNN on raw IQ pieces cut out for each detection of the track, and the pieces
+  vote (`fingerprint_level: model`). The `device` level stays a documented slot unless D2 says
+  otherwise.
+- **Done when:** one journal entry with `acc_fp`, honestly labelled "model-level fingerprint
+  baseline".
+
+### P2-8 · Main experiment · both · by the meeting on Mon 16 Nov
+- **In:** frame / vote / LSTM on YOLO detections + tracker v2, on scenes at ≥ 2 SNR levels, plus
+  `acc_e2e`. Together with P2-2 (oracle) this is the paper's main table. The gap between oracle
+  and YOLO shows how much the cascade loses.
+- **Done when:** the table is in the journal and both agree it is final.
+
+### P2-9 · DroneDetect · Marta · optional
+- **In:** a stage 1 reader for DroneDetect, then the main experiment on the shared models (D5),
+  with no retraining.
+- **Start only if** P2-8 is done at least 3 days before the meeting, and D5 found shared models.
+
+---
+
+## Phase 3 — paper (18–26 Nov)
+
+### P3-1 · Freeze results and write the paper · both
+- Freeze results with tag `paper-v1`. Every number in the text comes from the journal.
+- The draft lives in Google Docs (Drive).
+- After 27 Nov: supervisor's edits until 11 Dec.
+
+## Risks
+
+| risk | what we do |
+|---|---|
+| a task slips to the meeting day | there is no spare day any more (meeting + fix day). Say it in chat as soon as it is clear, not on the day |
+| recordings too short for tracks (D1) | fallback claim: accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
+| Kaggle GPU quota runs out | each person has her own quota; smoke run before every full run; small models first; never train on the laptop |
+| generator late → Marta blocked | generator v0 starts in Phase 1 and is the simplest possible sum of 2 recordings |
+| generator checked only on its own scenes | say so in the paper; real multi-signal test is in "Later" |
+| model learns the receiver, not the drone | `receiver` field in metadata; never mix datasets into one pool |
+| test frames leak into training | split by whole recording; generator scenes inherit the split |
+
+## Open
+
+- Venue, chosen once results exist (the comparison table is in "Later").
