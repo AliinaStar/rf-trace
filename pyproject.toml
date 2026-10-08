@@ -1,7 +1,7 @@
 [project]
 name = "rftrace"
 version = "0.1.0"
-description = "RF signal detection: IQ recordings -> spectrogram tiles -> YOLO"
+description = "UAV detection from RF control links: IQ -> STFT frames -> detector -> tracker -> per-track classifier -> fingerprint"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "numpy>=1.26,<3",

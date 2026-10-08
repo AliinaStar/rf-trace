@@ -1,14 +1,111 @@
 # Experiment journal
 
-One file per run, append-only. Files never conflict on merge and `run_id` needs no coordination.
-
-- `run_id` = file name = `YYYY-MM-DD-<initials>-<stage>-<slug>`, e.g. `2026-09-25-as-det-yolov8n-base`
-- machine fields (`commit`, `config`, `inputs`, `metrics`) are copied from the run's `manifest.json`
-- human fields (`baseline`, `conclusion`) are filled by whoever ran it, possibly later
-- failed runs are recorded too — "tried X, failed because Y" is Discussion material
-
-Never edit or delete old entries. `docs/experiments.md` is generated:
+One file per run, append-only. Never edit the numbers of an old entry or delete it. Copy
+[_template.yaml](_template.yaml), rename it to the `run_id`, fill it in, then run:
 
 ```bash
 uv run python scripts/journal.py
 ```
+
+The script checks every entry and rebuilds [../experiments.md](../experiments.md), which has two
+tables: **Current state** (the latest finished run per stage, so you can see where the project
+is) and **All runs**. If an entry breaks a rule, the script stops with a message, and CI fails
+for the same reason.
+
+## Fields
+
+| field | what it is | why we keep it |
+|---|---|---|
+| `run_id` | `YYYY-MM-DD-<who>-<stage>-<slug>`, same as the file name | unique without coordination |
+| `date` | day of the run | |
+| `who` | `as` (Alina) or `mh` (Marta), nothing else | |
+| `stage` | `0` checks · `1`–`6` pipeline stage · `scenes` generator · `e2e` whole chain | decides which metric names are allowed |
+| `question` | one plain line: what this run checks | the human description of the run |
+| `commit` | git SHA the Kaggle kernel installed | the exact code |
+| `config` | path to the YAML with every setting (STFT size, backend, learning rate…) | the exact settings |
+| `inputs` | exact data versions read, e.g. `rftrace-frames@v3` | the exact data. "RFUAV test" does not say which STFT made the frames; `@v3` does |
+| `metrics` | numbers, with names from the table below | |
+| `baseline` | `run_id` this run is compared against | without it a number means nothing |
+| `artifacts` | where outputs live: the Kaggle kernel, or a Kaggle dataset version for weights | big files stay on Kaggle (see below) |
+| `status` | `planned` · `done` · `failed` · `discarded` | |
+| `conclusion` | what we saw and what it means | may be filled a day later |
+
+`commit`, `config` and `inputs` together are what make a run reproducible, so they are required
+when `status: done`.
+
+**Statuses.**
+- `planned`: written before the run, so the idea is not lost.
+- `done`: finished, and the number is trusted.
+- `failed`: did not finish (crash, out of memory, Kaggle timeout), so there is no number.
+  Still write down why.
+- `discarded`: finished and gave a number, but later we found it cannot be trusted (a bug, test
+  data leaked into training, wrong config). The entry stays, so nobody quotes that number by
+  mistake.
+
+**Artifacts stay on Kaggle.** Weights and predictions are large, and the next stage's kernel reads
+them on Kaggle anyway. Downloading them to a laptop without a GPU gives nothing. Only
+`manifest.json` (a small receipt of the run) is pulled into `runs/<run_id>/`. Weights worth
+keeping are saved as a Kaggle *dataset* version, because kernel outputs can be overwritten by
+the next kernel version.
+
+## Metrics, plainly
+
+One main number per stage goes into the journal: the one we compare runs by. Every evaluation
+**also** computes the diagnostics below and saves them next to the run's outputs on Kaggle
+(`diagnostics/` in the kernel output, listed in `manifest.json`). They are not optional: the
+main number says *whether* a run is better, the diagnostics say *why*, and the paper needs them.
+
+| stage | required diagnostics |
+|---|---|
+| 3 detector | precision, recall, mAP@0.5:0.95, mAP per class, number of missed and false boxes |
+| 4 tracker | MOTA, ID switches, number of tracks per true transmitter, track length histogram |
+| 5, 6 classifiers | confusion matrix, accuracy per class, macro-F1 |
+| e2e | accuracy lost at each stage (oracle vs model, stage by stage) |
+| all | each of the above per SNR level, where SNR is known |
+
+| name | stage | the question it answers | how it is computed | good is |
+|---|---|---|---|---|
+| `map50` | 3 detector | does the detector find the signals and draw the boxes in the right place? | standard YOLO score; a box counts as found if it overlaps the true box by ≥ 50% | close to 1 |
+| `idf1` | 4 tracker | does the tracker keep each transmitter under one id without mixing them up? | share of detections that got the right track id | close to 1 |
+| `acc_frame` | 5 | how often is one frame, judged alone, given the right drone model? | correct frames / all frames, from `frame_votes` (per frame or per box: **D9**) | the baseline |
+| `acc_vote` | 5 | how often is a whole track right, if frames vote? | correct tracks / all tracks | > `acc_frame` |
+| `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks | > `acc_vote` |
+| `gain_pp` | 5 | how much does deciding per track help? | best track accuracy − `acc_frame`, in percentage points | > 2 |
+| `acc_fp` | 6 fingerprint | how often does the raw-signal model name the drone model right? | correct tracks / all tracks | reported |
+| `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | correct tracks / true drones in the recordings | reported |
+
+Any of these can also be given as a curve over noise level. Add `_by_snr` to the name and give a
+map from SNR in dB to the value, e.g. `acc_vote_by_snr: {0: 0.71, 10: 0.93}`.
+Stages `0`, `1`, `2` and `scenes` have no fixed names: write what the check measured.
+
+## Merging: why the table can conflict and how to fix it
+
+Each run is its own YAML file with a unique name. When Alina's branch adds one file and Marta's
+branch adds another, git simply keeps both, and there is never a conflict there.
+
+`experiments.md` is different: it is **one** file built from all YAMLs. If both branches added a
+run, both rebuilt the same table and changed the same lines in different ways, and git cannot
+choose. Do not fix the table by hand. After the merge all YAMLs are present, so rebuild it:
+
+```bash
+uv run python scripts/journal.py
+git add docs/experiments.md
+```
+
+CI rebuilds the table and fails if the committed one differs, so a forgotten rebuild cannot slip
+into `main`.
+
+**Step by step**, when GitHub says the PR "has conflicts" in `docs/experiments.md` (the merge
+button is grey):
+
+```bash
+git switch <your-branch>
+git pull origin main               # git stops: CONFLICT in docs/experiments.md
+uv run python scripts/journal.py   # overwrites the file with the right table from all YAMLs
+git add docs/experiments.md
+git commit --no-edit               # finishes the merge
+git push
+```
+
+The PR becomes mergeable. If any other file is also in conflict, that one needs a real look; only
+`experiments.md` can be fixed by rebuilding.

@@ -1,0 +1,261 @@
+# rftrace — the project on one page
+
+Version 0.3 · 2026-10-02 · replaces the Drive file `rftrace-one-pager.docx`.
+Start here. Then read [roadmap.md](roadmap.md) (who does what, by when) and
+[workflow.md](workflow.md) (how we work in the repo). Words in *italics* are in the
+[glossary](#11-glossary) at the end. Where the project is right now:
+[experiments.md](experiments.md), table "Current state".
+
+## 1. What we build
+
+A drone talks to its remote control over radio. We take open recordings of that radio
+traffic and build a program that answers, step by step: is a drone transmitting, where in the
+recording is its signal, and which drone model is it? Topic No. 10 of the department requires
+the whole chain, ending in an RF fingerprint classifier. The result is a scientific paper.
+The department's requirement is accuracy above 90%.
+
+We have no radio hardware and no GPU. All data comes from open datasets, and all training runs on
+Kaggle.
+
+## 2. The chain
+
+```
+recording ──1──> numbers ──2──> pictures ──3──> boxes ──4──> tracks ──5──> drone model
+                    │                                                         │
+                    └─────────────────────────────6───────────────────────────┴──> drone model, from raw signal
+```
+
+| # | stage | question it answers | in → out | owner |
+|---|---|---|---|---|
+| 1 | read | "what did the receiver record?" | dataset file → *IQ* array + metadata | Marta |
+| 2 | *STFT* | "what does the air look like over time?" | IQ → *spectrogram* *frames* (PNG) | Marta |
+| 3 | detector | "where in this picture is something transmitting?" | frame → boxes (*detections*) | Marta |
+| 4 | tracker | "which boxes in different frames are the same transmitter?" | detections → *tracks* | Alina |
+| 5 | track classifier | "which drone model is this track?" | track + its picture crops → model name | Alina |
+| 6 | *fingerprint* | "which drone model, judged from the raw radio signal instead of the picture?" | IQ cut out by the track → model name | Alina |
+| — | scene generator | "what if 2–3 drones fly at once?" | several recordings → one mixed recording | Alina |
+
+Each stage reads the previous stage's folder and writes its own. The file formats between
+stages are fixed in [contracts.md](contracts.md).
+
+### Two versions of stages 3, 5 and 6
+
+Each of these stages has two versions, and a switch in the config picks one. The output file
+looks the same either way, so the next stage does not care which one ran.
+
+| stage | version A | version B | what we train | why both versions exist |
+|---|---|---|---|---|
+| 3 | `oracle`: copies the right boxes from the dataset labels, no model | `yolo`: a real detector | YOLO | `oracle` lets Alina build the tracker before YOLO exists. Later, oracle vs YOLO shows how much the detector's mistakes cost |
+| 5 | `vote`: the frames vote, the majority wins | `lstm`: a model reads the frames in order | the frame CNN (both need it), then the LSTM | `vote` is not a placeholder: it is a row in the main table. LSTM shows whether the *order* of frames adds anything beyond counting |
+| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, which we probably do not have **(D2)**. Kept as a slot, not built |
+
+**Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
+the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
+vote. Stage 5 looks at the picture; stage 6 looks at the raw signal, so it gives a second opinion
+obtained another way. This `model` version is built in any case. Whether the `device` version
+becomes possible too depends on the data **(D2)**.
+
+A tag like **(D2)** marks text that depends on a question we can only answer from the data. The
+list of these questions, and of the places to rewrite once each is answered, is in
+[roadmap.md, "Decisions waiting on data"](roadmap.md#decisions-waiting-on-data).
+
+**Why LSTM and not GRU.** Both are recurrent networks that read a sequence step by step. GRU has
+two gates and about a quarter fewer weights; LSTM has three gates and a separate memory cell.
+On short sequences like ours (tens of frames), comparisons in the literature find no consistent
+winner. GRU's saving does not matter here, because the LSTM reads small feature vectors, not
+pictures: it trains in minutes, while hours go into the frame CNN. LSTM is the default because
+it is the usual baseline in RF papers, which makes our numbers easier to compare. In PyTorch the
+two are interchangeable, so `classify.cell: gru` is one config line if we want a single extra
+run.
+
+## 3. The idea we test
+
+Published systems look at **one frame** and decide **(D7)**. We follow the signal over **many frames**
+(a track) and decide once for the whole track. Our claim: the track decision is more accurate,
+especially when several signals overlap.
+
+Example. A track has 5 frames. The frame classifier says *Mini 3, Mini 3, Mavic, Mini 3, Mavic*.
+- **Per frame**, 3 of 5 answers are right, so the accuracy is 60%. This is the baseline.
+- **Vote over the track:** the answer is Mini 3. One answer for the whole track, and it is right.
+- **LSTM over the track:** also sees the order, for example how the signal hops in frequency
+  and how regular its bursts are, which no single frame shows.
+
+All three come from the same frame classifier, so the baseline costs no extra training.
+
+### The gain, the main number
+
+**Gain = track accuracy − frame accuracy**, measured on the same test tracks with the same model.
+It is given in *p.p.*
+
+> The test set has 1 000 frames, and 780 are named right on their own: frame accuracy 78%.
+> Those frames form 50 tracks, and the vote gets 43 right: track accuracy 86%.
+> Gain = 86 − 78 = **+8 p.p.**
+
+Both numbers come from one file: frame accuracy from `frame_votes` (one vote per
+frame or per box, **D9**), track accuracy from
+`type_pred` ([contracts](contracts.md#seam-5--6-and-1--6-results)). Gain ≥ 2 p.p., stable over
+repeated runs, means the idea works.
+
+The scene generator matters because open recordings contain one drone at a time. It
+is a tool we need, not the headline: mixing recordings together (mixup) is already published
+(SMNet), so the paper must say what ours does differently **(D7)**.
+
+## 4. Data
+
+- **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
+  from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
+  these rules:
+  1. the recordings have boxes (where the signal is), or boxes can be drawn by a threshold **(D3)**;
+  2. at least 3 recordings per model, so train / val / test each get whole recordings;
+  3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
+     task is not trivial, plus 2–3 clearly different models;
+  4. where possible, models that DroneDetect also has **(D5)**. Without shared models, a test on
+     DroneDetect is impossible, because the classifier only knows RFUAV's models.
+
+  Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
+  Kaggle disk and GPU hours **(D6)**. All 37 are a "maximum" goal if time remains.
+- **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
+  one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
+  as negatives.
+- **DroneDetect** is optional and serves as the outside test. It was recorded on a different
+  receiver (BladeRF), with one drone per recording and real Wi-Fi/Bluetooth interference. It has
+  raw IQ, so it can go through the whole chain. It is used for testing only, never for training,
+  and only if the main experiment is done early.
+- **Later, if time is left:** real recordings with several signals at once (Mendeley 2.4 GHz
+  set or Glüge 2026). These have drone + Wi-Fi + Bluetooth together with natural noise, but
+  still one drone, and possibly only pictures without raw IQ. We know of no open recording with
+  several *drones* at once, which is why the generator exists.
+
+Each dataset is split into train/test on its own, by whole recordings: frames from one recording
+never land in both. Numbers are never averaged across datasets.
+
+### What we train on, in which order
+
+| when | what is trained | on what |
+|---|---|---|
+| Phase 1 | YOLO baseline, frame CNN | single-drone RFUAV recordings (frames, crops) |
+| Phase 2, first | frame CNN + LSTM | **oracle tracks** from RFUAV, so they do not wait for YOLO |
+| Phase 2, once the generator exists | YOLO fine-tuned; frame CNN + LSTM retrained | RFUAV + generator scenes (1–3 drones) |
+| main experiment | nothing new: evaluation only | test recordings + test scenes, at two SNR levels |
+| optional | nothing: evaluation only | DroneDetect |
+
+## 5. What we measure
+
+One main number per stage. Full definitions and names for the journal:
+[experiments/README.md](experiments/README.md#metrics-plainly).
+
+| metric | what it shows, plainly | stage | target |
+|---|---|---|---|
+| mAP | how well the detector draws boxes around signals (1 = perfect) | 3 | as high as we get |
+| IDF1 | how rarely the tracker mixes up whose signal is whose (1 = never) | 4 | as high as we get |
+| accuracy per frame | % of single frames where the model is named correctly | 5 | measured, it is the baseline |
+| accuracy per track | % of tracks where the model is named correctly (vote, then LSTM) | 5 | **> 90%** |
+| gain | track accuracy minus frame accuracy (§3) | 5 | **≥ 2 p.p., the main result** |
+| accuracy vs SNR | the same accuracies, as a curve over noise level | 5 | shown, no target |
+| fingerprint accuracy | % of tracks named correctly from the raw signal | 6 | shown, no target |
+| end-to-end accuracy | accuracy of the whole chain, recording in, model name out | all | shown, no target |
+| processing time | seconds per stage per second of recording, logged by every run | all | shown, no target |
+
+**SNR level** means how much stronger the signal is than the noise, in dB. At +10 dB the signal
+is clearly visible. At 0 dB signal and noise are equally strong. At −10 dB the signal is weaker
+than the noise and barely visible. RFUAV has recordings from −20 to +20 dB in steps of 2 dB.
+"At least two SNR levels" means every number is given, for example, at +10 dB (easy) and at
+0 dB (hard).
+
+Why the >90% goes on the track and not on the whole chain: errors multiply. Four stages at 92%
+each give about 72% end to end. We report that number honestly, but separately.
+
+### What others reported (orientation; P0-3 verifies)
+
+| paper | what | number |
+|---|---|---|
+| CV-CNN (Sensors 2026), DroneRFa, 25 classes | frame classification accuracy | 100% clean · 45.9% at −15 dB · 15.6% at −20 dB |
+| Li et al. (arXiv:2505.18167), DroneRFa | YOLO detection at −15…+15 dB | IoU ≈ 0.65, recall ≈ 0.70 |
+| RFUAV (arXiv:2503.09033) | two-stage YOLO + ResNet, accuracy over SNR | to fill in P0-3 |
+| SMNet (IEEE TCCN 2025) | multi-drone classification | to fill in P0-3 |
+
+Nobody reaches 90% at −20 dB, so the SNR threshold in R1 matters.
+
+## 6. Requirements
+
+- **R1.** Track-level accuracy of the drone model > 90% on the RFUAV subset, at SNR ≥ X dB.
+  We fix X after the first oracle run (task P2-2), from the curve **(D8)**.
+- **R2.** Gain of track over frame ≥ 2 p.p., stable across repeated runs. If it is lower or
+  unstable, the hypothesis is rejected, and we still report it.
+- **R3.** All numbers are given on mixed scenes and at least at two SNR levels.
+- **R4.** All six stages run end to end, and the end-to-end number is reported.
+- **R5.** Every number in the paper has a journal entry in `docs/experiments/` with a commit and a
+  config.
+
+## 7. Checks before we build (Phase 0)
+
+If check 1 fails, the track idea does not make sense. Check 2 failing only makes the tracker
+easier. Open decisions that depend on these checks are listed in
+[roadmap.md, "Decisions waiting on data"](roadmap.md#decisions-waiting-on-data).
+
+| # | check | passes if | status | who |
+|---|---|---|---|---|
+| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | not checked | Marta |
+| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | not checked | Marta |
+| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | not checked | Marta |
+| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | not checked | Marta |
+| 5 | SMNet does not already decide per track | stated after reading it fully | not checked | Alina |
+| 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | probably yes | Alina |
+
+Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
+The number of frames depends on the frame length, which Marta also proposes in Phase 0 **(D4)**.
+
+**Fallback if check 1 fails (D1):** the chain is built anyway, because the topic requires it. Only the
+paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
+measured by swapping each stage for its oracle version, and needs no new models.
+
+## 8. What counts as success
+
+- **Minimum:** all six stages run end to end, and the gain number exists, even if it is zero.
+- **Normal:** gain ≥ 2 p.p., track accuracy > 90%, paper submitted.
+- **Maximum:** the result also holds on DroneDetect without retraining.
+
+## 9. What we do not do
+
+- No own hardware, no own recordings.
+- No speed optimisation and no real-time claim. Processing time is logged, though (§5).
+- No LSTM-vs-Mamba comparison. Stage 5 uses one sequence model, an LSTM.
+- No unknown-drone detection (open-set).
+- Stage 6 is not taken beyond a minimal, honestly labelled version.
+- No claims about autonomous drones or drones on fibre-optic control, which have no radio link
+  to catch.
+
+## 10. Where things are
+
+| what | where |
+|---|---|
+| tasks and dates | [roadmap.md](roadmap.md), GitHub milestones `phase-0`…`phase-3` |
+| file formats between stages | [contracts.md](contracts.md) |
+| results so far | [experiments.md](experiments.md) |
+| how to log a run, metric names | [experiments/README.md](experiments/README.md) |
+| how we work (branches, Kaggle, review) | [workflow.md](workflow.md) |
+| paper draft | Google Docs (Drive) |
+
+## 11. Glossary
+
+| term | meaning |
+|---|---|
+| IQ | the raw output of a radio receiver: a long list of complex numbers, millions per second |
+| sample rate | how many IQ numbers per second (RFUAV: 100 million) |
+| STFT | the maths that turns IQ into a spectrogram |
+| spectrogram | a picture of the air: x = time, y = frequency, brightness = power |
+| frame | one fixed-length slice of the spectrogram, saved as one PNG and fed to the detector |
+| burst | one short radio transmission, a bright spot on the spectrogram |
+| FHSS | frequency hopping: the remote control jumps between frequencies many times a second |
+| detection | one box on one frame: "something transmits here, at this time and frequency" |
+| track | detections from several frames joined because they come from the same transmitter |
+| SNR | signal-to-noise ratio in dB; 0 dB = signal as strong as the noise, negative = weaker |
+| fingerprint | small hardware quirks in a transmitter's signal that identify it (укр. «радіовідбиток») |
+| oracle | a fake stage that returns the right answer from labels; lets later stages start early |
+| fixture | one tiny real example of every file format, committed to git, used by tests |
+| seam / contract | the file format between two stages ([contracts.md](contracts.md)) |
+| baseline | the simple method we compare against; here, the per-frame decision |
+| LSTM / GRU | neural networks that read a sequence step by step and remember what came before |
+| mAP | detector quality score from 0 to 1 |
+| IDF1 | tracker quality score from 0 to 1 |
+| p.p. | percentage points: 85% → 88% is +3 p.p. |
