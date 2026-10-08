@@ -211,7 +211,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 | generator late → Marta blocked | generator v0 starts in Phase 1 and is the simplest possible sum of 2 recordings |
 | generator checked only on its own scenes | say so in the paper; real multi-signal test is in "Later" |
 | model learns the receiver, not the drone | `receiver` field in metadata; never mix datasets into one pool |
-| test frames leak into training | split by whole recording; generator scenes inherit the split |
+| test frames leak into training | split by whole session; generator scenes inherit the split |
 
 ## Open
 
