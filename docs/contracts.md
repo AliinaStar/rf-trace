@@ -26,6 +26,8 @@ person's tests are what catch it. See [workflow.md](workflow.md) §3.
   helper field, not the main one.
 - Frames are numbered from 0 within one recording.
 - One recording = one `record_id`, unchanged through every stage.
+- `split` is assigned per session, never per recording or frame; see
+  [Recording and session](#recording-and-session).
 - STFT settings are written into the metadata of every product, otherwise pixels cannot be
   turned back into Hz and seconds.
 - Each stage writes into folders named by `record_id`. Nothing is overwritten in place.
@@ -82,7 +84,8 @@ data/raw/<record_id>.json    metadata, below
 | `duration` | float, s | |
 | `snr_db` | float \| null | SNR if known (RFUAV gives it, or we add noise to a known level) |
 | `interference` | `none` \| `bt` \| `wifi` \| `bt+wifi` \| null | DroneDetect file code `00/01/10/11` |
-| `split` | `train` \| `val` \| `test` | assigned per recording, never per frame |
+| `session_id` | str | the capture this recording was cut from, e.g. `rfuav-mini3-s02`; equals `record_id` when the dataset does not cut captures |
+| `split` | `train` \| `val` \| `test` | assigned per session, never per recording or frame |
 | `labels` | object | below |
 
 `labels`:
@@ -104,6 +107,23 @@ generator scenes: they tell which box belongs to which drone. For a real single-
 every box has `gt_track_id = 0`.
 
 The raw file is never deleted after the spectrogram is made, because stage 6 returns to it.
+
+### Recording and session
+
+| term | what it is | field | role |
+|---|---|---|---|
+| recording | one IQ file as the dataset ships it (RFUAV: one 1 s slice of a capture) | `record_id` | unit of processing: every stage reads and writes per recording |
+| session | one continuous capture that recordings were cut from (RFUAV: one archive) | `session_id` | unit of splitting: all recordings of a session share one `split` |
+
+Neighbouring slices of one capture are the same drone in the same air a second apart. If one
+lands in train and the next in test, test data leaks into training. So `split` is assigned per
+session, and "at least 3 per model" in the subset rules counts sessions.
+
+- DroneDetect ships whole captures, so there `session_id = record_id`.
+- A generator scene is its own session (`session_id = record_id`) and inherits the split of
+  its source sessions.
+- Open: are RFUAV's SNR levels separate captures, or one capture with noise added? If added,
+  all SNR variants of a capture are one session. To check in P0-1b (#26).
 
 ## Seam 2 → 3: spectrogram frames
 
@@ -210,6 +230,6 @@ sources differ.
 - Mixing parameters: time shift, frequency shift, power ratio, noise level. They are written into
   `labels`.
 - Every box keeps `source_record` and `gt_track_id`.
-- A scene inherits the split of its source recordings, and recordings from different splits are
+- A scene inherits the split of its source sessions, and sessions from different splits are
   never mixed. Otherwise test data leaks into training.
 - Resampling (e.g. DroneDetect 60 MS/s ↔ RFUAV 100 MS/s) happens only inside the generator.

@@ -106,7 +106,8 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
   1. the recordings have boxes (where the signal is), or boxes can be drawn by a threshold **(D3)**;
-  2. at least 3 recordings per model, so train / val / test each get whole recordings;
+  2. at least 3 sessions per model, so train / val / test each get whole sessions
+     ([contracts: recording and session](contracts.md#recording-and-session));
   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
      task is not trivial, plus 2–3 clearly different models;
   4. where possible, models that DroneDetect also has **(D5)**. Without shared models, a test on
@@ -126,8 +127,8 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
   still one drone, and possibly only pictures without raw IQ. We know of no open recording with
   several *drones* at once, which is why the generator exists.
 
-Each dataset is split into train/test on its own, by whole recordings: frames from one recording
-never land in both. Numbers are never averaged across datasets.
+Each dataset is split into train/test on its own, by whole sessions: recordings and frames from
+one session never land in both. Numbers are never averaged across datasets.
 
 ### What we train on, in which order
 
@@ -244,6 +245,8 @@ measured by swapping each stage for its oracle version, and needs no new models.
 | sample rate | how many IQ numbers per second (RFUAV: 100 million) |
 | STFT | the maths that turns IQ into a spectrogram |
 | spectrogram | a picture of the air: x = time, y = frequency, brightness = power |
+| recording | one IQ file, `record_id`; unit of processing ([contracts](contracts.md#recording-and-session)) |
+| session | one continuous capture recordings were cut from, `session_id`; unit of splitting ([contracts](contracts.md#recording-and-session)) |
 | frame | one fixed-length slice of the spectrogram, saved as one PNG and fed to the detector |
 | burst | one short radio transmission, a bright spot on the spectrogram |
 | FHSS | frequency hopping: the remote control jumps between frequencies many times a second |
