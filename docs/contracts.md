@@ -2,7 +2,7 @@
 
 **Draft v0.1** · 2026-10-02 · ported from the Drive file `rftrace-contracts.docx` and extended.
 This version is frozen in task P1-1 ([roadmap](roadmap.md)) and implemented as pydantic models in
-`src/rftrace/contracts/`. Until then, fields marked *TBD* may still move.
+`src/rftrace/contracts.py`. Until then, fields marked *TBD* may still move.
 
 A tag like **(D2)** marks text that depends on an open question in
 [roadmap, "Decisions waiting on data"](roadmap.md#decisions-waiting-on-data). When that

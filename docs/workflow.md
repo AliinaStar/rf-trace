@@ -71,7 +71,8 @@ run = lambda iq, meta: classify(track(detect(stft(iq, meta))))                  
 ## 3. Contracts and fixtures
 
 Seam formats are described in [contracts.md](contracts.md) (draft until task P1-1) and
-implemented as pydantic models in `src/rftrace/contracts/`. The **executable** version of every contract is `tests/fixtures/`:
+implemented as pydantic v2 models in `src/rftrace/contracts.py`, each with `extra="forbid"` so a
+misspelled or unknown field fails on read. The **executable** version of every contract is `tests/fixtures/`:
 
 - one short real record pushed through every seam: `raw/`, `frames/`, `detections.csv`,
   `tracks.json`, `results.json` — about 1 MB, committed to git;

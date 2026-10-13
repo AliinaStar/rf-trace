@@ -24,7 +24,7 @@ Gate before every commit: `ruff check`, `ruff format --check`, `pytest`.
 |---|---|---|
 | exploration | `notebooks/<stage>/NN_<initials>_<topic>.py` (py:percent; `.ipynb` ignored) | no |
 | chain code | `src/rftrace/<stage>/` | yes |
-| seam formats | `src/rftrace/contracts/` + `docs/contracts.md` + `tests/fixtures/` | yes, both people |
+| seam formats | `src/rftrace/contracts.py` + `docs/contracts.md` + `tests/fixtures/` | yes, both people |
 | run configs | `configs/<stage>_<what>.yaml` | no |
 | run records | `docs/experiments/<run_id>.yaml` (append-only) | no |
 | Kaggle kernels | `kaggle/*.j2` -> `kaggle/_build/` (ignored) | — |

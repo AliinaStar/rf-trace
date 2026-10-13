@@ -7,7 +7,7 @@ dependencies = [
     "numpy>=1.26,<3",
     "scipy>=1.11",
     "pyyaml>=6",
-    "pydantic>=2.7",
+    "pydantic>=2.7,<3",
     "sigmf>=1.2.1",
     "pillow>=10",
 ]
