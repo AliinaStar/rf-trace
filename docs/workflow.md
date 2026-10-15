@@ -51,6 +51,9 @@ Rules that make this work:
 
 - **Only the CLI writes stage folders.** Notebooks read them and write to `runs/` or scratch.
   Otherwise nobody remembers what produced `detections/`.
+- **Source downloads are not stage folders.** Archives fetched from a dataset's own source, and
+  what is unpacked or listed from them, go to `data/<source>/` (e.g. `data/rfuav/`), never into
+  the stage folders above. Notebooks may write there.
 - Stages are **idempotent per `record_id`**: a rerun skips records whose output exists. A crash on
   record 40 means rerun, not repair.
 - Nothing is overwritten in place. A format change means regenerating the folder, not patching it.
