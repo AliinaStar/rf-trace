@@ -47,13 +47,13 @@ looks the same either way, so the next stage does not care which one ran.
 |---|---|---|---|---|
 | 3 | `oracle`: copies the right boxes from the dataset labels, no model | `yolo`: a real detector | YOLO | `oracle` lets Alina build the tracker before YOLO exists. Later, oracle vs YOLO shows how much the detector's mistakes cost |
 | 5 | `vote`: the frames vote, the majority wins | `lstm`: a model reads the frames in order | the frame CNN (both need it), then the LSTM | `vote` is not a placeholder: it is a row in the main table. LSTM shows whether the *order* of frames adds anything beyond counting |
-| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, which we probably do not have **(D2)**. Kept as a slot, not built |
+| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, and RFUAV cannot tell units apart. Kept as a slot, not built |
 
 **Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
 the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
 vote. Stage 5 looks at the picture; stage 6 looks at the raw signal, so it gives a second opinion
-obtained another way. This `model` version is built in any case. Whether the `device` version
-becomes possible too depends on the data **(D2)**.
+obtained another way. Only this `model` version is built: RFUAV has no device ids, so the
+`device` version would need another dataset.
 
 A tag like **(D2)** marks text that depends on a question we can only answer from the data. The
 list of these questions, and of the places to rewrite once each is answered, is in

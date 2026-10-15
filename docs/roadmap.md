@@ -41,7 +41,7 @@ optional outside test.
 speed optimisation.
 
 **Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
-`device`-level fingerprint, if check 3 says RFUAV has several units per model · all 37 RFUAV
+`device`-level fingerprint, on a dataset with device ids (RFUAV has none) · all 37 RFUAV
 models · Mamba instead of LSTM · venue comparison table (Alina).
 
 ## Owners
@@ -71,7 +71,7 @@ row ends in "decided".
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
 | D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | open |
-| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | open |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: unknown. `SerialNumber` is a pack number, not a device id, and there is no other source (#26), so stage 6 stays at `model` |
 | D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | open |
 | D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | open |
 | D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | open |
@@ -176,8 +176,8 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 
 ### P2-7 · Stage 6 minimal · Alina
 - **In:** a small 1D CNN on raw IQ pieces cut out for each detection of the track, and the pieces
-  vote (`fingerprint_level: model`). The `device` level stays a documented slot unless D2 says
-  otherwise.
+  vote (`fingerprint_level: model`). Each piece is shifted to the centre of its signal first. The
+  `device` level stays a documented slot: RFUAV has no device ids.
 - **Done when:** one journal entry with `acc_fp`, honestly labelled "model-level fingerprint
   baseline".
 
@@ -211,8 +211,11 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 | generator late → Marta blocked | generator v0 starts in Phase 1 and is the simplest possible sum of 2 recordings |
 | generator checked only on its own scenes | say so in the paper; real multi-signal test is in "Later" |
 | model learns the receiver, not the drone | `receiver` field in metadata; never mix datasets into one pool |
-| test frames leak into training | split by whole session; generator scenes inherit the split |
+| test frames leak into training | split by whole session; generator scenes inherit the split; `in_session` models reported apart ([contracts](contracts.md#splitting-rfuav)) |
+| model learns the centre frequency, not the drone | random frequency shift ≥ ±20 MHz on train; leak check with a logistic regression on frequency alone ([contracts](contracts.md#seam-2--3-spectrogram-frames)) |
 
 ## Open
 
 - Venue, chosen once results exist (the comparison table is in "Later").
+- Two split questions from PR #36 (YUNZHUO H12/H16/H30 with 4 slices; choosing the test session
+  by serial or by SNR): see [contracts, Splitting RFUAV](contracts.md#splitting-rfuav).
