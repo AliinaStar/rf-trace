@@ -39,9 +39,13 @@ from pathlib import Path, PurePosixPath
 from huggingface_hub import HfApi, hf_hub_download
 
 REPO_ID = "kitofrank/RFUAV"
-SEVENZ = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
+SEVENZ = shutil.which("7z") or shutil.which("7za")
+if SEVENZ is None and Path(r"C:\Program Files\7-Zip\7z.exe").exists():
+    SEVENZ = r"C:\Program Files\7-Zip\7z.exe"
+if SEVENZ is None:
+    raise RuntimeError("7-Zip not found: install it (7z / p7zip) or put it on PATH")
 
-DOWNLOAD = True  # True: download every archive in `todo` (about 109 GB for all 37)
+DOWNLOAD = False  # True: download every archive in `todo` (about 109 GB for all 37)
 INCLUDE_VALIDATION = False  # True: also ValidationSet_5Drones/ (about 162 GB)
 WANT: list[str] | None = None  # e.g. ["DJI MINI3"]; None = all
 KEEP = {"DJI MINI4 PRO", "YUNZHUO H16"}  # used by notebook 01: do not delete after listing

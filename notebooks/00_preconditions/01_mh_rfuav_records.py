@@ -36,22 +36,19 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import yaml
 from huggingface_hub import hf_hub_download
 from scipy import ndimage
 
 REPO_ID = "kitofrank/RFUAV"
-SEVENZ = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
+SEVENZ = shutil.which("7z") or shutil.which("7za")
+if SEVENZ is None and Path(r"C:\Program Files\7-Zip\7z.exe").exists():
+    SEVENZ = r"C:\Program Files\7-Zip\7z.exe"
+if SEVENZ is None:
+    raise RuntimeError("7-Zip not found: install it (7z / p7zip) or put it on PATH")
 SHOW = False  # True in the interactive window; False for a run from the terminal
 
 CHUNK = 4096  # FFT rows per step; keeps memory small. Must be divisible by every `pool` below.
-
-# Measurement settings (our choices).
-BURST_MARGIN_DB = 10.0  # a burst is in-band power above (5th percentile + this)
-BURST_MIN_GAP_S = 100e-6  # gaps shorter than this are merged into one burst
-BURST_MIN_DUR_S = 100e-6  # shorter bursts are dropped
-BLOB_MARGIN_DB = 12.0  # a blob is a connected area above (median + this) on the spectrogram
-BLOB_MIN_AREA = 12  # cells; smaller blobs are dropped
-FRAME_LENGTHS_MS = (5, 10, 20, 100)
 
 
 def repo_root() -> Path:
@@ -70,7 +67,23 @@ FIGS = ROOT / "runs" / "p0-1_records"
 for _d in (RAW, CACHE, FIGS):
     _d.mkdir(parents=True, exist_ok=True)
 
-results: dict = {}
+# Measurement settings (our choices), read from the run config so the journal entry's
+# `config` is what was actually used.
+CONFIG = yaml.safe_load(
+    (ROOT / "configs" / "chk_rfuav_records.yaml").read_text(encoding="utf-8")
+)
+_m = CONFIG["measurement"]
+BURST_MARGIN_DB = float(_m["burst_margin_db"])  # in-band power above (5th percentile + this)
+BURST_MIN_GAP_S = _m["burst_min_gap_us"] / 1e6  # shorter gaps are merged into one burst
+BURST_MIN_DUR_S = _m["burst_min_dur_us"] / 1e6  # shorter bursts are dropped
+BLOB_MARGIN_DB = float(_m["blob_margin_db"])  # connected area above (median + this)
+BLOB_MIN_AREA = int(_m["blob_min_area_cells"])  # cells; smaller blobs are dropped
+FRAME_LENGTHS_MS = tuple(_m["frame_lengths_ms"])
+H16_BAND_MHZ = tuple(_m["h16_band_mhz"])  # read off the zoom picture
+H16_MAIN_MIN_MS = float(_m["h16_main_min_ms"])  # shorter bursts are separate components
+MINI4_VIDEO_BAND_MHZ = tuple(_m["mini4_video_band_mhz"])  # wide, steady band on the zoom
+
+results: dict = {"config": CONFIG}
 
 # %% [markdown]
 # ## Getting the files
@@ -136,6 +149,10 @@ EXTRA_XML = {
     "h16": ("YUNZHUO H16", r"YUNZHUO H16\pack2.xml"),
     "mini4": ("DJI MINI4 PRO", r"DJI MINI4 PRO\VTSBW=20\pack2.xml"),
 }
+# The config lists the same records (with forward slashes); keep the two in step.
+assert [
+    (r["archive"].removesuffix(".rar"), r["pack_xml"], r["slice"]) for r in CONFIG["records"]
+] == [(r.archive, r.xml.replace("\\", "/"), r.iq.replace("\\", "/")) for r in RECS.values()]
 
 for key, rec in RECS.items():
     rar = fetch(rec.archive)
@@ -232,6 +249,8 @@ def describe(b: np.ndarray, min_ms: float | None = None) -> dict:
     """Duration and start-to-start period of bursts (optionally only those >= min_ms)."""
     dur = (b[:, 1] - b[:, 0]) * 1e3
     sel = b if min_ms is None else b[dur >= min_ms]
+    if len(sel) < 2:
+        return {"bursts_all": int(len(b)), "bursts_used": int(len(sel))}
     d = (sel[:, 1] - sel[:, 0]) * 1e3
     per = np.diff(sel[:, 0]) * 1e3
     vals, cnt = np.unique(per.round(1), return_counts=True)
@@ -325,9 +344,6 @@ S, dt = spectrogram_db(iq, FS, 0.0, 0.010, nfft=512)
 plot_spectrogram(S, dt, 0.0, FS, FC, "ms", "h16_zoom_10ms.png")
 
 # %%
-H16_BAND_MHZ = (2426, 2444)  # read off the zoom picture
-H16_MAIN_MIN_MS = 2.5  # bursts shorter than this are separate, short components
-
 db, dt = band_power_db(iq, FS, FC, *H16_BAND_MHZ, t1=T)
 b = find_bursts(db, dt)
 h16 = {
@@ -364,8 +380,6 @@ S, dt = spectrogram_db(iq, FS, 0.0, 0.010, nfft=512)
 plot_spectrogram(S, dt, 0.0, FS, FC, "ms", "mini4_zoom_10ms.png")
 
 # %%
-MINI4_VIDEO_BAND_MHZ = (2445, 2457)  # wide, steady band seen on the zoom picture
-
 db, dt = band_power_db(iq, FS, FC, *MINI4_VIDEO_BAND_MHZ, t1=T)
 b = find_bursts(db, dt)
 mini4 = {
