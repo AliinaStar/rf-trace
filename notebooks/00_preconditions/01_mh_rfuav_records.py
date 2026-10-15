@@ -1,54 +1,57 @@
-# %%
-from collections import defaultdict
+"""P0-1 (#2): how RFUAV recordings look.
 
-from huggingface_hub import HfApi
+Answers, for ONE 1-second slice of two recordings, the questions of issue #2:
+burst length and period, whether the signal moves in frequency (check 2), a frame length that
+holds a burst (D4), how many bursts share one frame (D9), and whether there are enough frames
+with signal (D1).
 
-api = HfApi()
-files = [
-    (f.path, getattr(f, "size", None))
-    for f in api.list_repo_tree("kitofrank/RFUAV", repo_type="dataset", recursive=True)
-    if hasattr(f, "size")
-]
-print("files:", len(files))
+Recordings: YUNZHUO H16 (a remote control) and DJI MINI4 PRO (a drone), the first slice
+(`pack1_0-1s.iq`) of one pack each. Everything else (all archives, sessions, sizes) is in
+`02_mh_rfuav_inventory.py`; the D1 median over all recordings comes from there.
 
-by_top = defaultdict(lambda: [0, 0])
-for path, size in files:
-    top = "/".join(path.split("/")[:2])
-    by_top[top][0] += 1
-    by_top[top][1] += size or 0
-for top, (n, total) in sorted(by_top.items()):
-    print(f"{top:60s} {n:5d} files {total / 1e9:8.2f} GB")
+What the run measured (one slice each, so not final):
+- Format: `.iq` is complex64 (`DataType` "Complex Float" in the pack xml), 100 MS/s, 100 000 000
+  samples = 1 s per file.
+- H16: main bursts of 3.0 ms every 5.0 ms inside 2426-2444 MHz (centre 2.44 GHz); this band does
+  not hop. Short extra components appear on other frequencies. The in-band level falls by about
+  17 dB over the second, so a fixed threshold misses bursts late in the slice (125 found at
+  noise + 10 dB, 146 at + 4 dB, about 200 expected).
+- MINI4 PRO (VTSBW=10): video bursts of about 0.5 ms (median, max 1.0 ms) every 2.5 ms around
+  2450 MHz. Narrow bursts sit on a few fixed frequencies (about 2414.5, 2426 and 2481 MHz), not
+  all over the band. Whether this is one transmitter switching channels or several sources is
+  not established. About 17 separate blobs per 10 ms frame (rough count).
+- `SerialNumber` in the xml is a running pack number across the dataset, not a drone id (D2).
 
-# %%
-from collections import Counter
-from pathlib import PurePosixPath
-
-img = [p for p, _ in files if p.startswith("ImageSet-AllDrones-MatlabPipeline/")]
-print(Counter(PurePosixPath(p).suffix.lower() for p in img))
-for p in img[:8] + img[-4:]:
-    print(p)
+All thresholds below are our own choices, not properties of the signal.
+Figures and `results.json` go to `runs/p0-1_records/` (git-ignored).
+"""
 
 # %%
-from huggingface_hub import hf_hub_download
-
-readme = hf_hub_download(
-    "kitofrank/RFUAV", "README.md", repo_type="dataset", local_dir="data/rfuav_meta"
-)
-print(open(readme, encoding="utf-8").read()[:6000])
-
-# %%
-from huggingface_hub import hf_hub_download
-
-p = hf_hub_download(
-    "kitofrank/RFUAV", "YUNZHUO H16.rar", repo_type="dataset", local_dir="data/rfuav"
-)
-print(p)
-# %%
-
-# %%
+import json
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
+from huggingface_hub import hf_hub_download
+from scipy import ndimage
+
+REPO_ID = "kitofrank/RFUAV"
+SEVENZ = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
+SHOW = False  # True in the interactive window; False for a run from the terminal
+
+CHUNK = 4096  # FFT rows per step; keeps memory small. Must be divisible by every `pool` below.
+
+# Measurement settings (our choices).
+BURST_MARGIN_DB = 10.0  # a burst is in-band power above (5th percentile + this)
+BURST_MIN_GAP_S = 100e-6  # gaps shorter than this are merged into one burst
+BURST_MIN_DUR_S = 100e-6  # shorter bursts are dropped
+BLOB_MARGIN_DB = 12.0  # a blob is a connected area above (median + this) on the spectrogram
+BLOB_MIN_AREA = 12  # cells; smaller blobs are dropped
+FRAME_LENGTHS_MS = (5, 10, 20, 100)
 
 
 def repo_root() -> Path:
@@ -60,261 +63,154 @@ def repo_root() -> Path:
 
 
 ROOT = repo_root()
-raw = ROOT / "data" / "rfuav" / "raw" / "YUNZHUO H16"
-print("root:", ROOT)
-print(sorted(p.name for p in raw.iterdir()))
+DATA = ROOT / "data" / "rfuav"
+RAW = DATA / "raw"
+CACHE = DATA / "cache"
+FIGS = ROOT / "runs" / "p0-1_records"
+for _d in (RAW, CACHE, FIGS):
+    _d.mkdir(parents=True, exist_ok=True)
 
-print((raw / "pack1.xml").read_text(encoding="utf-8"))
+results: dict = {}
 
-iq = np.memmap(raw / "pack1_0-1s.iq", dtype=np.complex64, mode="r")
-print("samples:", iq.shape[0], "seconds at 100 MS/s:", iq.shape[0] / 100e6)
-print(iq[:5])
-print("max |x| in first 1M samples:", np.abs(iq[:1_000_000]).max())
-print("any NaN in first 1M:", bool(np.isnan(iq[:1_000_000]).any()))
-# %%
+# %% [markdown]
+# ## Getting the files
+# Each archive is one `.rar` per model. We download it once and unpack only the files we need
+# (pack xml + one 1 s slice); the rest stays packed.
 
-# %%
-import matplotlib.pyplot as plt
-
-FS, CF = 100e6, 2.44e9
-NFFT, POOL = 1024, 16
-win = np.hanning(NFFT).astype(np.float32)
-iq = np.memmap(raw / "pack1_0-1s.iq", dtype=np.complex64, mode="r")
-
-n_frames = iq.shape[0] // NFFT
-step = POOL * 256
-cols = []
-for s in range(0, n_frames - POOL + 1, step):
-    e = min(s + step, n_frames)
-    e -= (e - s) % POOL
-    x = np.asarray(iq[s * NFFT : e * NFFT]).reshape(-1, NFFT) * win
-    p = np.abs(np.fft.fftshift(np.fft.fft(x, axis=1), axes=1)) ** 2
-    cols.append(p.astype(np.float32).reshape(-1, POOL, NFFT).mean(axis=1))
-S = np.concatenate(cols)  # (time, freq)
-S_db = 10 * np.log10(S + 1e-20)
-
-t_end = S.shape[0] * POOL * NFFT / FS
-extent = [0, t_end, (CF - FS / 2) / 1e6, (CF + FS / 2) / 1e6]
-fig, ax = plt.subplots(figsize=(12, 5))
-im = ax.imshow(
-    S_db.T, origin="lower", aspect="auto", extent=extent,
-    vmin=np.percentile(S_db, 1), vmax=np.percentile(S_db, 99.9),
-)
-ax.set_xlabel("time, s")
-ax.set_ylabel("frequency, MHz")
-fig.colorbar(im, label="dB (relative)")
-plt.show()
-print("median level, dB:", float(np.median(S_db)))
-print("share of cells > median+10 dB:", float((S_db > np.median(S_db) + 10).mean()))
-# %%
 
 # %%
-from pathlib import Path
+def member_path(member: str) -> Path:
+    """Path of an archive member (written with backslashes) after unpacking into RAW."""
+    return RAW / Path(*member.split("\\"))
 
 
-def repo_root() -> Path:
-    here = Path.cwd().resolve()
-    for d in [here, *here.parents]:
-        if (d / "pyproject.toml").exists():
-            return d
-    raise RuntimeError("repo root not found")
+def fetch(archive: str) -> Path:
+    rar = DATA / f"{archive}.rar"
+    if rar.exists():
+        return rar
+    return Path(hf_hub_download(REPO_ID, f"{archive}.rar", repo_type="dataset", local_dir=DATA))
 
 
-raw = repo_root() / "data" / "rfuav" / "raw" / "YUNZHUO H16"
-print((raw / "pack2.xml").read_text(encoding="utf-8"))
-# %%
-
-# %%
-from pathlib import Path
-
-import matplotlib.pyplot as plt
-import numpy as np
+def extract(rar: Path, members: list[str]) -> None:
+    missing = [m for m in members if not member_path(m).exists()]
+    if missing:
+        subprocess.run(
+            [SEVENZ, "x", str(rar), f"-o{RAW}", "-y", *missing], check=True, capture_output=True
+        )
 
 
-def repo_root() -> Path:
-    here = Path.cwd().resolve()
-    for d in [here, *here.parents]:
-        if (d / "pyproject.toml").exists():
-            return d
-    raise RuntimeError("repo root not found")
+def read_meta(path: Path) -> dict:
+    root = ET.parse(path).getroot()
+
+    def get(tag: str) -> str:
+        return (root.findtext(tag) or "").strip()
+
+    return {
+        "drone": get("Drone"),
+        "serial": get("SerialNumber"),
+        "snr_db": float(get("ReferenceSNRLevel")),
+        "fc": float(get("CenterFrequency")),
+        "fs": float(get("SampleRate")),
+        "n": int(get("SampleCount")),
+        "dtype": get("DataType"),
+    }
 
 
-raw = repo_root() / "data" / "rfuav" / "raw" / "YUNZHUO H16"
-FS, CF = 100e6, 2.44e9
-T0, T1 = 0.0, 0.010  # seconds
-NFFT = 512
-
-iq = np.memmap(raw / "pack1_0-1s.iq", dtype=np.complex64, mode="r")
-x = np.asarray(iq[int(T0 * FS) : int(T1 * FS)])
-n = len(x) // NFFT
-X = x[: n * NFFT].reshape(n, NFFT) * np.hanning(NFFT).astype(np.float32)
-S = 10 * np.log10(np.abs(np.fft.fftshift(np.fft.fft(X, axis=1), axes=1)) ** 2 + 1e-20)
-
-extent = [T0 * 1e3, T0 * 1e3 + n * NFFT / FS * 1e3, (CF - FS / 2) / 1e6, (CF + FS / 2) / 1e6]
-fig, ax = plt.subplots(figsize=(12, 5))
-im = ax.imshow(
-    S.T, origin="lower", aspect="auto", extent=extent,
-    vmin=np.percentile(S, 1), vmax=np.percentile(S, 99.9),
-)
-ax.set_xlabel("time, ms")
-ax.set_ylabel("frequency, MHz")
-fig.colorbar(im, label="dB (relative)")
-plt.show()
-# %%
-# %%
-from pathlib import Path
-
-import numpy as np
+@dataclass
+class Rec:
+    archive: str
+    xml: str
+    iq: str
 
 
-def repo_root() -> Path:
-    here = Path.cwd().resolve()
-    for d in [here, *here.parents]:
-        if (d / "pyproject.toml").exists():
-            return d
-    raise RuntimeError("repo root not found")
+RECS = {
+    "h16": Rec("YUNZHUO H16", r"YUNZHUO H16\pack1.xml", r"YUNZHUO H16\pack1_0-1s.iq"),
+    "mini4": Rec(
+        "DJI MINI4 PRO",
+        r"DJI MINI4 PRO\VTSBW=10\pack1.xml",
+        r"DJI MINI4 PRO\VTSBW=10\pack1_0-1s.iq",
+    ),
+}
+# Second pack of each model: only its xml, to compare serial numbers and SNR (D2).
+EXTRA_XML = {
+    "h16": ("YUNZHUO H16", r"YUNZHUO H16\pack2.xml"),
+    "mini4": ("DJI MINI4 PRO", r"DJI MINI4 PRO\VTSBW=20\pack2.xml"),
+}
+
+for key, rec in RECS.items():
+    rar = fetch(rec.archive)
+    extract(rar, [rec.xml, rec.iq])
+    extract(rar, [EXTRA_XML[key][1]])
+
+META = {k: read_meta(member_path(r.xml)) for k, r in RECS.items()}
+META2 = {k: read_meta(member_path(m)) for k, (_, m) in EXTRA_XML.items()}
+for key in RECS:
+    m, m2 = META[key], META2[key]
+    print(
+        f"{key}: {m['drone']} | {m['dtype']} | fs {m['fs'] / 1e6:.0f} MS/s | fc {m['fc'] / 1e6:.0f} MHz"
+        f" | {m['n'] / m['fs']:.2f} s | serial {m['serial']} (pack2: {m2['serial']})"
+        f" | SNR {m['snr_db']:.0f} dB (pack2: {m2['snr_db']:.0f} dB)"
+    )
+    assert m["dtype"] == "Complex Float", "unexpected sample type; the reader assumes complex64"
 
 
-raw = repo_root() / "data" / "rfuav" / "raw" / "YUNZHUO H16"
-FS, CF, NFFT, T = 100e6, 2.44e9, 512, 0.2  # T=1.0 for the whole file
-iq = np.memmap(raw / "pack1_0-1s.iq", dtype=np.complex64, mode="r")
+# %% [markdown]
+# ## Helpers
 
-f = (np.fft.fftshift(np.fft.fftfreq(NFFT, 1 / FS)) + CF) / 1e6
-band = (f >= 2426) & (f <= 2444)
-win = np.hanning(NFFT).astype(np.float32)
-
-n_fr = int(T * FS) // NFFT
-p = np.empty(n_fr, dtype=np.float32)
-for s in range(0, n_fr, 4096):
-    e = min(s + 4096, n_fr)
-    x = np.asarray(iq[s * NFFT : e * NFFT]).reshape(-1, NFFT) * win
-    P = np.abs(np.fft.fftshift(np.fft.fft(x, axis=1), axes=1)) ** 2
-    p[s:e] = P[:, band].sum(axis=1)
-db = 10 * np.log10(p + 1e-20)
-
-noise = np.percentile(db, 5)
-on = db > noise + 10
-d = np.diff(on.astype(int))
-starts, ends = np.where(d == 1)[0] + 1, np.where(d == -1)[0] + 1
-if on[0]:
-    starts = np.r_[0, starts]
-if on[-1]:
-    ends = np.r_[ends, on.size]
-dt = NFFT / FS
-merged = []
-for s, e in zip(starts * dt, ends * dt):
-    if merged and s - merged[-1][1] < 100e-6:
-        merged[-1][1] = e
-    else:
-        merged.append([s, e])
-merged = [(s, e) for s, e in merged if e - s >= 100e-6]
-
-dur = np.array([e - s for s, e in merged]) * 1e3
-st = np.array([s for s, _ in merged])
-per = np.diff(st) * 1e3
-print("noise floor dB:", round(float(noise), 1), "| threshold dB:", round(float(noise) + 10, 1))
-print("bursts:", len(merged), "in", T, "s; duty cycle:", round(float(dur.sum() / 1e3 / T), 3))
-print("duration ms  min/median/max:", dur.min().round(2), np.median(dur).round(2), dur.max().round(2))
-print("period ms (start to start)  min/median/max:", per.min().round(2), np.median(per).round(2), per.max().round(2))
-for s, e in merged[:8]:
-    print(f"start {s * 1e3:8.2f} ms  duration {(e - s) * 1e3:5.2f} ms")
-# %%
 
 # %%
-from pathlib import Path
-
-import numpy as np
-
-
-def repo_root() -> Path:
-    here = Path.cwd().resolve()
-    for d in [here, *here.parents]:
-        if (d / "pyproject.toml").exists():
-            return d
-    raise RuntimeError("repo root not found")
+def load_iq(rec: Rec) -> np.memmap:
+    return np.memmap(member_path(rec.iq), dtype=np.complex64, mode="r")
 
 
-raw = repo_root() / "data" / "rfuav" / "raw" / "YUNZHUO H16"
-FS, CF, NFFT, T = 100e6, 2.44e9, 512, 1.0
-iq = np.memmap(raw / "pack1_0-1s.iq", dtype=np.complex64, mode="r")
-f = (np.fft.fftshift(np.fft.fftfreq(NFFT, 1 / FS)) + CF) / 1e6
-band = (f >= 2426) & (f <= 2444)
-win = np.hanning(NFFT).astype(np.float32)
-
-n_fr = int(T * FS) // NFFT
-p = np.empty(n_fr, dtype=np.float32)
-for s in range(0, n_fr, 4096):
-    e = min(s + 4096, n_fr)
-    x = np.asarray(iq[s * NFFT : e * NFFT]).reshape(-1, NFFT) * win
-    p[s:e] = (np.abs(np.fft.fftshift(np.fft.fft(x, axis=1), axes=1)) ** 2)[:, band].sum(axis=1)
-db = 10 * np.log10(p + 1e-20)
-noise = np.percentile(db, 5)
-on = db > noise + 10
-d = np.diff(on.astype(int))
-starts, ends = np.where(d == 1)[0] + 1, np.where(d == -1)[0] + 1
-if on[0]:
-    starts = np.r_[0, starts]
-if on[-1]:
-    ends = np.r_[ends, on.size]
-dt = NFFT / FS
-b = []
-for s, e in zip(starts * dt, ends * dt):
-    if b and s - b[-1][1] < 100e-6:
-        b[-1][1] = e
-    else:
-        b.append([s, e])
-b = np.array([(s, e) for s, e in b if e - s >= 100e-6])
-dur_ms = (b[:, 1] - b[:, 0]) * 1e3
-print("all bursts in band:", len(b), "| main (>=2.5 ms):", int((dur_ms >= 2.5).sum()))
-print("duration histogram (ms bins 0.5):", np.histogram(dur_ms, bins=np.arange(0, 6.5, 0.5)))
-
-main = b[dur_ms >= 2.5, 0]
-per = np.diff(main) * 1e3
-vals, cnt = np.unique(per.round(1), return_counts=True)
-print("main-burst periods, ms (top 6 by count):")
-for i in np.argsort(-cnt)[:6]:
-    print(f"  {vals[i]:6.1f} ms  x{cnt[i]}")
-
-for L in (5, 10, 20, 100):
-    n = int(T * 1e3 // L)
-    fr = np.floor(b[:, 0] * 1e3 / L).astype(int)
-    c = np.bincount(fr[fr < n], minlength=n)
-    print(f"frame {L:3d} ms: {n} frames, with a burst start: {(c > 0).sum()}, "
-          f"bursts per frame mean {c.mean():.2f}, max {c.max()}")
-# %%
-# %%
-from pathlib import Path
-
-import numpy as np
-
-FS = 100e6
+def freq_axis_mhz(nfft: int, fs: float, fc: float) -> np.ndarray:
+    return (np.fft.fftshift(np.fft.fftfreq(nfft, 1 / fs)) + fc) / 1e6
 
 
-def repo_root() -> Path:
-    here = Path.cwd().resolve()
-    for d in [here, *here.parents]:
-        if (d / "pyproject.toml").exists():
-            return d
-    raise RuntimeError("repo root not found")
+def _power_rows(iq, a: int, s: int, e: int, nfft: int, win: np.ndarray) -> np.ndarray:
+    x = np.asarray(iq[a + s * nfft : a + e * nfft]).reshape(-1, nfft) * win
+    return np.abs(np.fft.fftshift(np.fft.fft(x, axis=1), axes=1)) ** 2
 
 
-def band_power_db(iq, cf, f_lo, f_hi, nfft=512, chunk=4096):
-    """In-band power per time bin, dB. f_lo/f_hi in MHz. Returns (db, dt)."""
-    f = (np.fft.fftshift(np.fft.fftfreq(nfft, 1 / FS)) + cf) / 1e6
-    band = (f >= f_lo) & (f <= f_hi)
+def spectrogram_db(iq, fs: float, t0: float, t1: float, nfft: int, pool: int = 1):
+    """Spectrogram in dB, shape (time rows, freq bins); `pool` rows are averaged into one.
+
+    Returns (S, seconds per row).
+    """
+    assert CHUNK % pool == 0
     win = np.hanning(nfft).astype(np.float32)
-    n = iq.shape[0] // nfft
+    a = int(round(t0 * fs))
+    n = int(round((t1 - t0) * fs)) // nfft
+    n -= n % pool
+    parts = []
+    for s in range(0, n, CHUNK):
+        e = min(s + CHUNK, n)
+        p = _power_rows(iq, a, s, e, nfft, win)
+        if pool > 1:
+            p = p.reshape(-1, pool, nfft).mean(axis=1)
+        parts.append(p.astype(np.float32))
+    return 10 * np.log10(np.concatenate(parts) + 1e-20), nfft * pool / fs
+
+
+def band_power_db(iq, fs: float, fc: float, f_lo: float, f_hi: float, t1: float, nfft: int = 512):
+    """Power inside [f_lo, f_hi] MHz per time bin, in dB. Returns (db, seconds per bin)."""
+    freq = freq_axis_mhz(nfft, fs, fc)
+    band = (freq >= f_lo) & (freq <= f_hi)
+    win = np.hanning(nfft).astype(np.float32)
+    n = int(round(t1 * fs)) // nfft
     p = np.empty(n, dtype=np.float32)
-    for s in range(0, n, chunk):
-        e = min(s + chunk, n)
-        x = np.asarray(iq[s * nfft : e * nfft]).reshape(-1, nfft) * win
-        spec = np.abs(np.fft.fftshift(np.fft.fft(x, axis=1), axes=1)) ** 2
-        p[s:e] = spec[:, band].sum(axis=1)
-    return 10 * np.log10(p + 1e-20), nfft / FS
+    for s in range(0, n, CHUNK):
+        e = min(s + CHUNK, n)
+        p[s:e] = _power_rows(iq, 0, s, e, nfft, win)[:, band].sum(axis=1)
+    return 10 * np.log10(p + 1e-20), nfft / fs
 
 
-def find_bursts(db, dt, margin_db=10.0, min_gap=100e-6, min_dur=100e-6):
-    """Runs above (5th percentile + margin). Returns [[start, end], ...] in seconds."""
+def find_bursts(db: np.ndarray, dt: float, margin_db: float = BURST_MARGIN_DB) -> np.ndarray:
+    """Runs above (5th percentile + margin); returns an (n, 2) array of [start, end] seconds.
+
+    The 5th percentile stands for the noise floor. It is wrong if the signal is present for
+    more than ~95 % of the time.
+    """
     on = db > np.percentile(db, 5) + margin_db
     d = np.diff(on.astype(int))
     starts, ends = np.where(d == 1)[0] + 1, np.where(d == -1)[0] + 1
@@ -322,48 +218,225 @@ def find_bursts(db, dt, margin_db=10.0, min_gap=100e-6, min_dur=100e-6):
         starts = np.r_[0, starts]
     if on[-1]:
         ends = np.r_[ends, on.size]
-    out = []
-    for s, e in zip(starts * dt, ends * dt):
-        if out and s - out[-1][1] < min_gap:
-            out[-1][1] = e
+    runs: list[list[float]] = []
+    for s, e in zip(starts * dt, ends * dt, strict=True):
+        if runs and s - runs[-1][1] < BURST_MIN_GAP_S:
+            runs[-1][1] = e
         else:
-            out.append([s, e])
-    return np.array([x for x in out if x[1] - x[0] >= min_dur])
+            runs.append([s, e])
+    kept = [r for r in runs if r[1] - r[0] >= BURST_MIN_DUR_S]
+    return np.array(kept, dtype=float).reshape(-1, 2)
 
 
-# --- H16, pack1, first second ---
-path = repo_root() / "data" / "rfuav" / "raw" / "YUNZHUO H16" / "pack1_0-1s.iq"
-iq = np.memmap(path, dtype=np.complex64, mode="r")
-db, dt = band_power_db(iq, 2.44e9, 2426, 2444)
+def describe(b: np.ndarray, min_ms: float | None = None) -> dict:
+    """Duration and start-to-start period of bursts (optionally only those >= min_ms)."""
+    dur = (b[:, 1] - b[:, 0]) * 1e3
+    sel = b if min_ms is None else b[dur >= min_ms]
+    d = (sel[:, 1] - sel[:, 0]) * 1e3
+    per = np.diff(sel[:, 0]) * 1e3
+    vals, cnt = np.unique(per.round(1), return_counts=True)
+    return {
+        "bursts_all": int(len(b)),
+        "bursts_used": int(len(sel)),
+        "duration_ms_min_median_max": [round(float(x), 2) for x in (d.min(), np.median(d), d.max())],
+        "period_ms_median": round(float(np.median(per)), 2),
+        "period_ms_most_common": [(float(vals[i]), int(cnt[i])) for i in np.argsort(-cnt)[:5]],
+    }
+
+
+def frame_table(b: np.ndarray, total_s: float) -> list[dict]:
+    """For several frame lengths: frames touched by a burst and burst starts per frame."""
+    rows = []
+    for length_ms in FRAME_LENGTHS_MS:
+        length = length_ms / 1e3
+        n = int(total_s // length)
+        first = np.floor(b[:, 0] / length).astype(int)
+        starts = np.bincount(first[first < n], minlength=n)
+        touched = np.zeros(n, dtype=bool)
+        for s, e in b:
+            touched[int(s // length) : min(int(e // length) + 1, n)] = True
+        rows.append(
+            {
+                "frame_ms": length_ms,
+                "frames": n,
+                "frames_with_signal": int(touched.sum()),
+                "burst_starts_per_frame_mean": round(float(starts.mean()), 2),
+                "burst_starts_per_frame_max": int(starts.max()),
+            }
+        )
+    return rows
+
+
+def find_blobs(S: np.ndarray, dt: float, freq: np.ndarray):
+    """Connected areas well above the median level. Returns (start s, centre MHz, width MHz)."""
+    mask = S > np.median(S) + BLOB_MARGIN_DB
+    lab, n = ndimage.label(mask)
+    areas = np.bincount(lab.ravel(), minlength=n + 1)[1:]
+    objs = ndimage.find_objects(lab)
+    keep = np.flatnonzero(areas >= BLOB_MIN_AREA)
+    step = float(freq[1] - freq[0])
+    t0 = np.array([objs[i][0].start for i in keep]) * dt
+    lo = freq[[objs[i][1].start for i in keep]]
+    hi = freq[[objs[i][1].stop - 1 for i in keep]]
+    return t0, (lo + hi) / 2, hi - lo + step
+
+
+def finish(fig, name: str) -> None:
+    fig.savefig(FIGS / name, dpi=120, bbox_inches="tight")
+    if SHOW:
+        plt.show()
+    else:
+        plt.close(fig)
+
+
+def plot_spectrogram(S, dt, t0, fs, fc, unit, name):
+    k = 1e3 if unit == "ms" else 1.0
+    extent = [t0 * k, (t0 + S.shape[0] * dt) * k, (fc - fs / 2) / 1e6, (fc + fs / 2) / 1e6]
+    fig, ax = plt.subplots(figsize=(12, 5))
+    im = ax.imshow(
+        S.T,
+        origin="lower",
+        aspect="auto",
+        extent=extent,
+        vmin=np.percentile(S, 1),
+        vmax=np.percentile(S, 99.9),
+    )
+    ax.set_xlabel(f"time, {unit}")
+    ax.set_ylabel("frequency, MHz")
+    fig.colorbar(im, label="dB (relative)")
+    finish(fig, name)
+
+
+# %% [markdown]
+# ## YUNZHUO H16 (remote control)
+# Overview of the whole slice is only for orientation: 16 rows are averaged into one, so short
+# bursts blur. Measure on the zoom and on the band power, never on the overview.
+
+# %%
+rec, meta = RECS["h16"], META["h16"]
+FS, FC = meta["fs"], meta["fc"]
+T = meta["n"] / FS
+iq = load_iq(rec)
+assert iq.shape[0] == meta["n"], "file size does not match SampleCount in the xml"
+
+S, dt = spectrogram_db(iq, FS, 0.0, T, nfft=1024, pool=16)
+plot_spectrogram(S, dt, 0.0, FS, FC, "s", "h16_overview.png")
+S, dt = spectrogram_db(iq, FS, 0.0, 0.010, nfft=512)
+plot_spectrogram(S, dt, 0.0, FS, FC, "ms", "h16_zoom_10ms.png")
+
+# %%
+H16_BAND_MHZ = (2426, 2444)  # read off the zoom picture
+H16_MAIN_MIN_MS = 2.5  # bursts shorter than this are separate, short components
+
+db, dt = band_power_db(iq, FS, FC, *H16_BAND_MHZ, t1=T)
 b = find_bursts(db, dt)
-main = b[(b[:, 1] - b[:, 0]) >= 2.5e-3]
+h16 = {
+    "band_mhz": H16_BAND_MHZ,
+    "all_bursts": describe(b),
+    "main_bursts": describe(b, H16_MAIN_MIN_MS),
+    "frames": frame_table(b, T),
+}
 
-print("main bursts per 100 ms:", np.histogram(main[:, 0], bins=np.arange(0, 1.01, 0.1))[0])
-print("burst level, dB (median of in-band power during bursts, by 100 ms):")
-for k in range(10):
-    seg = db[int(k * 0.1 / dt) : int((k + 1) * 0.1 / dt)]
-    print(f"  {k * 100:4d} ms: 5th pct {np.percentile(seg, 5):6.1f}  95th pct {np.percentile(seg, 95):6.1f}")
-
-for L in (5e-3, 10e-3, 20e-3):
-    n = int(1.0 / L)
-    has = np.zeros(n, bool)
-    for s, e in b:
-        has[int(s / L) : min(int(e / L) + 1, n)] = True
-    print(f"frame {L * 1e3:4.0f} ms: frames overlapping a burst {has.sum()} / {n}")
-# %%
-# %%
+# The level falls during the slice, so a fixed margin loses late bursts: compare margins.
+main_starts = {}
 for margin in (10.0, 6.0, 4.0):
-    b = find_bursts(db, dt, margin_db=margin)
-    main = b[(b[:, 1] - b[:, 0]) >= 2.5e-3]
-    per100 = np.histogram(main[:, 0], bins=np.arange(0, 1.01, 0.1))[0]
-    print(f"margin +{margin:4.1f} dB: main bursts {len(main):3d}, per 100 ms: {per100}")
-# %%
+    bm = find_bursts(db, dt, margin_db=margin)
+    bm = bm[(bm[:, 1] - bm[:, 0]) * 1e3 >= H16_MAIN_MIN_MS]
+    per_100ms = np.histogram(bm[:, 0], bins=np.arange(0, T + 0.1, 0.1))[0]
+    main_starts[f"+{margin:g} dB"] = {"count": int(len(bm)), "per_100ms": per_100ms.tolist()}
+h16["main_bursts_by_margin"] = main_starts
+results["h16"] = h16
+print(json.dumps(h16, indent=1))
+
+# %% [markdown]
+# ## DJI MINI4 PRO (drone), pack1 with VTSBW=10
 
 # %%
-from huggingface_hub import hf_hub_download
+rec, meta = RECS["mini4"], META["mini4"]
+FS, FC = meta["fs"], meta["fc"]
+T = meta["n"] / FS
+iq = load_iq(rec)
+assert iq.shape[0] == meta["n"], "file size does not match SampleCount in the xml"
 
-p = hf_hub_download(
-    "kitofrank/RFUAV", "DJI MINI4 PRO.rar", repo_type="dataset", local_dir="data/rfuav"
-)
-print(p)
+S, dt = spectrogram_db(iq, FS, 0.0, T, nfft=1024, pool=64)
+plot_spectrogram(S, dt, 0.0, FS, FC, "s", "mini4_overview.png")
+S, dt = spectrogram_db(iq, FS, 0.0, 0.010, nfft=512)
+plot_spectrogram(S, dt, 0.0, FS, FC, "ms", "mini4_zoom_10ms.png")
+
 # %%
+MINI4_VIDEO_BAND_MHZ = (2445, 2457)  # wide, steady band seen on the zoom picture
+
+db, dt = band_power_db(iq, FS, FC, *MINI4_VIDEO_BAND_MHZ, t1=T)
+b = find_bursts(db, dt)
+mini4 = {
+    "video_band_mhz": MINI4_VIDEO_BAND_MHZ,
+    "video_bursts": describe(b),
+    "frames_video_only": frame_table(b, T),
+}
+
+# %% [markdown]
+# Blobs: separate bright areas on the whole band during the first 0.2 s. A blob is a rough
+# stand-in for one detector box; the count is an order of magnitude, not a prediction.
+
+# %%
+BLOB_T = min(0.2, T)
+NFFT_B, POOL_B = 256, 16
+cache = CACHE / f"mini4_pack1_0-1s_n{NFFT_B}_p{POOL_B}_{BLOB_T}s.npy"
+if cache.exists():
+    S = np.load(cache)
+else:
+    S, _ = spectrogram_db(iq, FS, 0.0, BLOB_T, nfft=NFFT_B, pool=POOL_B)
+    np.save(cache, S)
+dt = NFFT_B * POOL_B / FS
+freq = freq_axis_mhz(NFFT_B, FS, FC)
+
+t0, fc_blob, width = find_blobs(S, dt, freq)
+wide, narrow = width >= 8, width < 5  # MHz; blobs in between are in neither group
+edge = 5.0  # MHz: skip the first and last MHz of the captured band (receiver filter edge)
+inner = narrow & (fc_blob > freq[0] + edge) & (fc_blob < freq[-1] - edge)
+
+blobs = {
+    "window_s": BLOB_T,
+    "blobs": int(len(t0)),
+    "wide": int(wide.sum()),
+    "narrow": int(narrow.sum()),
+    "between": int((~wide & ~narrow).sum()),
+    "narrow_width_mhz_median": round(float(np.median(width[narrow])), 1),
+    "narrow_channels_mhz": {
+        float(k): int(v) for k, v in zip(*np.unique(fc_blob[inner].round(0), return_counts=True), strict=True)
+    },
+    "per_frame": {},
+}
+for length_ms in (5, 10, 20):
+    k = np.bincount((t0 // (length_ms / 1e3)).astype(int), minlength=int(BLOB_T / (length_ms / 1e3)))
+    blobs["per_frame"][f"{length_ms} ms"] = {"mean": round(float(k.mean()), 1), "max": int(k.max())}
+mini4["blobs"] = blobs
+results["mini4"] = mini4
+print(json.dumps(mini4, indent=1))
+
+hist, edges = np.histogram(fc_blob[narrow], bins=np.arange(freq[0], freq[-1] + 5, 5))
+for h, e in zip(hist, edges[:-1], strict=False):
+    if h:
+        print(f"{e:7.0f}-{e + 5:.0f} MHz: {'#' * int(h)} {int(h)}")
+
+print("\nnarrow blobs in time order (first 30):")
+for i in np.flatnonzero(narrow)[np.argsort(t0[narrow])][:30]:
+    print(f"{t0[i] * 1e3:8.2f} ms  {fc_blob[i]:7.1f} MHz  width {width[i]:.1f} MHz")
+
+# %%
+fig, ax = plt.subplots(figsize=(12, 4))
+ax.scatter(t0[inner] * 1e3, fc_blob[inner], s=10, label="narrow")
+ax.scatter(t0[wide] * 1e3, fc_blob[wide], s=6, c="tab:orange", label="wide (video)")
+ax.set_xlim(0, min(100, BLOB_T * 1e3))
+ax.set_xlabel("time, ms")
+ax.set_ylabel("centre frequency, MHz")
+ax.legend()
+finish(fig, "mini4_blobs_time_freq.png")
+
+# %% [markdown]
+# ## Save the numbers for the issue comment
+
+# %%
+results["pack_meta"] = {k: {"pack1": META[k], "pack2": META2[k]} for k in RECS}
+(FIGS / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+print("saved:", FIGS / "results.json")
