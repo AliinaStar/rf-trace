@@ -1,0 +1,17 @@
+# Settings of notebooks/00_preconditions/05_as_threshold_boxes.py
+source: kitofrank/RFUAV (Hugging Face)
+# One 1 s slice of each kind of signal seen so far: a periodic remote control, a 2.4 GHz drone,
+# a 5.8 GHz drone, and a remote control with no clear burst period (notebook 03).
+records:
+  - {name: H16, archive: "YUNZHUO H16.rar", xml: "YUNZHUO H16/pack1.xml", slice: "YUNZHUO H16/pack1_0-1s.iq"}
+  - {name: MINI4 PRO, archive: "DJI MINI4 PRO.rar", xml: "DJI MINI4 PRO/VTSBW=10/pack1.xml", slice: "DJI MINI4 PRO/VTSBW=10/pack1_0-1s.iq"}
+  - {name: AVATA2, archive: "DJI AVATA2.rar", xml: "DJI AVATA2/VTSBW=10/pack1.xml", slice: "DJI AVATA2/VTSBW=10/pack1_0-1s.iq"}
+  - {name: T14SG, archive: "FUTABA T14SG.rar", xml: "FUTABA T14SG/pack1.xml", slice: "FUTABA T14SG/pack1_0-1s.iq"}
+measurement:   # our own choices, not properties of the signal
+  nfft: 512               # FFT size (5.12 us rows, 195 kHz bins at 100 MS/s)
+  pool_rows: 8            # rows averaged into one cell (41 us), so noise does not flicker
+  frame_ms: 10            # boxes are drawn per frame, as stage 3 would (D4 proposal)
+  noise_percentile: 20    # per-bin noise floor = this percentile over the whole recording
+  margin_db: 8.0          # a cell is signal this far above its floor
+  min_area_cells: 6       # smaller connected areas are dropped as noise
+  closing: 3              # binary closing (cells) to join one burst split by a weak row
