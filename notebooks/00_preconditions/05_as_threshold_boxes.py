@@ -82,15 +82,21 @@ def pooled_power(iq: np.ndarray, nfft: int, pool: int) -> np.ndarray:
     return out
 
 
-def boxes_in_frame(P: np.ndarray, floor_db: np.ndarray) -> tuple[list, float, int, int]:
+def boxes_in_frame(P: np.ndarray, floor_db: np.ndarray, edge: int) -> tuple[list, float, int, int]:
     """Boxes (row0, row1, bin0, bin1), half-open, in one frame of pooled power `P`.
 
-    Also returns the share of above-floor energy inside kept boxes, and the counts of all and
-    of dropped (too small) connected areas."""
+    `edge` bins at each side of the band are skipped: the receiver filter edge makes false
+    boxes there. Also returns the share of above-floor energy inside kept boxes, and the counts
+    of all and of dropped (too small) connected areas."""
     db = 10 * np.log10(P + 1e-20)
     mask = db > floor_db + M["margin_db"]
+    mask[:, :edge] = False
+    mask[:, mask.shape[1] - edge :] = False
     c = M["closing"]
-    mask = ndimage.binary_closing(mask, structure=np.ones((c, c)))
+    # Pad by repeating the edges first: plain closing erodes away the first and last rows, so a
+    # burst cut by the frame edge would lose its edge cells.
+    padded = np.pad(mask, c, mode="edge")
+    mask = ndimage.binary_closing(padded, structure=np.ones((c, c)))[c:-c, c:-c]
     lab, n = ndimage.label(mask)
     excess = np.clip(P - 10 ** (floor_db / 10), 0, None) * mask
     boxes, kept_energy = [], 0.0
@@ -110,9 +116,10 @@ def draw_boxes(iq: np.ndarray, fs: float) -> dict:
     cell_s = M["nfft"] * M["pool_rows"] / fs
     per_frame = int(round(M["frame_ms"] / 1e3 / cell_s))
     floor_db = np.percentile(10 * np.log10(P[::4] + 1e-20), M["noise_percentile"], axis=0)
+    edge = int(np.ceil(M["edge_mhz"] * 1e6 / (fs / M["nfft"])))
     frames, shares, areas, dropped = [], [], 0, 0
     for f0 in range(0, len(P) - per_frame + 1, per_frame):
-        b, share, n, d = boxes_in_frame(P[f0 : f0 + per_frame], floor_db)
+        b, share, n, d = boxes_in_frame(P[f0 : f0 + per_frame], floor_db, edge)
         frames.append(b)
         if not np.isnan(share):
             shares.append(share)

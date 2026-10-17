@@ -30,6 +30,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
+from scipy import ndimage
 
 REPO_ID = "kitofrank/RFUAV"
 RUN_REAL = os.environ.get("RFTRACE_RUN_REAL") == "1"
@@ -70,9 +71,13 @@ def power_rows(iq: np.ndarray, nfft: int) -> np.ndarray:
     return out
 
 
-def main_band(P: np.ndarray) -> tuple[int, int]:
-    """Bins [lo, hi) around the peak of the mean spectrum that stay above median + margin."""
-    spec = 10 * np.log10(P.mean(axis=0) + 1e-20)
+def main_band(P: np.ndarray, fs: float) -> tuple[int, int]:
+    """Bins [lo, hi) around the peak of the mean spectrum that stay above median + margin.
+
+    The spectrum is median-filtered over about 1 MHz first: a narrow spur (one bin) must not
+    pass for the main band."""
+    width = max(3, int(round(1e6 / (fs / P.shape[1]))) | 1)
+    spec = ndimage.median_filter(10 * np.log10(P.mean(axis=0) + 1e-20), size=width, mode="nearest")
     above = spec > np.median(spec) + M["band_margin_db"]
     peak = int(np.argmax(spec))
     lo = hi = peak
@@ -118,7 +123,7 @@ def measure(iq: np.ndarray, fs: float, fc: float, name: str) -> dict:
     nfft = M["nfft"]
     dt = nfft / fs
     P = power_rows(iq, nfft)
-    lo, hi = main_band(P)
+    lo, hi = main_band(P, fs)
     freq = (np.fft.fftshift(np.fft.fftfreq(nfft, 1 / fs)) + fc) / 1e6
     db = 10 * np.log10(P[:, lo:hi].sum(axis=1) + 1e-20)
     b = find_bursts(db, dt)
@@ -181,8 +186,9 @@ def measure(iq: np.ndarray, fs: float, fc: float, name: str) -> dict:
 
 # %% [markdown]
 # ## Self-test on synthetic bursts
-# Bursts of known length and period on one tone, plus noise: the measured duration and period
-# must come back within one spectrogram row.
+# Bursts of known length and period, 2 MHz of band-limited noise at +1.3 MHz, plus a narrow
+# spur that must not be taken for the main band. The measured duration and period must come
+# back within one spectrogram row.
 
 
 # %%
@@ -191,9 +197,12 @@ def self_test() -> dict:
     fs, period, burst, n = 10e6, 2.5e-3, 0.8e-3, int(0.2 * 10e6)
     t = np.arange(n) / fs
     on = (t % period) < burst
-    iq = on * np.exp(2j * np.pi * 1.3e6 * t) + 0.05 * (
-        rng.standard_normal(n) + 1j * rng.standard_normal(n)
-    )
+    spec = np.fft.fft(rng.standard_normal(n) + 1j * rng.standard_normal(n))
+    spec[np.abs(np.fft.fftfreq(n, 1 / fs)) > 1e6] = 0
+    band = np.fft.ifft(spec) * np.exp(2j * np.pi * 1.3e6 * t)
+    spur = 0.5 * np.exp(2j * np.pi * -3.1e6 * t)  # always on, one bin wide
+    noise = 0.05 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+    iq = on * band / np.abs(band).std() + spur + noise
     res = measure(iq.astype(np.complex64), fs, 0.0, "selftest")
     row_ms = M["nfft"] / fs * 1e3
     assert abs(res["burst_ms_median_p95_max"][0] - burst * 1e3) <= row_ms, res

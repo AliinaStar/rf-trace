@@ -15,3 +15,4 @@ measurement:   # our own choices, not properties of the signal
   margin_db: 8.0          # a cell is signal this far above its floor
   min_area_cells: 6       # smaller connected areas are dropped as noise
   closing: 3              # binary closing (cells) to join one burst split by a weak row
+  edge_mhz: 3.0           # skip this much at each band edge (receiver filter edge, false boxes)
