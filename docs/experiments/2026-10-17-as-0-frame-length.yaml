@@ -1,0 +1,32 @@
+run_id: 2026-10-17-as-0-frame-length
+date: 2026-10-17
+who: as
+stage: 0
+question: what frame length and overlap fit the bursts of the 5.8 GHz drones as well as the 2.4 GHz ones?
+commit: d5ec3c8
+config: configs/chk_rfuav_frame_length.yaml
+inputs:
+  - "kitofrank/RFUAV @ d91868143eb1: one 1 s slice (VTSBW=10, pack1) each of DJI AVATA2, FPV COMBO, MAVIC3 PRO, MINI4 PRO, and YUNZHUO H16 pack1"
+metrics:
+  avata2_burst_ms_p95: 0.968
+  fpv_combo_burst_ms_p95: 5.125
+  mavic3_burst_ms_p95: 2.125
+  mini4_burst_ms_p95: 0.486
+  h16_burst_ms_p95: 3.005
+  frames_with_signal_10ms_min: 79
+  fpv_combo_whole_in_10ms_frame_overlap_0ms: 0.612
+  fpv_combo_whole_in_10ms_frame_overlap_3ms: 0.908
+  fpv_combo_whole_in_10ms_frame_overlap_5ms: 1.0
+  mavic3_whole_in_10ms_frame_overlap_0ms: 0.705
+  mavic3_whole_in_10ms_frame_overlap_2ms: 1.0
+baseline: 2026-10-12-mh-0-rfuav-records
+artifacts: kaggle:alinastarchenko/rftrace-06-as-frame-length@v5
+status: done
+conclusion: >-
+  10 ms frames carry signal in 100 of 100 frames for the four drones and 79 for H16, at 2.4 and
+  5.8 GHz, so 10 ms holds for both bands. The overlap is set by the longest bursts: DJI FPV COMBO
+  (3.1 ms median, 5.1 ms at the 95th percentile) needs 5 ms for every burst to lie whole in some
+  frame (3 ms: 91 %, none: 61 %); MAVIC3 PRO needs 2 ms; AVATA2, MINI4 PRO and H16 need none.
+  Main bands are read off the pictures and set in the config: finding them automatically failed
+  (kernel v2-v4 picked the filter edge, then the LO line at the centre of AVATA2), so v1-v4 are not
+  separate runs. One slice per model, VTSBW=10 only.

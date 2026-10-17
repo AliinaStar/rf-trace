@@ -1,0 +1,19 @@
+# Settings of notebooks/00_preconditions/01_mh_rfuav_records.py
+source: kitofrank/RFUAV (Hugging Face)
+records:
+  - archive: "YUNZHUO H16.rar"
+    pack_xml: "YUNZHUO H16/pack1.xml"
+    slice: "YUNZHUO H16/pack1_0-1s.iq"
+  - archive: "DJI MINI4 PRO.rar"
+    pack_xml: "DJI MINI4 PRO/VTSBW=10/pack1.xml"
+    slice: "DJI MINI4 PRO/VTSBW=10/pack1_0-1s.iq"
+measurement:   # our own choices, not properties of the signal
+  burst_margin_db: 10.0
+  burst_min_gap_us: 100
+  burst_min_dur_us: 100
+  blob_margin_db: 12.0
+  blob_min_area_cells: 12
+  h16_band_mhz: [2426, 2444]
+  h16_main_min_ms: 2.5
+  mini4_video_band_mhz: [2445, 2457]
+  frame_lengths_ms: [5, 10, 20, 100]

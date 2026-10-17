@@ -26,8 +26,9 @@ person's tests are what catch it. See [workflow.md](workflow.md) §3.
   helper field, not the main one.
 - Frames are numbered from 0 within one recording.
 - One recording = one `record_id`, unchanged through every stage.
-- `split` is assigned per session, never per recording or frame; see
-  [Recording and session](#recording-and-session).
+- `split` is assigned per session, never per frame; see
+  [Recording and session](#recording-and-session). The only exceptions, cut per recording in
+  time with a gap, are listed in [Splitting RFUAV](#splitting-rfuav).
 - STFT settings are written into the metadata of every product, otherwise pixels cannot be
   turned back into Hz and seconds.
 - Each stage writes into folders named by `record_id`. Nothing is overwritten in place.
@@ -40,9 +41,9 @@ point: either version can be swapped in without touching anything downstream.
 
 | stage | config key | version A | version B | what we train | why both exist |
 |---|---|---|---|---|---|
-| 3 detector | `detect.backend` | `oracle`: copies the true boxes from `labels`, no model **(D3)** | `yolo`: trained detector | YOLO | `oracle` lets stage 4 be built before YOLO exists; oracle vs YOLO later measures what detector errors cost |
+| 3 detector | `detect.backend` | `oracle`: copies the boxes from `labels`, no model; for RFUAV they are drawn by a threshold (seam 1 → 2) | `yolo`: trained detector | YOLO | `oracle` lets stage 4 be built before YOLO exists; oracle vs YOLO later measures what detector errors cost |
 | 5 track classifier | `classify.backend` | `vote`: frames vote, majority wins | `lstm`: reads the frames in order (`classify.cell: lstm \| gru`, default `lstm`) | frame CNN (needed by both), then LSTM | both are rows of the main table: does counting help, and does order help beyond counting |
-| 6 fingerprint | `fingerprint.level` | `model`: which drone model | `device`: which physical unit | `model` only | `device` needs ≥ 2 units of one model in the data (check 3); the slot is kept so it can be added without a format change |
+| 6 fingerprint | `fingerprint.level` | `model`: which drone model | `device`: which physical unit | `model` only | `device` needs ≥ 2 units of one model in the data, and RFUAV cannot tell units apart; the slot is kept so it can be added without a format change |
 
 ## Reviewing a seam: what to look for
 
@@ -85,7 +86,7 @@ data/raw/<record_id>.json    metadata, below
 | `snr_db` | float \| null | SNR if known (RFUAV gives it, or we add noise to a known level) |
 | `interference` | `none` \| `bt` \| `wifi` \| `bt+wifi` \| null | DroneDetect file code `00/01/10/11` |
 | `session_id` | str | the capture this recording was cut from, e.g. `rfuav-mini3-s02`; equals `record_id` when the dataset does not cut captures |
-| `split` | `train` \| `val` \| `test` | assigned per session, never per recording or frame |
+| `split` | `train` \| `val` \| `test` | assigned per session, never per frame; exceptions in [Splitting RFUAV](#splitting-rfuav) |
 | `labels` | object | below |
 
 `labels`:
@@ -94,7 +95,7 @@ data/raw/<record_id>.json    metadata, below
 {
   "model": "DJI Mini 3",          // drone model for the whole recording; null for an empty scene
   "device": null,                 // physical unit id, if the dataset has one (check 3, Phase 0)
-  "boxes": [                      // optional: where the signal is; empty if the dataset has none (D3)
+  "boxes": [                      // where the signal is; RFUAV ships none, so a threshold draws them (below)
     {"t_start": 0.120, "t_end": 0.124, "f_low": 2.4301e9, "f_high": 2.4321e9,
      "model": "DJI Mini 3", "source_record": "rfuav-mini3-0007", "gt_track_id": 0}
   ],
@@ -108,12 +109,21 @@ every box has `gt_track_id = 0`.
 
 The raw file is never deleted after the spectrogram is made, because stage 6 returns to it.
 
+**Boxes for RFUAV.** RFUAV has no boxes for its raw recordings (ImageSet is `.jpg` only, and the
+Roboflow detection set is drawn on its own images, with no link to our recordings). So
+`labels.boxes` are drawn by a threshold: cells of 41 µs × 195 kHz that are 8 dB above the
+per-bin noise floor, joined into connected areas, specks dropped, 3 MHz at each band edge
+skipped. It works on drones and remote controls at 2.4 and 5.8 GHz
+(`2026-10-17-as-0-threshold-boxes`). Known faults: two adjacent bursts can merge into one box,
+and a weak burst can be covered only in part. The settings are those of
+`notebooks/00_preconditions/05_as_threshold_boxes.py`.
+
 ### Recording and session
 
 | term | what it is | field | role |
 |---|---|---|---|
 | recording | one IQ file as the dataset ships it (RFUAV: one 1 s slice of a capture) | `record_id` | unit of processing: every stage reads and writes per recording |
-| session | one continuous capture that recordings were cut from (RFUAV: one archive) | `session_id` | unit of splitting: all recordings of a session share one `split` |
+| session | one continuous capture that recordings were cut from (RFUAV: one pack, i.e. one xml and its slices, except the remote-control packs below) | `session_id` | unit of splitting: all recordings of a session share one `split` |
 
 Neighbouring slices of one capture are the same drone in the same air a second apart. If one
 lands in train and the next in test, test data leaks into training. So `split` is assigned per
@@ -122,8 +132,43 @@ session, and "at least 3 per model" in the subset rules counts sessions.
 - DroneDetect ships whole captures, so there `session_id = record_id`.
 - A generator scene is its own session (`session_id = record_id`) and inherits the split of
   its source sessions.
-- Open: are RFUAV's SNR levels separate captures, or one capture with noise added? If added,
-  all SNR variants of a capture are one session. To check in P0-1b (#26).
+- RFUAV does not say whether its packs are separate captures. `SerialNumber` in the pack xml is
+  a pack number, not a device id; the transmitters are cabled to the USRP, and the dataset's
+  MATLAB script cuts one capture into equal pieces. So packs that look alike may be one capture.
+  Until the continuity check below says otherwise, **packs of one model with the same
+  `ReferenceSNRLevel` and the same xml settings are one session.** Packs of a drone with
+  different SNR levels are treated as separate captures.
+
+### Splitting RFUAV
+
+Two ways to split a model, written per model in the subset config
+(`configs/data_rfuav_subset.yaml`) as `split_mode`:
+
+- **`by_session`** (the default). Every session goes whole into one split.
+  - Models with ≥ 3 sessions (AVATA2, FPV COMBO): train, val and test are separate whole
+    sessions.
+  - Models with 2 sessions: train = one session, test = the other. Val = the last slices of
+    the train session, with a gap of at least one slice (1 s) between train and val, so no frame
+    overlaps both. **This val comes from the train session, so it is optimistic: do not tune
+    hyperparameters hard against it.** The subset config says the same next to these models.
+- **`in_session`**. A model whose packs are one session under the rule above (the
+  remote controls) is not dropped. Its one session is cut in time, train | gap | val | gap |
+  test, with the same gap as above (0.5 s for YUNZHUO H16, which has only 4 s). Its numbers go
+  into the journal separately from the
+  `by_session` models, and **the paper's main table uses `by_session` models only.**
+
+Decided:
+- **Test is the session with the highest serial number.** For the drones that is another video
+  bandwidth (`VTSBW`) and another SNR than train (AVATA2's test is at 1 dB, MINI3's at 36 dB), so
+  test difficulty differs between models; every conclusion says so instead of choosing test by
+  SNR.
+- **YUNZHUO H16 is cut with 0.5 s gaps** (train 2 s | 0.5 | val 0.5 s | 0.5 | test 0.5 s); a gap
+  only has to be longer than the frame overlap. H12 and H30 are not used.
+- Continuity check (`2026-10-15-as-0-pack-continuity`): the packs of H16 and Herelink Hx4 share
+  the burst phase, so one recording; the other remote controls, FUTABA T14SG included, gave no
+  verdict, so the rule above decides for them.
+
+The subset itself (9 models, at most 6 slices per pack) is `configs/data_rfuav_subset.yaml`.
 
 ## Seam 2 → 3: spectrogram frames
 
@@ -137,11 +182,23 @@ data/frames/<record_id>/meta.json
 `meta.json`: `n_fft`, `hop_length`, `window`, `scale` (`dB`), `vmin`, `vmax`, `freq_min`,
 `freq_max` (Hz), `frame_duration` (s), `frame_overlap` (s), `n_frames`.
 
-- **A frame** is a slice of `frame_duration` seconds. Length and overlap are *TBD* **(D4)**: Phase 0
-  (P0-1) proposes them from how long one burst lasts, so a burst fits inside a frame.
+- **A frame** is a slice of `frame_duration` = **10 ms**, and frames overlap by `frame_overlap` =
+  **2 ms** (a new frame every 8 ms). 10 ms carries signal in nearly every frame at 2.4 and 5.8 GHz.
+  With 2 ms overlap most bursts lie whole in some frame (MAVIC3 PRO all, FPV COMBO 75 %: its bursts
+  reach 5.1 ms); a burst cut by a frame edge is joined again by the tracker
+  (`2026-10-17-as-0-frame-length`).
 - `vmin`/`vmax` are global, the same for all recordings. If each frame were normalised on its
   own, weak signals would be stretched to look strong and the detector would learn the wrong
   thing.
+- **Frames are not centred on the drone's frequency.** They stay in absolute Hz, because the
+  pixel ↔ Hz link must hold and a scene has several drones at once. Models sit at different
+  centre frequencies (DJI MINI3 at 2470 MHz, MINI4 PRO at 2450 MHz), so a model could learn the
+  frequency instead of the signal. Against that, training applies a random frequency shift of at
+  least ±20 MHz, **on train only**; the scene generator shifts frequency anyway. Stage 5 sees box
+  crops only, so it has no absolute position to learn.
+- Leak check (pending, in a `notebooks/00_preconditions/` notebook): a logistic regression on
+  `CenterFrequency` and the box's centre frequency alone. If it tells MINI3 from MINI4 PRO
+  clearly better than chance, the leak is real.
 
 ## Seam 3 → 4: detections
 
@@ -215,9 +272,12 @@ data/results/<record_id>.json
 - Stage 6 works on raw IQ, not on pictures. For **each detection** of the track, it cuts that
   box's time and frequency window out of the seam 1→2 file, classifies the piece, and the
   pieces vote like in stage 5. It does not cut the whole track at once: a hopping track covers
-  the whole band, so its overall frequency limits would include everything.
-- With `fingerprint_level = model`, `device_pred` holds a model name. The field keeps its name, so
-  that `device` can be switched on later without a format change **(D2)**.
+  the whole band, so its overall frequency limits would include everything. Each piece is
+  shifted to the centre of its signal before it is classified, so the absolute frequency does
+  not leak into the answer.
+- With `fingerprint_level = model`, `device_pred` holds a model name. RFUAV has no device id
+  (`SerialNumber` is a pack number), so stage 6 stays at `model`. The field keeps its name, so
+  that `device` can be added for a dataset with device ids without a format change.
 
 ## Scene generator
 
