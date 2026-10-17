@@ -70,7 +70,7 @@ row ends in "decided".
 
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
-| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | open |
+| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: yes, for frames ≤ 20 ms. One 1 s recording holds 79 of 99 (H16, a lower bound) and 99 of 99 (MINI4 PRO) 10 ms frames with signal (2026-10-12-mh-0-rfuav-records), so the track claim stays. 100 ms frames would give 9; frame length is D4 |
 | D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: unknown. `SerialNumber` is a pack number, not a device id, and there is no other source (#26), so stage 6 stays at `model` |
 | D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | open |
 | D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | open |
@@ -78,7 +78,7 @@ row ends in "decided".
 | D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | open |
 | D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | open |
 | D8 | SNR threshold X for requirement R1 | P2-2 | the exact wording of R1 | one-pager §6 R1 | open |
-| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `frame_votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`frame_votes`); one-pager §3; experiments README `acc_frame` | open |
+| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `frame_votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`frame_votes`); one-pager §3; experiments README `acc_frame` | open. Look done (P0-1): yes, several boxes per frame. MINI4 PRO has about 17 separate bursts per 10 ms frame (rough count), H16 up to 8 burst starts. Per frame or per box is decided in P1-1 (#6) |
 | D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | open, proposal in contracts |
 
 ---
@@ -206,7 +206,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 | risk | what we do |
 |---|---|
 | a task slips to the meeting day | there is no spare day any more (meeting + fix day). Say it in chat as soon as it is clear, not on the day |
-| recordings too short for tracks (D1) | fallback claim: accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
+| recordings too short for tracks | check 1 passed on 2 models (D1 decided); if other models or 5.8 GHz prove otherwise, the fallback claim is accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
 | Kaggle GPU quota runs out | each person has her own quota; smoke run before every full run; small models first; never train on the laptop |
 | generator late → Marta blocked | generator v0 starts in Phase 1 and is the simplest possible sum of 2 recordings |
 | generator checked only on its own scenes | say so in the paper; real multi-signal test is in "Later" |

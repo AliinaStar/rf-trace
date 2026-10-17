@@ -196,9 +196,9 @@ easier. Open decisions that depend on these checks are listed in
 
 | # | check | passes if | status | who |
 |---|---|---|---|---|
-| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | not checked | Marta |
-| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | not checked | Marta |
-| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | not checked | Marta |
+| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | **passes** for frames ≤ 20 ms: one 1 s recording holds 79 of 99 (YUNZHUO H16, a lower bound) and 99 of 99 (DJI MINI4 PRO) 10 ms frames with signal. One recording per model, 2 models. 100 ms frames would give only 9 per recording **(D4)** | Marta |
+| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | **partly**: the H16 main band does not hop; MINI4 PRO sends narrow bursts on a few fixed frequencies besides its video band, and whether that is one transmitter switching channels is not established | Marta |
+| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | **cannot be told**: `SerialNumber` is a pack number, not a device id, and there is no other source (roadmap D2, decided) | Marta |
 | 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | not checked | Marta |
 | 5 | SMNet does not already decide per track | stated after reading it fully | not checked | Alina |
 | 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | probably yes | Alina |
@@ -206,7 +206,10 @@ easier. Open decisions that depend on these checks are listed in
 Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
 The number of frames depends on the frame length, which Marta also proposes in Phase 0 **(D4)**.
 
-**Fallback if check 1 fails (D1):** the chain is built anyway, because the topic requires it. Only the
+Check 1 passed, so the paper keeps the track claim of §3. The fallback below stays on record in
+case later data (other models, the 5.8 GHz band) prove otherwise.
+
+**Fallback, not used:** the chain is built anyway, because the topic requires it. Only the
 paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
 measured by swapping each stage for its oracle version, and needs no new models.
 
