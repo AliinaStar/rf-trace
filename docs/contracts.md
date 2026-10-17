@@ -41,7 +41,7 @@ point: either version can be swapped in without touching anything downstream.
 
 | stage | config key | version A | version B | what we train | why both exist |
 |---|---|---|---|---|---|
-| 3 detector | `detect.backend` | `oracle`: copies the true boxes from `labels`, no model **(D3)** | `yolo`: trained detector | YOLO | `oracle` lets stage 4 be built before YOLO exists; oracle vs YOLO later measures what detector errors cost |
+| 3 detector | `detect.backend` | `oracle`: copies the boxes from `labels`, no model; for RFUAV they are drawn by a threshold (seam 1 → 2) | `yolo`: trained detector | YOLO | `oracle` lets stage 4 be built before YOLO exists; oracle vs YOLO later measures what detector errors cost |
 | 5 track classifier | `classify.backend` | `vote`: frames vote, majority wins | `lstm`: reads the frames in order (`classify.cell: lstm \| gru`, default `lstm`) | frame CNN (needed by both), then LSTM | both are rows of the main table: does counting help, and does order help beyond counting |
 | 6 fingerprint | `fingerprint.level` | `model`: which drone model | `device`: which physical unit | `model` only | `device` needs ≥ 2 units of one model in the data, and RFUAV cannot tell units apart; the slot is kept so it can be added without a format change |
 
@@ -95,7 +95,7 @@ data/raw/<record_id>.json    metadata, below
 {
   "model": "DJI Mini 3",          // drone model for the whole recording; null for an empty scene
   "device": null,                 // physical unit id, if the dataset has one (check 3, Phase 0)
-  "boxes": [                      // optional: where the signal is; empty if the dataset has none (D3)
+  "boxes": [                      // where the signal is; RFUAV ships none, so a threshold draws them (below)
     {"t_start": 0.120, "t_end": 0.124, "f_low": 2.4301e9, "f_high": 2.4321e9,
      "model": "DJI Mini 3", "source_record": "rfuav-mini3-0007", "gt_track_id": 0}
   ],
@@ -108,6 +108,15 @@ generator scenes: they tell which box belongs to which drone. For a real single-
 every box has `gt_track_id = 0`.
 
 The raw file is never deleted after the spectrogram is made, because stage 6 returns to it.
+
+**Boxes for RFUAV.** RFUAV has no boxes for its raw recordings (ImageSet is `.jpg` only, and the
+Roboflow detection set is drawn on its own images, with no link to our recordings). So
+`labels.boxes` are drawn by a threshold: cells of 41 µs × 195 kHz that are 8 dB above the
+per-bin noise floor, joined into connected areas, specks dropped, 3 MHz at each band edge
+skipped. It works on drones and remote controls at 2.4 and 5.8 GHz
+(`2026-10-17-as-0-threshold-boxes`). Known faults: two adjacent bursts can merge into one box,
+and a weak burst can be covered only in part. The settings are those of
+`notebooks/00_preconditions/05_as_threshold_boxes.py`.
 
 ### Recording and session
 
@@ -136,29 +145,30 @@ Two ways to split a model, written per model in the subset config
 (`configs/data_rfuav_subset.yaml`) as `split_mode`:
 
 - **`by_session`** (the default). Every session goes whole into one split.
-  - Models with ≥ 3 sessions (AVATA2, FPV COMBO, SIYI MK32 if it keeps 3 after the merge rule
-    above): train, val and test are separate whole sessions.
+  - Models with ≥ 3 sessions (AVATA2, FPV COMBO): train, val and test are separate whole
+    sessions.
   - Models with 2 sessions: train = one session, test = the other. Val = the last slices of
     the train session, with a gap of at least one slice (1 s) between train and val, so no frame
     overlaps both. **This val comes from the train session, so it is optimistic: do not tune
     hyperparameters hard against it.** The subset config says the same next to these models.
 - **`in_session`**. A model whose packs are one session under the rule above (the
   remote controls) is not dropped. Its one session is cut in time, train | gap | val | gap |
-  test, with the same gap as above. Its numbers go into the journal separately from the
+  test, with the same gap as above (0.5 s for YUNZHUO H16, which has only 4 s). Its numbers go
+  into the journal separately from the
   `by_session` models, and **the paper's main table uses `by_session` models only.**
 
-Pending:
-- Continuity check (notebook in `notebooks/00_preconditions/`): for each pair of packs of one
-  remote control, compare the end of pack A with the start of pack B (noise level, spectrum,
-  phase and continuity of the samples, `ScaleFactor` and `CenterFrequency` in the xml). Control:
-  the same check on two packs of a drone with different SNR, where a break is expected. FUTABA
-  T14SG (`ReferenceSNRLevel` 24 vs 25) is a doubtful case and gets its own verdict.
-- Open (PR #36): YUNZHUO H12, H16 and H30 have only 4 slices once their two packs are one
-  session, too few for train | gap | val | gap | test with 1-slice gaps. Drop them, or allow a
-  gap shorter than one slice?
-- Open (PR #36): "test = the last session by serial number" gives AVATA2 a test session at
-  1 dB SNR and MINI3 one at 36 dB, so test difficulty differs between models. Keep the rule, or
-  choose the test session by SNR?
+Decided:
+- **Test is the session with the highest serial number.** For the drones that is another video
+  bandwidth (`VTSBW`) and another SNR than train (AVATA2's test is at 1 dB, MINI3's at 36 dB), so
+  test difficulty differs between models; every conclusion says so instead of choosing test by
+  SNR.
+- **YUNZHUO H16 is cut with 0.5 s gaps** (train 2 s | 0.5 | val 0.5 s | 0.5 | test 0.5 s); a gap
+  only has to be longer than the frame overlap. H12 and H30 are not used.
+- Continuity check (`2026-10-15-as-0-pack-continuity`): the packs of H16 and Herelink Hx4 share
+  the burst phase, so one recording; the other remote controls, FUTABA T14SG included, gave no
+  verdict, so the rule above decides for them.
+
+The subset itself (9 models, at most 6 slices per pack) is `configs/data_rfuav_subset.yaml`.
 
 ## Seam 2 → 3: spectrogram frames
 
@@ -172,8 +182,11 @@ data/frames/<record_id>/meta.json
 `meta.json`: `n_fft`, `hop_length`, `window`, `scale` (`dB`), `vmin`, `vmax`, `freq_min`,
 `freq_max` (Hz), `frame_duration` (s), `frame_overlap` (s), `n_frames`.
 
-- **A frame** is a slice of `frame_duration` seconds. Length and overlap are *TBD* **(D4)**: Phase 0
-  (P0-1) proposes them from how long one burst lasts, so a burst fits inside a frame.
+- **A frame** is a slice of `frame_duration` = **10 ms**, and frames overlap by `frame_overlap` =
+  **2 ms** (a new frame every 8 ms). 10 ms carries signal in nearly every frame at 2.4 and 5.8 GHz.
+  With 2 ms overlap most bursts lie whole in some frame (MAVIC3 PRO all, FPV COMBO 75 %: its bursts
+  reach 5.1 ms); a burst cut by a frame edge is joined again by the tracker
+  (`2026-10-17-as-0-frame-length`).
 - `vmin`/`vmax` are global, the same for all recordings. If each frame were normalised on its
   own, weak signals would be stretched to look strong and the detector would learn the wrong
   thing.

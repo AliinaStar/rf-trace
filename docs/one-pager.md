@@ -70,7 +70,8 @@ run.
 
 ## 3. The idea we test
 
-Published systems look at **one frame** and decide **(D7)**. We follow the signal over **many frames**
+Published systems look at **one frame** and decide (as far as their papers say; for SMNet only
+the abstract is available). We follow the signal over **many frames**
 (a track) and decide once for the whole track. Our claim: the track decision is more accurate,
 especially when several signals overlap.
 
@@ -98,23 +99,26 @@ repeated runs, means the idea works.
 
 The scene generator matters because open recordings contain one drone at a time. It
 is a tool we need, not the headline: mixing recordings together (mixup) is already published
-(SMNet), so the paper must say what ours does differently **(D7)**.
+(SMNet), so the paper must say what ours does differently.
 
 ## 4. Data
 
 - **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
-  1. the recordings have boxes (where the signal is), or boxes can be drawn by a threshold **(D3)**;
-  2. at least 3 sessions per model, so train / val / test each get whole sessions
-     ([contracts: recording and session](contracts.md#recording-and-session));
+  1. the recordings have boxes (where the signal is), or boxes can be drawn by a threshold. RFUAV
+     has none, and a threshold draws them for every kind of signal checked;
+  2. at least 2 sessions per model for the main table (`by_session`); a model whose packs are one
+     recording is split in time (`in_session`) and reported apart
+     ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
      task is not trivial, plus 2–3 clearly different models;
-  4. where possible, models that DroneDetect also has **(D5)**. Without shared models, a test on
-     DroneDetect is impossible, because the classifier only knows RFUAV's models.
+  4. where possible, models that DroneDetect also has. There are none, so the DroneDetect test
+     (P2-9) is not possible, because the classifier only knows RFUAV's models.
 
   Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
-  Kaggle disk and GPU hours **(D6)**. All 37 are a "maximum" goal if time remains.
+  Kaggle disk and GPU hours. The subset is 9 models, about 78 GB
+  (`configs/data_rfuav_subset.yaml`). All 37 are a "maximum" goal if time remains.
 - **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
   one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
   as negatives.
@@ -196,15 +200,15 @@ easier. Open decisions that depend on these checks are listed in
 
 | # | check | passes if | status | who |
 |---|---|---|---|---|
-| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | **passes** for frames ≤ 20 ms: one 1 s recording holds 79 of 99 (YUNZHUO H16, a lower bound) and 99 of 99 (DJI MINI4 PRO) 10 ms frames with signal. One recording per model, 2 models. 100 ms frames would give only 9 per recording **(D4)** | Marta |
+| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | **passes** for frames ≤ 20 ms: one 1 s recording holds 79 of 99 (YUNZHUO H16, a lower bound) and 99 of 99 (DJI MINI4 PRO) 10 ms frames with signal. One recording per model, 2 models. Frames are 10 ms; 100 ms frames would give only 9 per recording. Holds for the 5.8 GHz drones too | Marta |
 | 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | **partly**: the H16 main band does not hop; MINI4 PRO sends narrow bursts on a few fixed frequencies besides its video band, and whether that is one transmitter switching channels is not established | Marta |
 | 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | **cannot be told**: `SerialNumber` is a pack number, not a device id, and there is no other source (roadmap D2, decided) | Marta |
-| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | not checked | Marta |
-| 5 | SMNet does not already decide per track | stated after reading it fully | not checked | Alina |
-| 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | probably yes | Alina |
+| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | **passes** by threshold: no boxes ship with the recordings, but 8 dB above the noise floor draws tight boxes on all four kinds of signal checked | Marta |
+| 5 | SMNet does not already decide per track | stated after reading it fully | **from the abstract only**: per spectrogram; no open full text, no code. Re-check when the text arrives | Alina |
+| 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | **passes**: none found in IEEE Xplore, Semantic Scholar, arXiv and web search, 2023–2026 (`notebooks/00_preconditions/04_as_literature.md`) | Alina |
 
 Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
-The number of frames depends on the frame length, which Marta also proposes in Phase 0 **(D4)**.
+The number of frames depends on the frame length: 10 ms, with 2 ms overlap.
 
 Check 1 passed, so the paper keeps the track claim of §3. The fallback below stays on record in
 case later data (other models, the 5.8 GHz band) prove otherwise.

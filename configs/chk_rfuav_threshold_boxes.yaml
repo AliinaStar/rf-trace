@@ -10,7 +10,7 @@ records:
 measurement:   # our own choices, not properties of the signal
   nfft: 512               # FFT size (5.12 us rows, 195 kHz bins at 100 MS/s)
   pool_rows: 8            # rows averaged into one cell (41 us), so noise does not flicker
-  frame_ms: 10            # boxes are drawn per frame, as stage 3 would (D4 proposal)
+  frame_ms: 10            # boxes are drawn per frame, as stage 3 would (D4: 10 ms)
   noise_percentile: 20    # per-bin noise floor = this percentile over the whole recording
   margin_db: 8.0          # a cell is signal this far above its floor
   min_area_cells: 6       # smaller connected areas are dropped as noise
