@@ -74,10 +74,14 @@ def power_rows(iq: np.ndarray, nfft: int) -> np.ndarray:
 def main_band(P: np.ndarray, fs: float) -> tuple[int, int]:
     """Bins [lo, hi) around the peak of the mean spectrum that stay above median + margin.
 
-    The spectrum is median-filtered over about 1 MHz first: a narrow spur (one bin) must not
-    pass for the main band."""
-    width = max(3, int(round(1e6 / (fs / P.shape[1]))) | 1)
+    The spectrum is median-filtered over about 1 MHz first, so a narrow spur (one bin) cannot
+    pass for the main band, and `edge_mhz` at each band edge is left out: the receiver filter
+    edge can be the loudest bin (DJI AVATA2)."""
+    bin_hz = fs / P.shape[1]
+    width = max(3, int(round(1e6 / bin_hz)) | 1)
     spec = ndimage.median_filter(10 * np.log10(P.mean(axis=0) + 1e-20), size=width, mode="nearest")
+    edge = int(np.ceil(M["edge_mhz"] * 1e6 / bin_hz))
+    spec[:edge] = spec[len(spec) - edge :] = -np.inf
     above = spec > np.median(spec) + M["band_margin_db"]
     peak = int(np.argmax(spec))
     lo = hi = peak
