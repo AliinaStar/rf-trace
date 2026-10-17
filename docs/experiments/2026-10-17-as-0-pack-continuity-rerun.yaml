@@ -1,0 +1,26 @@
+run_id: 2026-10-17-as-0-pack-continuity-rerun
+date: 2026-10-17
+who: as
+stage: 0
+question: does the pack continuity check give the same verdicts when run through the notebook runner?
+commit: ac39be0
+config: configs/chk_rfuav_pack_continuity.yaml
+inputs:
+  - "kitofrank/RFUAV @ d91868143eb1: 7 remote-control archives and DJI MAVIC3 PRO, as in the baseline"
+metrics:
+  models: 8
+  models_within_pack_control_passes: 2
+  within_pack_continuous: 4
+  within_pack_break: 3
+  within_pack_no_period: 10
+  between_packs_continuous: 3
+  between_packs_break: 3
+  between_packs_no_period: 14
+  boundaries_same_as_baseline: 37
+baseline: 2026-10-15-as-0-pack-continuity
+artifacts: kaggle:alinastarchenko/rftrace-03-as-pack-continuity@v1
+status: done
+conclusion: >-
+  Same code path, now executed as a notebook by scripts/kaggle_notebook.py. All 37 boundaries
+  give the same verdict and lag as the baseline, so the conclusions there stand unchanged. The
+  executed notebook with every figure is docs/experiments/notebooks/<run_id>.ipynb.

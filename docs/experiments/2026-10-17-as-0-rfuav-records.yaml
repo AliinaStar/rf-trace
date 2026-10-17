@@ -1,0 +1,28 @@
+run_id: 2026-10-17-as-0-rfuav-records
+date: 2026-10-17
+who: as
+stage: 0
+question: do Marta's burst and frame numbers for RFUAV come out the same on Kaggle?
+commit: ac39be0
+config: configs/chk_rfuav_records.yaml
+inputs:
+  - "kitofrank/RFUAV @ d91868143eb1: YUNZHUO H16.rar (pack1_0-1s.iq, pack1.xml)"
+  - "kitofrank/RFUAV @ d91868143eb1: DJI MINI4 PRO.rar (VTSBW=10/pack1_0-1s.iq, pack1.xml)"
+metrics:
+  h16_main_burst_ms: 3.0
+  h16_main_period_ms: 5.0
+  h16_frames_with_signal_10ms: 79
+  h16_frames_10ms: 99
+  mini4_video_burst_ms_median: 0.48
+  mini4_video_period_ms: 2.5
+  mini4_blobs_per_10ms_frame_mean: 17.2
+  mini4_frames_with_signal_10ms: 99
+baseline: 2026-10-12-mh-0-rfuav-records
+artifacts: kaggle:alinastarchenko/rftrace-01-mh-rfuav-records@v1
+status: done
+conclusion: >-
+  Rerun of Marta's notebook 01 on Kaggle, after the changes that read settings from the config
+  and let it run on Linux. Every number matches the baseline, so those changes did not move the
+  results. The inventory numbers of the baseline are not repeated here; they come from notebook
+  02 (2026-10-17-as-0-rfuav-inventory). The executed notebook with the spectrograms is
+  docs/experiments/notebooks/<run_id>.ipynb.

@@ -28,8 +28,10 @@ Figures and `results.json` go to `runs/p0-1_records/` (git-ignored).
 
 # %%
 import json
+import os
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,12 +43,13 @@ from huggingface_hub import hf_hub_download
 from scipy import ndimage
 
 REPO_ID = "kitofrank/RFUAV"
-SEVENZ = shutil.which("7z") or shutil.which("7za")
+# Official 7-Zip (`7zz`) first: p7zip's `7z` on Linux (Kaggle) has no RAR codec.
+SEVENZ = shutil.which("7zz") or shutil.which("7z") or shutil.which("7za")
 if SEVENZ is None and Path(r"C:\Program Files\7-Zip\7z.exe").exists():
     SEVENZ = r"C:\Program Files\7-Zip\7z.exe"
 if SEVENZ is None:
-    raise RuntimeError("7-Zip not found: install it (7z / p7zip) or put it on PATH")
-SHOW = False  # True in the interactive window; False for a run from the terminal
+    raise RuntimeError("7-Zip not found: install it (7zz / 7z) or put it on PATH")
+SHOW = "ipykernel" in sys.modules  # figures inline in Jupyter; only saved from the terminal
 
 CHUNK = 4096  # FFT rows per step; keeps memory small. Must be divisible by every `pool` below.
 
@@ -105,7 +108,8 @@ def fetch(archive: str) -> Path:
 
 
 def extract(rar: Path, members: list[str]) -> None:
-    missing = [m for m in members if not member_path(m).exists()]
+    # Members are written with backslashes; 7-Zip on Linux matches only "/".
+    missing = [m.replace("\\", os.sep) for m in members if not member_path(m).exists()]
     if missing:
         subprocess.run(
             [SEVENZ, "x", str(rar), f"-o{RAW}", "-y", *missing], check=True, capture_output=True

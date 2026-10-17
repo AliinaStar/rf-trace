@@ -12,9 +12,6 @@ archives:
 # Negative control: a drone whose packs were cut 46 h apart, so a break is expected.
 negative_controls:
   - "DJI MAVIC3 PRO.rar"
-tools:
-  # Official 7-Zip for Linux (reads RAR5); downloaded only when 7zz is not on PATH.
-  sevenzip_linux_url: "https://www.7-zip.org/a/7z2604-linux-x64.tar.xz"
 measurement:   # our own choices, not properties of the signal
   edge_s: 0.2               # seconds read at each side of a boundary
   nfft: 512                 # FFT size of the spectrogram rows
