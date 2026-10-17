@@ -38,6 +38,20 @@ The pre-commit hook keeps the pair in sync. If you edited a notebook in the Kagg
 with `kaggle kernels pull` **before** committing, then sync — Kaggle is a runtime, not the source of
 truth.
 
+## Results
+
+A notebook's outputs are not in its `.py`. A run worth keeping leaves its **executed** notebook
+in `docs/experiments/notebooks/<run_id>.ipynb`, next to its journal entry; open that file to see
+the results without running anything. Heavy notebooks run on Kaggle through
+`scripts/kaggle_notebook.py`, which returns the executed notebook
+([kaggle/README.md](../kaggle/README.md)). To make a notebook fit the runner:
+
+- find the repo root by `pyproject.toml` and read settings from `configs/`, not from constants;
+- keep the full run behind `RFTRACE_RUN_REAL=1` (the runner sets it), so a local run stays
+  quick;
+- show figures with `plt.show()` when running under Jupyter (`"ipykernel" in sys.modules`), and
+  write files to `runs/`.
+
 ## Rules
 
 - Notebooks import from `src/rftrace`; `src/` never imports from notebooks.

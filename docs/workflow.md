@@ -114,6 +114,13 @@ create extra ones for more quota.
 If you edited a notebook in the Kaggle UI, `kaggle kernels pull` it and `jupytext --sync` before
 committing. Never treat the Kaggle copy as canonical.
 
+**Notebooks on Kaggle.** A notebook that is too heavy for the laptop runs through the notebook
+runner (`scripts/kaggle_notebook.py`, see [kaggle/README.md](../kaggle/README.md)), not as a copy
+in the Kaggle UI. The runner executes it at a committed SHA and returns the **executed
+`.ipynb`** with every output and figure, plus a `manifest.json`. So a result is looked at, never
+re-run just to be seen. Each person runs kernels in her own account; kernels are not shared,
+the executed notebook in the repo is.
+
 ## 5. Experiment journal
 
 `docs/experiments/<run_id>.yaml`, one file per run, append-only; `docs/experiments.md` is generated
@@ -121,6 +128,13 @@ by `scripts/journal.py`, with a "Current state" table on top. Numbers come from 
 (machine), `baseline` and `conclusion` from a person. The script rejects entries with unknown
 initials, statuses or metric names, and `done` entries without commit, config and inputs.
 Fields, metrics and merge conflicts: [experiments/README.md](experiments/README.md).
+
+**Executed notebooks.** A `done` entry for a notebook run is committed together with its executed
+notebook, `docs/experiments/notebooks/<run_id>.ipynb` (the only `.ipynb` files in git), and its
+`artifacts` points at the kernel version: `kaggle:<user>/<kernel>@v<N>`. Kernel versions that
+get no journal entry (smoke runs, failed tries) stay on Kaggle only. The file must fit the 1 MB
+commit limit (`check-added-large-files`): figures are small jpegs, big arrays are not printed.
+If it still does not fit, it stays on Kaggle and the entry's conclusion says so.
 
 ## 6. Branches and review
 
