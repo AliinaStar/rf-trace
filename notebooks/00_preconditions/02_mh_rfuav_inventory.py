@@ -20,7 +20,8 @@ Facts about the dataset seen so far (check them again after a full run):
 Not done here (manual): D3 (Roboflow detection subset), D5 (DroneDetect model list, IEEE
 DataPort), the subset itself (`configs/data_rfuav_subset.yaml`), Kaggle size limits (D6).
 
-Downloading is off by default (about 109 GB in total): set DOWNLOAD = True on purpose.
+Downloading is off by default (about 109 GB in total): it runs only with RFTRACE_RUN_REAL=1,
+which the Kaggle runner sets (`scripts/kaggle_notebook.py`).
 Results: `data/rfuav/inventory/` (git-ignored): `tree.json`, one `<archive>.txt` listing and the
 extracted xml per archive, `sessions.csv` and `models.csv`.
 """
@@ -28,6 +29,7 @@ extracted xml per archive, `sessions.csv` and `models.csv`.
 # %%
 import csv
 import json
+import os
 import re
 import shutil
 import statistics
@@ -39,13 +41,15 @@ from pathlib import Path, PurePosixPath
 from huggingface_hub import HfApi, hf_hub_download
 
 REPO_ID = "kitofrank/RFUAV"
-SEVENZ = shutil.which("7z") or shutil.which("7za")
+# Official 7-Zip (`7zz`) first: p7zip's `7z` on Linux (Kaggle) has no RAR codec.
+SEVENZ = shutil.which("7zz") or shutil.which("7z") or shutil.which("7za")
 if SEVENZ is None and Path(r"C:\Program Files\7-Zip\7z.exe").exists():
     SEVENZ = r"C:\Program Files\7-Zip\7z.exe"
 if SEVENZ is None:
-    raise RuntimeError("7-Zip not found: install it (7z / p7zip) or put it on PATH")
+    raise RuntimeError("7-Zip not found: install it (7zz / 7z) or put it on PATH")
 
-DOWNLOAD = False  # True: download every archive in `todo` (about 109 GB for all 37)
+# Download every archive in `todo` (about 109 GB for all 37) only on a full run.
+DOWNLOAD = os.environ.get("RFTRACE_RUN_REAL") == "1"
 INCLUDE_VALIDATION = False  # True: also ValidationSet_5Drones/ (about 162 GB)
 WANT: list[str] | None = None  # e.g. ["DJI MINI3"]; None = all
 KEEP = {"DJI MINI4 PRO", "YUNZHUO H16"}  # used by notebook 01: do not delete after listing
@@ -150,7 +154,7 @@ if DOWNLOAD:
         process(p)
         print("done:", stem_of(p))
 else:
-    print("DOWNLOAD is False: nothing downloaded. Set it to True to fetch the archives above.")
+    print("Not a full run: nothing downloaded. Set RFTRACE_RUN_REAL=1 to fetch the archives above.")
 
 # %% [markdown]
 # ## 3. Packs, slices, metadata

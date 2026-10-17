@@ -20,14 +20,13 @@ What a verdict means: "continuous" = B starts where A ended. A gap inside one ca
 reads as a break, and a break does not prove different conditions (same unit on the same
 cable, minutes apart). All thresholds are our own choices.
 
-Runs as a Kaggle script kernel (CPU, internet on) so the archives (about 19 GB) never reach the
-laptop: the kernel is this file with CONFIG_TEXT and GIT_SHA filled in. Locally only the
-self-test runs, unless RUN_REAL=1. Output: `results.json` and one figure per boundary, in
-/kaggle/working on Kaggle or `runs/p0-1b_pack_continuity/` locally.
+The full run downloads about 19 GB, so it runs on Kaggle through the notebook runner
+(`scripts/kaggle_notebook.py`), which sets RFTRACE_RUN_REAL=1. Without it only the self-test
+runs. Output: `runs/p0-1b_pack_continuity/` (`results.json`, one figure per boundary); the
+archives go to `data/rfuav/continuity/` and are deleted after use.
 """
 
 # %%
-import io
 import itertools
 import json
 import os
@@ -35,44 +34,36 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import time
-import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
-CONFIG_TEXT: str | None = None  # the Kaggle build pastes the config here
-GIT_SHA: str | None = None  # the Kaggle build pastes the commit here
-
 REPO_ID = "kitofrank/RFUAV"
-ON_KAGGLE = Path("/kaggle/working").is_dir()
-RUN_REAL = ON_KAGGLE or os.environ.get("RUN_REAL") == "1"
+RUN_REAL = os.environ.get("RFTRACE_RUN_REAL") == "1"
+SHOW = "ipykernel" in sys.modules  # figures inline in Jupyter; only saved from the terminal
 
 
-def repo_root() -> Path | None:
+def repo_root() -> Path:
     here = Path.cwd().resolve()
     for d in [here, *here.parents]:
         if (d / "pyproject.toml").exists():
             return d
-    return None
+    raise RuntimeError(f"repo root not found from {here}")
 
 
 ROOT = repo_root()
-if CONFIG_TEXT is None:
-    CONFIG_TEXT = (ROOT / "configs" / "chk_rfuav_pack_continuity.yaml").read_text(encoding="utf-8")
-CONFIG = yaml.safe_load(CONFIG_TEXT)
+CONFIG = yaml.safe_load(
+    (ROOT / "configs" / "chk_rfuav_pack_continuity.yaml").read_text(encoding="utf-8")
+)
 M = CONFIG["measurement"]
 
-OUT = Path("/kaggle/working") if ON_KAGGLE else ROOT / "runs" / "p0-1b_pack_continuity"
-WORK = Path("/tmp/rfuav") if ON_KAGGLE else ROOT / "data" / "rfuav" / "continuity"
+OUT = ROOT / "runs" / "p0-1b_pack_continuity"
+WORK = ROOT / "data" / "rfuav" / "continuity"
 FIGS = OUT / "figs"
 for _d in (OUT, WORK, FIGS):
     _d.mkdir(parents=True, exist_ok=True)
@@ -194,7 +185,10 @@ def test_boundary(x_end: np.ndarray, y_start: np.ndarray, fs: float, x_len: int,
     ax.set_title(f"{name}: lag {lag:+.3f} P, corr {corr:.2f} -> {res['verdict']}", fontsize=9)
     ax.legend(fontsize=8)
     fig.savefig(FIGS / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', name)}.png", dpi=100, bbox_inches="tight")
-    plt.close(fig)
+    if SHOW:
+        plt.show()
+    else:
+        plt.close(fig)
     return res
 
 
@@ -233,36 +227,24 @@ def self_test() -> dict:
     return out
 
 
-results: dict = {"git_sha": GIT_SHA, "config": CONFIG, "self_test": self_test(), "archives": {}}
+results: dict = {"config": CONFIG, "self_test": self_test(), "archives": {}}
 print(json.dumps(results["self_test"], indent=1))
 
 # %% [markdown]
 # ## Getting the edge slices
-# 7-Zip is the only reader of these RAR5 archives here; on Kaggle the official Linux build is
-# fetched when `7zz` is not installed.
+# 7-Zip is the only reader of these RAR5 archives here. On Kaggle the runner puts the official
+# `7zz` on PATH; Kaggle's own p7zip `7z` has no RAR codec ("Unsupported Method").
 
 
 # %%
 def sevenzip() -> str:
-    """Official 7-Zip. Not p7zip's `7z` on Linux: Kaggle ships it without the RAR codec
-    ("Unsupported Method" on every member)."""
-    if found := shutil.which("7zz"):
-        return found
-    if sys.platform == "linux":  # Kaggle: fetch the official build
-        dst = WORK / "7zip"
-        dst.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(CONFIG["tools"]["sevenzip_linux_url"]) as r:
-            data = r.read()
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as tf:
-            tf.extract("7zz", dst)
-        (dst / "7zz").chmod(0o755)
-        return str(dst / "7zz")
-    if found := shutil.which("7z"):
-        return found
+    for name in ("7zz", "7z"):
+        if found := shutil.which(name):
+            return found
     windows = Path(r"C:\Program Files\7-Zip\7z.exe")
     if windows.exists():
         return str(windows)
-    raise RuntimeError("7-Zip not found: install it or put it on PATH")
+    raise RuntimeError("7-Zip not found: install it (7zz / 7z) or put it on PATH")
 
 
 def run7z(*args: str) -> str:
@@ -378,7 +360,7 @@ def check_archive(archive: str) -> dict:
 
 
 # %% [markdown]
-# ## Run (Kaggle, or locally with RUN_REAL=1)
+# ## Run (full run: RFTRACE_RUN_REAL=1, set by the Kaggle runner)
 
 # %%
 if RUN_REAL:
@@ -394,7 +376,7 @@ if RUN_REAL:
         (OUT / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
 else:
     (OUT / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
-    print("RUN_REAL is off: self-test only.")
+    print("RFTRACE_RUN_REAL is not set: self-test only.")
 
 # %% [markdown]
 # ## Verdicts per model
