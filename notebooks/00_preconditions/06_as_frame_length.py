@@ -9,8 +9,10 @@ MAVIC3 PRO) the same way and puts all five recordings in one table:
 - for each frame length and overlap: the share of bursts that lie WHOLE inside at least one
   frame. An overlap at least as long as a burst guarantees that burst a whole frame.
 
-The main band is found automatically: the bins around the peak of the mean spectrum that are
-well above the median level. A "burst" longer than `continuous_ms` is a continuous signal; it is
+The main band of each record is read off its picture and given in the config, as notebook 01
+did. Finding it automatically (the loudest bins of the mean spectrum) failed on these
+recordings: it picked the receiver filter edge, then the always-on LO line at the centre
+frequency (DJI AVATA2), so it is kept only as a fallback for records with no band. A "burst" longer than `continuous_ms` is a continuous signal; it is
 in every frame anyway, so it does not set the overlap. All thresholds are our own choices.
 
 The full run downloads about 33 GB, so it runs on Kaggle through `scripts/kaggle_notebook.py`
@@ -76,16 +78,12 @@ def main_band(P: np.ndarray, fs: float) -> tuple[int, int]:
 
     The spectrum is median-filtered over about 1 MHz first, so a narrow spur (one bin) cannot
     pass for the main band, and `edge_mhz` at each band edge is left out: the receiver filter
-    edge can be the loudest bin, and so can the LO line at the centre (DJI AVATA2)."""
+    edge can be the loudest bin. Used only when the config gives no band for a record."""
     bin_hz = fs / P.shape[1]
     width = max(3, int(round(1e6 / bin_hz)) | 1)
     spec = ndimage.median_filter(10 * np.log10(P.mean(axis=0) + 1e-20), size=width, mode="nearest")
     edge = int(np.ceil(M["edge_mhz"] * 1e6 / bin_hz))
     spec[:edge] = spec[len(spec) - edge :] = -np.inf
-    # The receiver's LO leaks into the centre bin as an always-on line (zero-IF USRP).
-    dc = int(np.ceil(M["dc_mhz"] * 1e6 / bin_hz))
-    mid = len(spec) // 2
-    spec[mid - dc : mid + dc + 1] = -np.inf
     above = spec > np.median(spec) + M["band_margin_db"]
     peak = int(np.argmax(spec))
     lo = hi = peak
@@ -127,11 +125,16 @@ def whole_in_a_frame(b: np.ndarray, length: float, overlap: float) -> float:
     return float(np.mean(k_min <= k_max))
 
 
-def measure(iq: np.ndarray, fs: float, fc: float, name: str) -> dict:
+def measure(iq: np.ndarray, fs: float, fc: float, name: str, band_mhz=None) -> dict:
     nfft = M["nfft"]
     dt = nfft / fs
     P = power_rows(iq, nfft)
-    lo, hi = main_band(P, fs)
+    freq_all = (np.fft.fftshift(np.fft.fftfreq(nfft, 1 / fs)) + fc) / 1e6
+    if band_mhz:  # read off the pictures, as in notebook 01
+        lo = int(np.searchsorted(freq_all, band_mhz[0]))
+        hi = int(np.searchsorted(freq_all, band_mhz[1], side="right"))
+    else:
+        lo, hi = main_band(P, fs)
     freq = (np.fft.fftshift(np.fft.fftfreq(nfft, 1 / fs)) + fc) / 1e6
     db = 10 * np.log10(P[:, lo:hi].sum(axis=1) + 1e-20)
     b = find_bursts(db, dt)
@@ -259,7 +262,7 @@ if RUN_REAL:
         meta = read_xml(DATA / rec["xml"])
         fs, fc = float(meta["SampleRate"]), float(meta["CenterFrequency"])
         iq = np.memmap(DATA / rec["slice"], dtype=np.complex64, mode="r")
-        results["records"][rec["name"]] = {"fc_mhz": fc / 1e6, **measure(iq, fs, fc, rec["name"])}
+        results["records"][rec["name"]] = {"fc_mhz": fc / 1e6, **measure(iq, fs, fc, rec["name"], rec.get("band_mhz"))}
         del iq
         print(rec["name"], json.dumps(results["records"][rec["name"]]))
         (OUT / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
