@@ -1,6 +1,6 @@
 # rftrace — the project on one page
 
-Version 0.3 · 2026-10-02 · replaces the Drive file `rftrace-one-pager.docx`.
+Version 0.4 · 2026-10-19 · replaces the Drive file `rftrace-one-pager.docx`.
 Start here. Then read [roadmap.md](roadmap.md) (who does what, by when) and
 [workflow.md](workflow.md) (how we work in the repo). Words in *italics* are in the
 [glossary](#11-glossary) at the end. Where the project is right now:
@@ -47,13 +47,12 @@ looks the same either way, so the next stage does not care which one ran.
 |---|---|---|---|---|
 | 3 | `oracle`: copies the right boxes from the dataset labels, no model | `yolo`: a real detector | YOLO | `oracle` lets Alina build the tracker before YOLO exists. Later, oracle vs YOLO shows how much the detector's mistakes cost |
 | 5 | `vote`: the frames vote, the majority wins | `lstm`: a model reads the frames in order | the frame CNN (both need it), then the LSTM | `vote` is not a placeholder: it is a row in the main table. LSTM shows whether the *order* of frames adds anything beyond counting |
-| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, which we probably do not have **(D2)**. Kept as a slot, not built |
+| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, device needs data with two or more units of the same model; RFUAV has no unit id, so it stays a slot, not built |
 
 **Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
 the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
 vote. Stage 5 looks at the picture; stage 6 looks at the raw signal, so it gives a second opinion
-obtained another way. This `model` version is built in any case. Whether the `device` version
-becomes possible too depends on the data **(D2)**.
+obtained another way. This `model` version is built in any case. The device version is not possible on RFUAV, which has no unit id.
 
 A tag like **(D2)** marks text that depends on a question we can only answer from the data. The
 list of these questions, and of the places to rewrite once each is answered, is in
@@ -81,6 +80,7 @@ Example. A track has 5 frames. The frame classifier says *Mini 3, Mini 3, Mavic,
   and how regular its bursts are, which no single frame shows.
 
 All three come from the same frame classifier, so the baseline costs no extra training.
+In our data one frame holds many boxes, so the “per frame” answer is really per box: the baseline is the accuracy of single box votes.
 
 ### The gain, the main number
 
@@ -91,8 +91,7 @@ It is given in *p.p.*
 > Those frames form 50 tracks, and the vote gets 43 right: track accuracy 86%.
 > Gain = 86 − 78 = **+8 p.p.**
 
-Both numbers come from one file: frame accuracy from `frame_votes` (one vote per
-frame or per box, **D9**), track accuracy from
+Both numbers come from one file: frame accuracy from votes (one vote per detection), track accuracy from
 `type_pred` ([contracts](contracts.md#seam-5--6-and-1--6-results)). Gain ≥ 2 p.p., stable over
 repeated runs, means the idea works.
 
@@ -105,16 +104,15 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
 - **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
-  1. the recordings have boxes (where the signal is), or boxes can be drawn by a threshold **(D3)**;
-  2. at least 3 sessions per model, so train / val / test each get whole sessions
+  1. the recordings have boxes (where the signal is), RFUAV ships no boxes; stage 1 draws them with a threshold 8 dB above the noise floor;
+  2. at least 2 sessions (packs) per model; packs of one remote control with the same SNR level and xml settings count as one session, and such models go into a separate table (split_mode: in_session), so train / val / test each get whole sessions
      ([contracts: recording and session](contracts.md#recording-and-session));
   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
      task is not trivial, plus 2–3 clearly different models;
-  4. where possible, models that DroneDetect also has **(D5)**. Without shared models, a test on
-     DroneDetect is impossible, because the classifier only knows RFUAV's models.
+  4. DroneDetect shares no model with RFUAV, so it cannot test the classifier
 
   Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
-  Kaggle disk and GPU hours **(D6)**. All 37 are a "maximum" goal if time remains.
+  Kaggle disk and GPU hours. The chosen subset is about 78 GB unpacked, within Kaggle’s 200 GB limit. All 37 are a "maximum" goal if time remains.
 - **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
   one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
   as negatives.
@@ -196,17 +194,17 @@ easier. Open decisions that depend on these checks are listed in
 
 | # | check | passes if | status | who |
 |---|---|---|---|---|
-| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | not checked | Marta |
-| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | not checked | Marta |
-| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | not checked | Marta |
-| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | not checked | Marta |
+| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | passes (2.4 and 5.8 GHz; re-check on other models) | Marta |
+| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | partly: H16 main band does not hop; MINI4 PRO has narrow bursts on a few fixed frequencies | Marta |
+| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | no unit id in RFUAV | Marta |
+| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | no boxes ship; a threshold draws them, adjacent bursts can merge | Marta |
 | 5 | SMNet does not already decide per track | stated after reading it fully | not checked | Alina |
 | 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | probably yes | Alina |
 
 Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
-The number of frames depends on the frame length, which Marta also proposes in Phase 0 **(D4)**.
+The number of frames depends on the frame length, Frames are 10 ms, so a 1 s recording has about 100 frames.
 
-**Fallback if check 1 fails (D1):** the chain is built anyway, because the topic requires it. Only the
+**Fallback if check 1 fails (it passed):** the chain is built anyway, because the topic requires it. Only the
 paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
 measured by swapping each stage for its oracle version, and needs no new models.
 

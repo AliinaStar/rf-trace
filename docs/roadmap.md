@@ -41,7 +41,7 @@ optional outside test.
 speed optimisation.
 
 **Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
-`device`-level fingerprint, if check 3 says RFUAV has several units per model · all 37 RFUAV
+`device` level fingerprint, only on a dataset that has a unit id (RFUAV has none) · all 37 RFUAV
 models · Mamba instead of LSTM · venue comparison table (Alina).
 
 ## Owners
@@ -70,16 +70,16 @@ row ends in "decided".
 
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
-| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | open |
-| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | open |
-| D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | open |
-| D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | open |
-| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | open |
-| D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | open |
+| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: passes. 10 ms frames carry signal in 79–100 of 100 frames at 2.4 and 5.8 GHz; median pack 7 s. Re-check on the other models |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: unknown. SerialNumber is a pack number, not a unit id; stage 6 stays at model |
+| D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | decided: RFUAV ships no boxes; a threshold 8 dB above the noise floor draws them (adjacent bursts can merge). oracle copies threshold boxes on real recordings and exact boxes on scenes|
+| D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | decided: 10 ms frames, 2 ms overlap |
+| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | decided: no model shared with DroneDetect |
+| D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | decided: fits (about 78 GB, limit 200 GB). Raw slices are not copied to Kaggle; stage 1 reads the files from the subset config from Hugging Face at a pinned revision |
 | D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | open |
 | D8 | SNR threshold X for requirement R1 | P2-2 | the exact wording of R1 | one-pager §6 R1 | open |
-| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `frame_votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`frame_votes`); one-pager §3; experiments README `acc_frame` | open |
-| D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | open, proposal in contracts |
+| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`votes`); one-pager §3; experiments README `acc_frame` | decided: one vote per detection (votes, with det_idx) |
+| D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | decided: the evaluation code (P2-4) matches YOLO boxes to true boxes; the format does not change |
 
 ---
 
@@ -94,9 +94,9 @@ table is the index.
 |---|---|---|---|---|---|
 | P0-0 | [#23](https://github.com/AliinaStar/rf-trace/issues/23) | Kaggle access for both | both | Mon 5 Oct | — |
 | P0-0b | [#25](https://github.com/AliinaStar/rf-trace/issues/25) | Install rftrace on Kaggle from the private repo | Alina | Tue 6 Oct | P0-0 |
-| P0-1 | [#2](https://github.com/AliinaStar/rf-trace/issues/2) | RFUAV recordings: how the signal looks (D1, D4, D9) | Marta | Tue 6 Oct | — |
-| P0-1b | [#26](https://github.com/AliinaStar/rf-trace/issues/26) | RFUAV inventory and the subset (D2, D3, D5) | Marta | Tue 6 Oct | — |
-| P0-2 | [#3](https://github.com/AliinaStar/rf-trace/issues/3) | RFUAV subset as a Kaggle dataset (D6) | Marta | Wed 7 Oct | P0-0, P0-1b |
+| P0-1 | [#2](https://github.com/AliinaStar/rf-trace/issues/2) | RFUAV recordings: how the signal looks | Marta | Tue 6 Oct | — |
+| P0-1b | [#26](https://github.com/AliinaStar/rf-trace/issues/26) | RFUAV inventory and the subset | Marta | Tue 6 Oct | — |
+| P0-2 | [#3](https://github.com/AliinaStar/rf-trace/issues/3) | RFUAV subset: Kaggle limits and download from Hugging Face | Marta | Wed 7 Oct | P0-0, P0-1b |
 | P0-3 | [#4](https://github.com/AliinaStar/rf-trace/issues/4) | SMNet: is our main claim new? (D7) | Alina | Tue 6 Oct | — |
 | P0-3b | [#27](https://github.com/AliinaStar/rf-trace/issues/27) | Literature: trackers on RF, reference numbers | Alina | Wed 7 Oct | — |
 | P0-4 | [#5](https://github.com/AliinaStar/rf-trace/issues/5) | Phase 0 meeting: go / no-go | both | Wed 7 Oct | all above |
@@ -114,7 +114,7 @@ smoke run is not logged in the journal.
 
 | code | issue | task | owner | due | blocked by |
 |---|---|---|---|---|---|
-| P1-1 | [#6](https://github.com/AliinaStar/rf-trace/issues/6) | Freeze the contracts (D3, D4, D9, D10) | Marta writes, Alina approves | Fri 9 Oct | P0-4 |
+| P1-1 | [#6](https://github.com/AliinaStar/rf-trace/issues/6) | Freeze the contracts | Marta writes, Alina approves | Fri 9 Oct | P0-4 |
 | P1-1b | [#28](https://github.com/AliinaStar/rf-trace/issues/28) | Config and manifest schemas | Alina, Marta reviews | Mon 12 Oct | P1-1 |
 | P1-2 | [#7](https://github.com/AliinaStar/rf-trace/issues/7) | Fixtures: one recording through every seam | Marta | Tue 13 Oct | P1-1 |
 | P1-3 | [#8](https://github.com/AliinaStar/rf-trace/issues/8) | Stage 1: RFUAV reader + CLI | Marta | Tue 13 Oct | P1-1, P1-1b, P0-2 |
@@ -160,8 +160,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 - **In:** one evaluation script for all stages, which gives accuracy as `{snr_db: value}`
   (`*_by_snr` in the journal) plus a plot, **and** the required diagnostics per stage
   ([experiments README](experiments/README.md#metrics-plainly)). Where the dataset has no SNR
-  level, it adds noise to a known one. It matches YOLO boxes to true boxes to give each track its
-  true answer (D10).
+  level, it adds noise to a known one. It matches YOLO boxes to true boxes to give each track its true answer.
 - **Done when:** the P2-2 and P2-8 numbers come out of this script, not out of notebooks.
 
 ### P2-5 · Tracker v2 · Alina
@@ -176,8 +175,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 
 ### P2-7 · Stage 6 minimal · Alina
 - **In:** a small 1D CNN on raw IQ pieces cut out for each detection of the track, and the pieces
-  vote (`fingerprint_level: model`). The `device` level stays a documented slot unless D2 says
-  otherwise.
+  vote (`fingerprint_level: model`). The `device` level stays a documented slot: RFUAV has no unit id.
 - **Done when:** one journal entry with `acc_fp`, honestly labelled "model-level fingerprint
   baseline".
 
@@ -206,7 +204,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 | risk | what we do |
 |---|---|
 | a task slips to the meeting day | there is no spare day any more (meeting + fix day). Say it in chat as soon as it is clear, not on the day |
-| recordings too short for tracks (D1) | fallback claim: accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
+| recordings too short for tracks (check 1 passed on two models; re-check on the rest) | fallback claim: accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
 | Kaggle GPU quota runs out | each person has her own quota; smoke run before every full run; small models first; never train on the laptop |
 | generator late → Marta blocked | generator v0 starts in Phase 1 and is the simplest possible sum of 2 recordings |
 | generator checked only on its own scenes | say so in the paper; real multi-signal test is in "Later" |
