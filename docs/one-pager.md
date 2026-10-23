@@ -104,7 +104,7 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
 - **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
-   1. boxes can be drawn by a threshold (RFUAV ships none; stage 1 uses 8 dB above the noise floor);
+   1. boxes can be drawn by a threshold (RFUAV ships none; stage 1 uses 8 dB above the noise floor).
    2. at least 2 sessions per model for the main table (`by_session`); a model whose packs are one
       recording is split in time (`in_session`) and reported apart
       ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
@@ -206,7 +206,7 @@ easier. Open decisions that depend on these checks are listed in
 | 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | **passes**: none found in IEEE Xplore, Semantic Scholar, arXiv and web search, 2023–2026 (`notebooks/00_preconditions/04_as_literature.md`) | Alina |
 
 Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
-The number of frames depends on the frame length: 10 ms, with 2 ms overlap.
+Frame length is 10 ms. Frames have a 2 ms overlap.
 
 Check 1 passed, so the paper keeps the track claim of §3. The fallback below stays on record in
 case later data (other models, the 5.8 GHz band) prove otherwise.
