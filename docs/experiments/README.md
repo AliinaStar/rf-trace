@@ -26,7 +26,7 @@ for the same reason.
 | `inputs` | exact data versions read, e.g. `rftrace-frames@v3` | the exact data. "RFUAV test" does not say which STFT made the frames; `@v3` does |
 | `metrics` | numbers, with names from the table below | |
 | `baseline` | `run_id` this run is compared against | without it a number means nothing |
-| `artifacts` | where outputs live: the Kaggle kernel, or a Kaggle dataset version for weights | big files stay on Kaggle (see below) |
+| `artifacts` | where outputs live: the Kaggle kernel version (`kaggle:<user>/<kernel>@v<N>`), or a Kaggle dataset version for weights | big files stay on Kaggle (see below) |
 | `status` | `planned` · `done` · `failed` · `discarded` | |
 | `conclusion` | what we saw and what it means | may be filled a day later |
 
@@ -47,6 +47,11 @@ them on Kaggle anyway. Downloading them to a laptop without a GPU gives nothing.
 `manifest.json` (a small receipt of the run) is pulled into `runs/<run_id>/`. Weights worth
 keeping are saved as a Kaggle *dataset* version, because kernel outputs can be overwritten by
 the next kernel version.
+
+**Executed notebooks are the exception.** For a notebook run, the executed notebook is
+committed as [notebooks/](notebooks/)`<run_id>.ipynb` with the entry, so its outputs and figures
+can be read in the repo without re-running ([workflow.md](../workflow.md) §5). It must fit
+1 MB.
 
 ## Metrics, plainly
 

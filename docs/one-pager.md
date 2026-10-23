@@ -47,13 +47,12 @@ looks the same either way, so the next stage does not care which one ran.
 |---|---|---|---|---|
 | 3 | `oracle`: copies the right boxes from the dataset labels, no model | `yolo`: a real detector | YOLO | `oracle` lets Alina build the tracker before YOLO exists. Later, oracle vs YOLO shows how much the detector's mistakes cost |
 | 5 | `vote`: the frames vote, the majority wins | `lstm`: a model reads the frames in order | the frame CNN (both need it), then the LSTM | `vote` is not a placeholder: it is a row in the main table. LSTM shows whether the *order* of frames adds anything beyond counting |
-| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, device needs data with two or more units of the same model; RFUAV has no unit id, so it stays a slot, not built |
+| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model. RFUAV has no device IDs, so it stays a slot, not built |
 
 **Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
 the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
 vote. Stage 5 looks at the picture; stage 6 looks at the raw signal, so it gives a second opinion
-obtained another way. This `model` version is built in any case. The device version is not possible on RFUAV, which has no unit id.
-
+obtained another way. Only this `model` version is built: RFUAV has no device IDs, so the `device` version would need another dataset.
 A tag like **(D2)** marks text that depends on a question we can only answer from the data. The
 list of these questions, and of the places to rewrite once each is answered, is in
 [roadmap.md, "Decisions waiting on data"](roadmap.md#decisions-waiting-on-data).
@@ -69,7 +68,8 @@ run.
 
 ## 3. The idea we test
 
-Published systems look at **one frame** and decide **(D7)**. We follow the signal over **many frames**
+Published systems look at **one frame** and decide (as far as their papers say; for SMNet only
+the abstract is available). We follow the signal over **many frames**
 (a track) and decide once for the whole track. Our claim: the track decision is more accurate,
 especially when several signals overlap.
 
@@ -80,7 +80,7 @@ Example. A track has 5 frames. The frame classifier says *Mini 3, Mini 3, Mavic,
   and how regular its bursts are, which no single frame shows.
 
 All three come from the same frame classifier, so the baseline costs no extra training.
-In our data one frame holds many boxes, so the “per frame” answer is really per box: the baseline is the accuracy of single box votes.
+In our data one frame holds many boxes, so the "per frame" answer is really per box: the baseline is the accuracy of single box votes.
 
 ### The gain, the main number
 
@@ -97,22 +97,25 @@ repeated runs, means the idea works.
 
 The scene generator matters because open recordings contain one drone at a time. It
 is a tool we need, not the headline: mixing recordings together (mixup) is already published
-(SMNet), so the paper must say what ours does differently **(D7)**.
+(SMNet), so the paper must say what ours does differently.
 
 ## 4. Data
 
 - **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
-  1. the recordings have boxes (where the signal is), RFUAV ships no boxes; stage 1 draws them with a threshold 8 dB above the noise floor;
-  2. at least 2 sessions (packs) per model; packs of one remote control with the same SNR level and xml settings count as one session, and such models go into a separate table (split_mode: in_session), so train / val / test each get whole sessions
-     ([contracts: recording and session](contracts.md#recording-and-session));
-  3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
-     task is not trivial, plus 2–3 clearly different models;
-  4. DroneDetect shares no model with RFUAV, so it cannot test the classifier
+   1. boxes can be drawn by a threshold (RFUAV ships none; stage 1 uses 8 dB above the noise floor);
+   2. at least 2 sessions per model for the main table (`by_session`); a model whose packs are one
+      recording is split in time (`in_session`) and reported apart
+      ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
+   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
+      task is not trivial, plus 2–3 clearly different models;
+   4. where possible, models that DroneDetect also has. There are none, so the DroneDetect test
+      (P2-9) is not possible, because the classifier only knows RFUAV's models.
 
-  Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
-  Kaggle disk and GPU hours. The chosen subset is about 78 GB unpacked, within Kaggle’s 200 GB limit. All 37 are a "maximum" goal if time remains.
+   Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
+   Kaggle disk and GPU hours. The subset is 9 models, about 78 GB
+   (`configs/data_rfuav_subset.yaml`). All 37 are a "maximum" goal if time remains.
 - **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
   one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
   as negatives.
@@ -194,18 +197,20 @@ easier. Open decisions that depend on these checks are listed in
 
 | # | check | passes if | status | who |
 |---|---|---|---|---|
-| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | passes (2.4 and 5.8 GHz; re-check on other models) | Marta |
-| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | partly: H16 main band does not hop; MINI4 PRO has narrow bursts on a few fixed frequencies | Marta |
-| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | no unit id in RFUAV | Marta |
-| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | no boxes ship; a threshold draws them, adjacent bursts can merge | Marta |
-| 5 | SMNet does not already decide per track | stated after reading it fully | not checked | Alina |
-| 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | probably yes | Alina |
+| 1 | Recordings are long enough to give tracks of many frames | in a typical (median) recording the signal is present in **≥ 10 frames** | **passes** for frames ≤ 20 ms: one 1 s recording holds 79 of 99 (YUNZHUO H16, a lower bound) and 99 of 99 (DJI MINI4 PRO) 10 ms frames with signal. One recording per model, 2 models. Frames are 10 ms; 100 ms frames would give only 9 per recording. Holds for the 5.8 GHz drones too | Marta |
+| 2 | The signal moves in frequency within a recording | visible on hand-drawn spectrograms | **partly**: the H16 main band does not hop; MINI4 PRO sends narrow bursts on a few fixed frequencies besides its video band, and whether that is one transmitter switching channels is not established | Marta |
+| 3 | RFUAV has more than one physical drone of the same model | ≥ 2 units for some model | **cannot be told**: `SerialNumber` is a pack number, not a device id, and there is no other source (roadmap D2, decided) | Marta |
+| 4 | RFUAV has boxes (where the signal is) for our recordings | boxes exist, or a threshold draws them | **passes** by threshold: no boxes ship with the recordings, but 8 dB above the noise floor draws tight boxes on all four kinds of signal checked | Marta |
+| 5 | SMNet does not already decide per track | stated after reading it fully | **from the abstract only**: per spectrogram; no open full text, no code. Re-check when the text arrives | Alina |
+| 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | **passes**: none found in IEEE Xplore, Semantic Scholar, arXiv and web search, 2023–2026 (`notebooks/00_preconditions/04_as_literature.md`) | Alina |
 
 Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
-The number of frames depends on the frame length, Frames are 10 ms, so a 1 s recording has about 100 frames.
+The number of frames depends on the frame length: 10 ms, with 2 ms overlap.
 
-**Fallback if check 1 fails (it passed):** the chain is built anyway, because the topic requires it. Only the
-paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
+Check 1 passed, so the paper keeps the track claim of §3. The fallback below stays on record in
+case later data (other models, the 5.8 GHz band) prove otherwise.
+
+**Fallback, not used:** the chain is built anyway, because the topic requires it. Only the paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
 measured by swapping each stage for its oracle version, and needs no new models.
 
 ## 8. What counts as success

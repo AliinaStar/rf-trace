@@ -40,9 +40,8 @@ optional outside test.
 `device` level · DroneRFa / DroneRF / DroneRFb-DIR beyond related work · own hardware ·
 speed optimisation.
 
-**Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
-`device` level fingerprint, only on a dataset that has a unit id (RFUAV has none) · all 37 RFUAV
-models · Mamba instead of LSTM · venue comparison table (Alina).
+
+**Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) · `device`-level fingerprint, on a dataset with device IDs (RFUAV has none) · all 37 RFUAV models · Mamba instead of LSTM · venue comparison table (Alina).
 
 ## Owners
 
@@ -68,15 +67,16 @@ carries its tag, e.g. **(D2)**. When a row is answered:
 The meeting at the end of each phase goes through this table. Nothing is lost as long as every
 row ends in "decided".
 
+
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
-| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: passes. 10 ms frames carry signal in 79–100 of 100 frames at 2.4 and 5.8 GHz; median pack 7 s. Re-check on the other models |
-| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: unknown. SerialNumber is a pack number, not a unit id; stage 6 stays at model |
-| D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | decided: RFUAV ships no boxes; a threshold 8 dB above the noise floor draws them (adjacent bursts can merge). oracle copies threshold boxes on real recordings and exact boxes on scenes|
-| D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | decided: 10 ms frames, 2 ms overlap |
-| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | decided: no model shared with DroneDetect |
-| D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | decided: fits (about 78 GB, limit 200 GB). Raw slices are not copied to Kaggle; stage 1 reads the files from the subset config from Hugging Face at a pinned revision |
-| D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | open |
+| D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: yes, for frames ≤ 20 ms. One 1 s recording holds 79 of 99 (H16, a lower bound) and 99 of 99 (MINI4 PRO) 10 ms frames with signal (2026-10-12-mh-0-rfuav-records), so the track claim stays. 100 ms frames would give 9; frame length is D4 |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: RFUAV has no unit id (SerialNumber is a pack number); stage 6 stays at model |
+| D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | decided: a threshold draws them. RFUAV has no boxes for our recordings (ImageSet is .jpg only; the Roboflow set is not linked to them); 8 dB above the noise floor gives tight boxes on 2.4 / 5.8 GHz drones and remotes (2026-10-17-as-0-threshold-boxes); adjacent bursts can merge |
+| D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | decided: 10 ms frames, 2 ms overlap. 10 ms holds at 2.4 and 5.8 GHz; FPV COMBO bursts reach 5.1 ms, 75 % stay whole, the tracker joins the rest (2026-10-17-as-0-frame-length) |
+| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | open |
+| D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | decided: fits. Kaggle allows 200 GB per dataset and 200 GB for all private datasets, 20 GB of notebook output; the subset (9 models, ≤ 6 slices per pack) is about 78 GB. Raw slices are not copied to Kaggle: stage 1 reads them from Hugging Face at a pinned revision |
+| D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | answered from the abstract only: SMNet detects and classifies per spectrogram, with mixup for multi-drone scenes; no open full text and no code (`notebooks/00_preconditions/04_as_literature.md`), so no SMNet baseline. Re-check if the full text arrives |
 | D8 | SNR threshold X for requirement R1 | P2-2 | the exact wording of R1 | one-pager §6 R1 | open |
 | D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`votes`); one-pager §3; experiments README `acc_frame` | decided: one vote per detection (votes, with det_idx) |
 | D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | decided: the evaluation code (P2-4) matches YOLO boxes to true boxes; the format does not change |
@@ -175,7 +175,8 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 
 ### P2-7 · Stage 6 minimal · Alina
 - **In:** a small 1D CNN on raw IQ pieces cut out for each detection of the track, and the pieces
-  vote (`fingerprint_level: model`). The `device` level stays a documented slot: RFUAV has no unit id.
+  vote (`fingerprint_level: model`). Each piece is shifted to the centre of its signal first. The
+  `device` level stays a documented slot: RFUAV has no device IDs.
 - **Done when:** one journal entry with `acc_fp`, honestly labelled "model-level fingerprint
   baseline".
 
@@ -186,9 +187,9 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 - **Done when:** the table is in the journal and both agree it is final.
 
 ### P2-9 · DroneDetect · Marta · optional
-- **In:** a stage 1 reader for DroneDetect, then the main experiment on the shared models (D5),
-  with no retraining.
-- **Start only if** P2-8 is done at least 3 days before the meeting, and D5 found shared models.
+- **Not possible as planned:** DroneDetect shares no model with RFUAV (D5 decided), so the
+  classifier has no class to give its recordings. It comes back only if the subset gains a
+  DroneDetect model.
 
 ---
 
@@ -204,12 +205,13 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 | risk | what we do |
 |---|---|
 | a task slips to the meeting day | there is no spare day any more (meeting + fix day). Say it in chat as soon as it is clear, not on the day |
-| recordings too short for tracks (check 1 passed on two models; re-check on the rest) | fallback claim: accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
+| recordings too short for tracks | check 1 passed on 5 models at 2.4 and 5.8 GHz (D1 decided); if other models or 5.8 GHz prove otherwise, the fallback claim is accuracy lost per stage ([one-pager §7](one-pager.md#7-checks-before-we-build-phase-0)) |
 | Kaggle GPU quota runs out | each person has her own quota; smoke run before every full run; small models first; never train on the laptop |
 | generator late → Marta blocked | generator v0 starts in Phase 1 and is the simplest possible sum of 2 recordings |
 | generator checked only on its own scenes | say so in the paper; real multi-signal test is in "Later" |
 | model learns the receiver, not the drone | `receiver` field in metadata; never mix datasets into one pool |
-| test frames leak into training | split by whole session; generator scenes inherit the split |
+| test frames leak into training | split by whole session; generator scenes inherit the split; `in_session` models reported apart ([contracts](contracts.md#splitting-rfuav)) |
+| model learns the centre frequency, not the drone | random frequency shift ≥ ±20 MHz on train; leak check with a logistic regression on frequency alone ([contracts](contracts.md#seam-2--3-spectrogram-frames)) |
 
 ## Open
 

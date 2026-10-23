@@ -10,5 +10,8 @@ repos:
     hooks:
       - id: check-added-large-files
         args: [--maxkb=1024]
+      # Executed notebooks are kept as Kaggle returned them.
       - id: end-of-file-fixer
+        exclude: ^docs/experiments/notebooks/
       - id: trailing-whitespace
+        exclude: ^docs/experiments/notebooks/

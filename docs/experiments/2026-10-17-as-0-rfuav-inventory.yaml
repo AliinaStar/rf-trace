@@ -1,0 +1,25 @@
+run_id: 2026-10-17-as-0-rfuav-inventory
+date: 2026-10-17
+who: as
+stage: 0
+question: how many packs, slices and seconds does each RFUAV archive have?
+commit: ac39be0
+config: notebooks/00_preconditions/02_mh_rfuav_inventory.py (settings are constants in the notebook)
+inputs:
+  - "kitofrank/RFUAV @ d91868143eb1: all 37 model archives in the repo root, ValidationSet_5Drones excluded"
+metrics:
+  inventory_archives: 37
+  inventory_packs: 53
+  models_with_2plus_packs: 12
+  pack_seconds_median: 7
+  unpacked_gb_models_with_2plus_packs: 136.5
+baseline: null
+artifacts: kaggle:alinastarchenko/rftrace-02-mh-rfuav-inventory@v1
+status: done
+conclusion: >-
+  Marta's notebook 02, run in full on Kaggle (it downloads every archive, lists it, keeps the xml
+  and deletes the archive). It reproduces the inventory Marta reported in #26 and PR #36: 37
+  archives, 53 packs, 12 models with at least 2 packs (about 137 GB unpacked), median pack 7 s.
+  sessions.csv and models.csv are in the kernel output (collected/). The notebook has no config
+  file of its own, so `config` points at the notebook. The executed notebook is
+  docs/experiments/notebooks/<run_id>.ipynb.
