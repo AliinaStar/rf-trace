@@ -110,8 +110,9 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
       ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
    3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
       task is not trivial, plus 2–3 clearly different models;
-   4. where possible, models that DroneDetect also has. There are none, so the DroneDetect test
-      (P2-9) is not possible, because the classifier only knows RFUAV's models.
+   4. where possible, choose models that DroneDetect also has. Check the model lists to resolve
+      D5 before running P2-9. Run the DroneDetect outside test only if at least one shared model
+      is confirmed; otherwise, defer the test.
 
    Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
    Kaggle disk and GPU hours. The subset is 9 models, about 78 GB

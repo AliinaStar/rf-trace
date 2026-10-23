@@ -11,6 +11,7 @@ import csv
 from pathlib import Path
 from typing import Literal, Self
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 
@@ -87,6 +88,37 @@ def write_raw_meta(path: Path, meta: RawMeta) -> None:
 
 def read_raw_meta(path: Path) -> RawMeta:
     return RawMeta.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def raw_iq_path(data_dir: Path, record_id: str) -> Path:
+    """Path to data/raw/<record_id>.npy."""
+    return Path(data_dir) / "raw" / f"{record_id}.npy"
+
+
+def _check_iq(iq: np.ndarray) -> None:
+    if iq.dtype != np.complex64:
+        raise ValueError(f"raw IQ must be complex64, got {iq.dtype}")
+    if iq.ndim != 1:
+        raise ValueError(f"raw IQ must be 1-D (N,), got shape {iq.shape}")
+
+
+def write_raw_iq(path: Path, iq: np.ndarray) -> None:
+    """Write one recording's raw IQ samples as a NumPy file."""
+    _check_iq(iq)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.save(path, iq, allow_pickle=False)
+
+
+def read_raw_iq(path: Path, mmap: bool = False) -> np.ndarray:
+    """Read raw IQ samples, optionally using memory mapping."""
+    iq = np.load(
+        Path(path),
+        mmap_mode="r" if mmap else None,
+        allow_pickle=False,
+    )
+    _check_iq(iq)
+    return iq
 
 
 # --- Seam 2 -> 3: spectrogram frames -----------------------------------------------------------

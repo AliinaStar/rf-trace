@@ -187,9 +187,9 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 - **Done when:** the table is in the journal and both agree it is final.
 
 ### P2-9 · DroneDetect · Marta · optional
-- **Not possible as planned:** DroneDetect shares no model with RFUAV (D5 decided), so the
-  classifier has no class to give its recordings. It comes back only if the subset gains a
-  DroneDetect model.
+- **Conditional:** run the outside test only if D5 confirms at least one model shared with RFUAV.
+  Use DroneDetect for testing only, without retraining. If no shared model is confirmed, defer P2-9.
+- **Start condition:** P2-8 is complete at least 3 days before the meeting, and D5 is resolved.
 
 ---
 

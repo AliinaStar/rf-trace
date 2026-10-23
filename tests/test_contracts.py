@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
@@ -11,13 +12,16 @@ from rftrace.contracts import (
     TrackResult,
     Vote,
     frame_path,
+    raw_iq_path,
     read_detections,
     read_frames_meta,
+    read_raw_iq,
     read_raw_meta,
     read_results,
     read_tracks,
     write_detections,
     write_frames_meta,
+    write_raw_iq,
     write_raw_meta,
     write_results,
     write_tracks,
@@ -116,6 +120,51 @@ def make_result(**over):
 
 
 # --- round trips -------------------------------------------------------------------------------
+
+
+def test_raw_iq_path(tmp_path):
+    assert raw_iq_path(tmp_path, RID) == tmp_path / "raw" / f"{RID}.npy"
+
+
+def test_raw_iq_round_trip(tmp_path):
+    iq = np.array([1 + 2j, 3 - 4j, -1 + 0.5j], dtype=np.complex64)
+    path = raw_iq_path(tmp_path, RID)
+
+    write_raw_iq(path, iq)
+
+    np.testing.assert_array_equal(read_raw_iq(path), iq)
+
+
+def test_raw_iq_round_trip_with_mmap(tmp_path):
+    iq = np.array([1 + 2j, 3 - 4j, -1 + 0.5j], dtype=np.complex64)
+    path = raw_iq_path(tmp_path, RID)
+    write_raw_iq(path, iq)
+
+    loaded = read_raw_iq(path, mmap=True)
+
+    assert isinstance(loaded, np.memmap)
+    np.testing.assert_array_equal(loaded, iq)
+
+
+@pytest.mark.parametrize(
+    "iq",
+    [
+        np.array([1 + 2j], dtype=np.complex128),
+        np.array([1.0, 2.0], dtype=np.float32),
+        np.array([[1 + 2j, 3 + 4j]], dtype=np.complex64),
+    ],
+)
+def test_bad_raw_iq_rejected_on_write(tmp_path, iq):
+    with pytest.raises(ValueError):
+        write_raw_iq(tmp_path / "bad.npy", iq)
+
+
+def test_bad_raw_iq_file_rejected_on_read(tmp_path):
+    path = tmp_path / "bad.npy"
+    np.save(path, np.array([1.0, 2.0], dtype=np.float32), allow_pickle=False)
+
+    with pytest.raises(ValueError, match="complex64"):
+        read_raw_iq(path)
 
 
 def test_raw_meta_json_round_trip(tmp_path):
