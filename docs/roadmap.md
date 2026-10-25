@@ -40,8 +40,9 @@ optional outside test.
 `device` level · DroneRFa / DroneRF / DroneRFb-DIR beyond related work · own hardware ·
 speed optimisation.
 
-
-**Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) · `device`-level fingerprint, on a dataset with device IDs (RFUAV has none) · all 37 RFUAV models · Mamba instead of LSTM · venue comparison table (Alina).
+**Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
+`device`-level fingerprint, on a dataset with device IDs (RFUAV has none) · all 37 RFUAV
+models · Mamba instead of LSTM · venue comparison table (Alina).
 
 ## Owners
 
@@ -67,14 +68,13 @@ carries its tag, e.g. **(D2)**. When a row is answered:
 The meeting at the end of each phase goes through this table. Nothing is lost as long as every
 row ends in "decided".
 
-
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
 | D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: yes, for frames ≤ 20 ms. One 1 s recording holds 79 of 99 (H16, a lower bound) and 99 of 99 (MINI4 PRO) 10 ms frames with signal (2026-10-12-mh-0-rfuav-records), so the track claim stays. 100 ms frames would give 9; frame length is D4 |
-| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: RFUAV has no unit id (SerialNumber is a pack number); stage 6 stays at model |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: RFUAV has no unit id. `SerialNumber` is a pack number, not a device id, and there is no other source (#26), so stage 6 stays at `model` |
 | D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | decided: a threshold draws them. RFUAV has no boxes for our recordings (ImageSet is .jpg only; the Roboflow set is not linked to them); 8 dB above the noise floor gives tight boxes on 2.4 / 5.8 GHz drones and remotes (2026-10-17-as-0-threshold-boxes); adjacent bursts can merge |
 | D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | decided: 10 ms frames, 2 ms overlap. 10 ms holds at 2.4 and 5.8 GHz; FPV COMBO bursts reach 5.1 ms, 75 % stay whole, the tracker joins the rest (2026-10-17-as-0-frame-length) |
-| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | open |
+| D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | decided: none. DroneDetect has DJI Mavic 2 Air S, Mavic Pro, Mavic Pro 2, Inspire 2, Mavic Mini, Phantom 4 and Parrot Disco (IEEE DataPort, DOI 10.21227/5jjj-1m32); RFUAV has none of them, so P2-9 cannot test the same classes |
 | D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | decided: fits. Kaggle allows 200 GB per dataset and 200 GB for all private datasets, 20 GB of notebook output; the subset (9 models, ≤ 6 slices per pack) is about 78 GB. Raw slices are not copied to Kaggle: stage 1 reads them from Hugging Face at a pinned revision |
 | D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | answered from the abstract only: SMNet detects and classifies per spectrogram, with mixup for multi-drone scenes; no open full text and no code (`notebooks/00_preconditions/04_as_literature.md`), so no SMNet baseline. Re-check if the full text arrives |
 | D8 | SNR threshold X for requirement R1 | P2-2 | the exact wording of R1 | one-pager §6 R1 | open |
@@ -160,7 +160,8 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 - **In:** one evaluation script for all stages, which gives accuracy as `{snr_db: value}`
   (`*_by_snr` in the journal) plus a plot, **and** the required diagnostics per stage
   ([experiments README](experiments/README.md#metrics-plainly)). Where the dataset has no SNR
-  level, it adds noise to a known one. It matches YOLO boxes to true boxes to give each track its true answer.
+  level, it adds noise to a known one. It matches YOLO boxes to true boxes to give each track its
+  true answer.
 - **Done when:** the P2-2 and P2-8 numbers come out of this script, not out of notebooks.
 
 ### P2-5 · Tracker v2 · Alina
@@ -187,9 +188,9 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 - **Done when:** the table is in the journal and both agree it is final.
 
 ### P2-9 · DroneDetect · Marta · optional
-- **Conditional:** run the outside test only if D5 confirms at least one model shared with RFUAV.
-  Use DroneDetect for testing only, without retraining. If no shared model is confirmed, defer P2-9.
-- **Start condition:** P2-8 is complete at least 3 days before the meeting, and D5 is resolved.
+- **Not possible as planned:** DroneDetect shares no model with RFUAV (D5 decided), so the
+  classifier has no class to give its recordings. It comes back only if the subset gains a
+  DroneDetect model.
 
 ---
 

@@ -52,7 +52,9 @@ looks the same either way, so the next stage does not care which one ran.
 **Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
 the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
 vote. Stage 5 looks at the picture; stage 6 looks at the raw signal, so it gives a second opinion
-obtained another way. Only this `model` version is built: RFUAV has no device IDs, so the `device` version would need another dataset.
+obtained another way. Only this `model` version is built: RFUAV has no device IDs, so the
+`device` version would need another dataset.
+
 A tag like **(D2)** marks text that depends on a question we can only answer from the data. The
 list of these questions, and of the places to rewrite once each is answered, is in
 [roadmap.md, "Decisions waiting on data"](roadmap.md#decisions-waiting-on-data).
@@ -80,7 +82,8 @@ Example. A track has 5 frames. The frame classifier says *Mini 3, Mini 3, Mavic,
   and how regular its bursts are, which no single frame shows.
 
 All three come from the same frame classifier, so the baseline costs no extra training.
-In our data one frame holds many boxes, so the "per frame" answer is really per box: the baseline is the accuracy of single box votes.
+In our data one frame holds many boxes, so the "per frame" answer is really per box: the
+baseline is the accuracy of single box votes.
 
 ### The gain, the main number
 
@@ -91,7 +94,8 @@ It is given in *p.p.*
 > Those frames form 50 tracks, and the vote gets 43 right: track accuracy 86%.
 > Gain = 86 − 78 = **+8 p.p.**
 
-Both numbers come from one file: frame accuracy from votes (one vote per detection), track accuracy from
+Both numbers come from one file: frame accuracy from `votes` (one vote per detection), track
+accuracy from
 `type_pred` ([contracts](contracts.md#seam-5--6-and-1--6-results)). Gain ≥ 2 p.p., stable over
 repeated runs, means the idea works.
 
@@ -104,19 +108,19 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
 - **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
-   1. boxes can be drawn by a threshold (RFUAV ships none; stage 1 uses 8 dB above the noise floor).
-   2. at least 2 sessions per model for the main table (`by_session`); a model whose packs are one
-      recording is split in time (`in_session`) and reported apart
-      ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
-   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
-      task is not trivial, plus 2–3 clearly different models;
-   4. where possible, choose models that DroneDetect also has. Check the model lists to resolve
-      D5 before running P2-9. Run the DroneDetect outside test only if at least one shared model
-      is confirmed; otherwise, defer the test.
+  1. boxes can be drawn by a threshold (RFUAV ships none; stage 1 uses 8 dB above the noise
+     floor);
+  2. at least 2 sessions per model for the main table (`by_session`); a model whose packs are one
+     recording is split in time (`in_session`) and reported apart
+     ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
+  3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
+     task is not trivial, plus 2–3 clearly different models;
+  4. where possible, models that DroneDetect also has. There are none, so the DroneDetect test
+     (P2-9) is not possible, because the classifier only knows RFUAV's models.
 
-   Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
-   Kaggle disk and GPU hours. The subset is 9 models, about 78 GB
-   (`configs/data_rfuav_subset.yaml`). All 37 are a "maximum" goal if time remains.
+  Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
+  Kaggle disk and GPU hours. The subset is 9 models, about 78 GB
+  (`configs/data_rfuav_subset.yaml`). All 37 are a "maximum" goal if time remains.
 - **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
   one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
   as negatives.
@@ -211,7 +215,8 @@ Frame length is 10 ms. Frames have a 2 ms overlap.
 Check 1 passed, so the paper keeps the track claim of §3. The fallback below stays on record in
 case later data (other models, the 5.8 GHz band) prove otherwise.
 
-**Fallback, not used:** the chain is built anyway, because the topic requires it. Only the paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
+**Fallback, not used:** the chain is built anyway, because the topic requires it. Only the
+paper's main claim changes, to "how much accuracy each stage of the chain loses". This is
 measured by swapping each stage for its oracle version, and needs no new models.
 
 ## 8. What counts as success
