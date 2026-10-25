@@ -52,7 +52,6 @@ def make_raw_meta(**over):
         "center_freq": 2.44e9,
         "duration": 1.0,
         "snr_db": 20.0,
-        "interference": None,
         "session_id": "rfuav-mini3-s02",
         "split": "train",
         "labels": Labels(model="DJI Mini 3", boxes=[make_box()]),
@@ -172,7 +171,6 @@ def test_raw_meta_json_round_trip(tmp_path):
         record_id="scene-0001",
         session_id="scene-0001",
         source="synthetic",
-        receiver="mixed",
         snr_db=None,
         labels=Labels(model=None, mix={"time_shift_s": 0.1, "power_ratio": 0.5}),
     )
@@ -236,8 +234,10 @@ def test_bad_box_rejected(over):
     [
         {"split": "dev"},
         {"source": "other"},
-        {"receiver": "hackrf"},
-        {"interference": "zigbee"},
+        {"source": "dronedetect"},
+        {"receiver": "bladerf"},
+        {"receiver": "mixed"},
+        {"interference": "none"},
         {"sample_rate": 0.0},
         {"duration": 0.0},
         {"session": "s1"},

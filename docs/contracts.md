@@ -82,13 +82,12 @@ data/raw/<record_id>.json    metadata, below
 | field | type | meaning |
 |---|---|---|
 | `record_id` | str | unique id, e.g. `rfuav-mini3-0007` |
-| `source` | `rfuav` \| `dronedetect` \| `synthetic` | which dataset it came from |
-| `receiver` | `usrp` \| `bladerf` \| `mixed` | which hardware recorded it; needed to catch a model learning the receiver instead of the drone |
+| `source` | `rfuav` \| `synthetic` | which dataset it came from; DroneDetect is not used (no model shared with RFUAV, roadmap D5) |
+| `receiver` | `usrp` | which hardware recorded it; one value now, kept so that a second receiver can be told apart (a model learning the receiver instead of the drone); adding one is a seam change |
 | `sample_rate` | float, Hz | the dataset's own rate, not resampled |
 | `center_freq` | float, Hz | centre of the recorded band |
 | `duration` | float, s | |
 | `snr_db` | float \| null | SNR if known (RFUAV gives it, or we add noise to a known level) |
-| `interference` | `none` \| `bt` \| `wifi` \| `bt+wifi` \| null | DroneDetect file code `00/01/10/11` |
 | `session_id` | str | the capture this recording was cut from, e.g. `rfuav-mini3-s02`; equals `record_id` when the dataset does not cut captures |
 | `split` | `train` \| `val` \| `test` | assigned per session, never per frame; exceptions in [Splitting RFUAV](#splitting-rfuav) |
 | `labels` | object | below |
@@ -146,7 +145,6 @@ session, and "at least 2 per model" in the subset rules counts sessions.
 - A *pack* is one RFUAV capture file (an archive holds one or more). Packs of one remote control
   with the same `ReferenceSNRLevel` and xml settings count as **one** session until a check
   proves otherwise. Then `session_id` is shared by all of them.
-- DroneDetect ships whole captures, so there `session_id = record_id`.
 - A generator scene is its own session (`session_id = record_id`) and inherits the split of
   its source sessions.
 
@@ -316,8 +314,8 @@ data/results/<record_id>.json
 ## Scene generator
 
 A separate module, not a stage. It reads several seam 1→2 recordings and writes **one**
-recording in the same format, with `source = "synthetic"` and `receiver = "mixed"` when its
-sources differ.
+recording in the same format, with `source = "synthetic"`. Its sources are RFUAV recordings, so
+`receiver = "usrp"`.
 
 - 1–3 drones per scene. Scenes with one drone are kept on purpose, and scenes with no drone
   (`model: null`, no boxes) serve as negatives.
@@ -326,4 +324,3 @@ sources differ.
 - Every box keeps `source_record` and `gt_track_id`.
 - A scene inherits the split of its source sessions, and sessions from different splits are
   never mixed. Otherwise test data leaks into training.
-- Resampling (e.g. DroneDetect 60 MS/s ↔ RFUAV 100 MS/s) happens only inside the generator.

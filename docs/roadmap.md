@@ -33,12 +33,11 @@ The schedule assumes coding with Claude Code. What it does not speed up: Kaggle 
 ## Scope
 
 **In:** RFUAV subset (≈ 8–12 models) · scene generator, 1–3 drones · detector (YOLO) · tracker ·
-track classifier: frame CNN + vote, then LSTM · stage 6 minimal (`model` level) · DroneDetect as an
-optional outside test.
+track classifier: frame CNN + vote, then LSTM · stage 6 minimal (`model` level).
 
 **Out:** LSTM vs Mamba comparison · unknown-drone detection (open-set) · training stage 6 at
-`device` level · DroneRFa / DroneRF / DroneRFb-DIR beyond related work · own hardware ·
-speed optimisation.
+`device` level · DroneDetect (no model shared with RFUAV, D5) · DroneRFa / DroneRF /
+DroneRFb-DIR beyond related work · own hardware · speed optimisation.
 
 **Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
 `device`-level fingerprint, on a dataset with device IDs (RFUAV has none) · all 37 RFUAV
@@ -50,7 +49,7 @@ models · Mamba instead of LSTM · venue comparison table (Alina).
 |---|---|---|
 | Phase 0 | Kaggle setup, data checks in RFUAV, RFUAV on Kaggle | Kaggle setup, literature checks |
 | Phase 1 | fixtures, stages 1–3 | Kaggle loop, dumb stages 4–6, pipeline, then generator v0 |
-| Phase 2 | YOLO on RFUAV + scenes, SNR evaluation, DroneDetect (optional) | generator, tracker v2, LSTM, stage 6 |
+| Phase 2 | YOLO on RFUAV + scenes, SNR evaluation | generator, tracker v2, LSTM, stage 6 |
 
 Marta has more work in Phase 1, Alina in Phase 2. Marta's YOLO-on-scenes waits for the
 generator, so Alina starts generator v0 as soon as the dumb stages 4–6 are merged.
@@ -187,10 +186,9 @@ One issue per study, one notebook per question. Code moves to `src/` by the
   and YOLO shows how much the cascade loses.
 - **Done when:** the table is in the journal and both agree it is final.
 
-### P2-9 · DroneDetect · Marta · optional
-- **Not possible as planned:** DroneDetect shares no model with RFUAV (D5 decided), so the
-  classifier has no class to give its recordings. It comes back only if the subset gains a
-  DroneDetect model.
+### P2-9 · DroneDetect · dropped
+- **Dropped:** DroneDetect shares no model with RFUAV (see the D5 row), so a classifier trained on
+  RFUAV has no class for its recordings. Not planned in any phase.
 
 ---
 

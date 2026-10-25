@@ -1,1 +1,1 @@
-"""Stage 1: read IQ recordings (RFUAV, DroneDetect, synthetic) into the raw record format."""
+"""Stage 1: read IQ recordings (RFUAV, synthetic) into the raw record format."""

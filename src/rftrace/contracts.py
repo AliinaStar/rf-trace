@@ -59,13 +59,12 @@ class RawMeta(_Contract):
     """Metadata of one recording. `data/raw/<record_id>.json`; the IQ is in `<record_id>.npy`."""
 
     record_id: str
-    source: Literal["rfuav", "dronedetect", "synthetic"]
-    receiver: Literal["usrp", "bladerf", "mixed"]
+    source: Literal["rfuav", "synthetic"]
+    receiver: Literal["usrp"] = Field(description="one receiver now; a new one is a seam change")
     sample_rate: float = Field(gt=0, description="Hz, the dataset's own rate")
     center_freq: float = Field(gt=0, description="Hz, centre of the recorded band")
     duration: float = Field(gt=0, description="s")
     snr_db: float | None = None
-    interference: Literal["none", "bt", "wifi", "bt+wifi"] | None = None
     session_id: str = Field(description="equals record_id when the dataset does not cut captures")
     split: Literal["train", "val", "test"] = Field(description="assigned per session")
     labels: Labels

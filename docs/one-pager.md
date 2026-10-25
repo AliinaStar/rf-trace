@@ -114,9 +114,7 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
      recording is split in time (`in_session`) and reported apart
      ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
-     task is not trivial, plus 2–3 clearly different models;
-  4. where possible, models that DroneDetect also has. There are none, so the DroneDetect test
-     (P2-9) is not possible, because the classifier only knows RFUAV's models.
+     task is not trivial, plus 2–3 clearly different models.
 
   Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
   Kaggle disk and GPU hours. The subset is 9 models, about 78 GB
@@ -124,10 +122,9 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
 - **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
   one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
   as negatives.
-- **DroneDetect** is optional and serves as the outside test. It was recorded on a different
-  receiver (BladeRF), with one drone per recording and real Wi-Fi/Bluetooth interference. It has
-  raw IQ, so it can go through the whole chain. It is used for testing only, never for training,
-  and only if the main experiment is done early.
+- **DroneDetect is not used.** It shares no drone model with RFUAV
+  ([roadmap D5](roadmap.md#decisions-waiting-on-data)), so a classifier trained on RFUAV has no
+  class for its recordings.
 - **Later, if time is left:** real recordings with several signals at once (Mendeley 2.4 GHz
   set or Glüge 2026). These have drone + Wi-Fi + Bluetooth together with natural noise, but
   still one drone, and possibly only pictures without raw IQ. We know of no open recording with
@@ -144,7 +141,6 @@ one session never land in both. Numbers are never averaged across datasets.
 | Phase 2, first | frame CNN + LSTM | **oracle tracks** from RFUAV, so they do not wait for YOLO |
 | Phase 2, once the generator exists | YOLO fine-tuned; frame CNN + LSTM retrained | RFUAV + generator scenes (1–3 drones) |
 | main experiment | nothing new: evaluation only | test recordings + test scenes, at two SNR levels |
-| optional | nothing: evaluation only | DroneDetect |
 
 ## 5. What we measure
 
@@ -223,7 +219,7 @@ measured by swapping each stage for its oracle version, and needs no new models.
 
 - **Minimum:** all six stages run end to end, and the gain number exists, even if it is zero.
 - **Normal:** gain ≥ 2 p.p., track accuracy > 90%, paper submitted.
-- **Maximum:** the result also holds on DroneDetect without retraining.
+- **Maximum:** the gain also holds on all 37 RFUAV models.
 
 ## 9. What we do not do
 
