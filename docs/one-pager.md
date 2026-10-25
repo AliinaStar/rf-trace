@@ -47,12 +47,12 @@ looks the same either way, so the next stage does not care which one ran.
 |---|---|---|---|---|
 | 3 | `oracle`: copies the right boxes from the dataset labels, no model | `yolo`: a real detector | YOLO | `oracle` lets Alina build the tracker before YOLO exists. Later, oracle vs YOLO shows how much the detector's mistakes cost |
 | 5 | `vote`: the frames vote, the majority wins | `lstm`: a model reads the frames in order | the frame CNN (both need it), then the LSTM | `vote` is not a placeholder: it is a row in the main table. LSTM shows whether the *order* of frames adds anything beyond counting |
-| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model. RFUAV has no device IDs, so it stays a slot, not built |
+| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model. RFUAV has no device ids, so it stays a slot, not built |
 
 **Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
 the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
 vote. Stage 5 looks at the picture; stage 6 looks at the raw signal, so it gives a second opinion
-obtained another way. Only this `model` version is built: RFUAV has no device IDs, so the
+obtained another way. Only this `model` version is built: RFUAV has no device ids, so the
 `device` version would need another dataset.
 
 A tag like **(D2)** marks text that depends on a question we can only answer from the data. The
@@ -252,6 +252,7 @@ measured by swapping each stage for its oracle version, and needs no new models.
 | spectrogram | a picture of the air: x = time, y = frequency, brightness = power |
 | recording | one IQ file, `record_id`; unit of processing ([contracts](contracts.md#recording-and-session)) |
 | session | one continuous capture recordings were cut from, `session_id`; unit of splitting ([contracts](contracts.md#recording-and-session)) |
+| device id | id of one physical drone or remote control (one unit of a model), `labels.device`; RFUAV has none, so stage 6 names the model, not the unit |
 | frame | one fixed-length slice of the spectrogram, saved as one PNG and fed to the detector |
 | burst | one short radio transmission, a bright spot on the spectrogram |
 | FHSS | frequency hopping: the remote control jumps between frequencies many times a second |

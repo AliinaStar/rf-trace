@@ -45,7 +45,7 @@ point: either version can be swapped in without touching anything downstream.
 |---|---|---|---|---|---|
 | 3 detector | `detect.backend` | `oracle`: copies the boxes from `labels`, no model; for RFUAV they are drawn by a threshold (seam 1 → 2) | `yolo`: trained detector | YOLO | `oracle` lets stage 4 be built before YOLO exists; oracle vs YOLO later measures what detector errors cost |
 | 5 track classifier | `classify.backend` | `vote`: detections vote, majority wins | `lstm`: reads the detections in order (`classify.cell: lstm \| gru`, default `lstm`) | frame CNN (needed by both), then LSTM | both are rows of the main table: does counting help, and does order help beyond counting |
-| 6 fingerprint | `fingerprint.level` | `model`: which drone model | `device`: which physical unit | `model` only | RFUAV has no unit id (`SerialNumber` is a pack number), so `device` cannot be trained on it; the slot is kept so it can be added without a format change |
+| 6 fingerprint | `fingerprint.level` | `model`: which drone model | `device`: which physical unit | `model` only | RFUAV has no device id (`SerialNumber` is a pack number), so `device` cannot be trained on it; the slot is kept so it can be added without a format change |
 
 ## Reviewing a seam: what to look for
 
@@ -101,7 +101,7 @@ recorded band is an error in whoever drew it.
 ```json
 {
   "model": "DJI Mini 3",          // drone model for the whole recording; null for an empty scene or a multi-model scene
-  "device": null,                 // physical unit id, if known; null for RFUAV
+  "device": null,                 // device id of the physical unit, if known; null for RFUAV
   "boxes": [                      // signal locations; RFUAV boxes are drawn by a threshold (below)
     {"t_start": 0.120, "t_end": 0.124, "f_low": 2.4301e9, "f_high": 2.4321e9,
      "model": "DJI Mini 3", "source_record": "rfuav-mini3-0007", "gt_track_id": 0}

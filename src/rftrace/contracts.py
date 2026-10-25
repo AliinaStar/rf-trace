@@ -49,7 +49,9 @@ class Labels(_Contract):
     model: str | None = Field(
         description="drone model of the whole recording; null for an empty scene or a mixed one"
     )
-    device: str | None = Field(default=None, description="physical unit id; null for all RFUAV")
+    device: str | None = Field(
+        default=None, description="device id of the physical unit; null for all RFUAV"
+    )
     boxes: list[Box] = Field(default_factory=list, description="empty if no boxes were drawn")
     sources: list[str] = Field(default_factory=list, description="generator only")
     mix: dict[str, float] = Field(default_factory=dict, description="generator only")

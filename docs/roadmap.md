@@ -40,7 +40,7 @@ track classifier: frame CNN + vote, then LSTM · stage 6 minimal (`model` level)
 DroneRFb-DIR beyond related work · own hardware · speed optimisation.
 
 **Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
-`device`-level fingerprint, on a dataset with device IDs (RFUAV has none) · all 37 RFUAV
+`device`-level fingerprint, on a dataset with device ids (RFUAV has none) · all 37 RFUAV
 models · Mamba instead of LSTM · venue comparison table (Alina).
 
 ## Owners
@@ -70,7 +70,7 @@ row ends in "decided".
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
 | D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: yes, for frames ≤ 20 ms. One 1 s recording holds 79 of 99 (H16, a lower bound) and 99 of 99 (MINI4 PRO) 10 ms frames with signal (2026-10-12-mh-0-rfuav-records), so the track claim stays. 100 ms frames would give 9; frame length is D4 |
-| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: RFUAV has no unit id. `SerialNumber` is a pack number, not a device id, and there is no other source (#26), so stage 6 stays at `model` |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: RFUAV has no device id. `SerialNumber` is a pack number, and there is no other source (#26), so stage 6 stays at `model` |
 | D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | decided: a threshold draws them. RFUAV has no boxes for our recordings (ImageSet is .jpg only; the Roboflow set is not linked to them); 8 dB above the noise floor gives tight boxes on 2.4 / 5.8 GHz drones and remotes (2026-10-17-as-0-threshold-boxes); adjacent bursts can merge |
 | D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | decided: 10 ms frames, 2 ms overlap. 10 ms holds at 2.4 and 5.8 GHz; FPV COMBO bursts reach 5.1 ms, 75 % stay whole, the tracker joins the rest (2026-10-17-as-0-frame-length) |
 | D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | decided: none. DroneDetect has DJI Mavic 2 Air S, Mavic Pro, Mavic Pro 2, Inspire 2, Mavic Mini, Phantom 4 and Parrot Disco (IEEE DataPort, DOI 10.21227/5jjj-1m32); RFUAV has none of them, so P2-9 cannot test the same classes |
@@ -176,7 +176,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
 ### P2-7 · Stage 6 minimal · Alina
 - **In:** a small 1D CNN on raw IQ pieces cut out for each detection of the track, and the pieces
   vote (`fingerprint_level: model`). Each piece is shifted to the centre of its signal first. The
-  `device` level stays a documented slot: RFUAV has no device IDs.
+  `device` level stays a documented slot: RFUAV has no device ids.
 - **Done when:** one journal entry with `acc_fp`, honestly labelled "model-level fingerprint
   baseline".
 
