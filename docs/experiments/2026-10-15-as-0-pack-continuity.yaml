@@ -1,0 +1,34 @@
+run_id: 2026-10-15-as-0-pack-continuity
+date: 2026-10-15
+who: as
+stage: 0
+question: are the packs of one RFUAV remote control one continuous capture?
+commit: 34cd22c
+config: configs/chk_rfuav_pack_continuity.yaml
+inputs:
+  - "kitofrank/RFUAV @ d91868143eb1: 7 remote-control archives (H16, H12, H30, SIYI MK32, Herelink Hx4, FUTABA T14SG, SIYI MK15) and DJI MAVIC3 PRO"
+metrics:
+  models: 8
+  models_within_pack_control_passes: 2
+  within_pack_continuous: 4
+  within_pack_break: 3
+  within_pack_no_period: 10
+  between_packs_continuous: 3
+  between_packs_break: 3
+  between_packs_no_period: 14
+baseline: null
+artifacts: kaggle:alinastarchenko/rftrace-p0-1b-pack-continuity@v2
+status: done
+conclusion: >-
+  The test gives a verdict only where the within-pack control passes: YUNZHUO H16 and Herelink
+  Hx4 (bursts every 5.000 ms). On both, the start of one pack sits in the burst phase of the end
+  of the other (lag 0.00), so their packs come from one recording or at least one recording
+  clock; chance alignment of two unrelated captures is a few percent. Adjacency cannot be told:
+  1 s holds almost exactly 200 periods, so a gap of whole seconds looks the same as no gap.
+  H12, H30, SIYI MK15, MK32: no clear burst period, no verdict. FUTABA T14SG (SNR 24 vs 25): the
+  within-pack control fails, no verdict. Negative control DJI MAVIC3 PRO fails within a pack
+  too, so this run never showed a break on real data (only on synthetic). Noise floor changes
+  < 1 dB at every boundary; the xml differs only in IQFileName and, for T14SG and MAVIC3,
+  ReferenceSNRLevel. The "one session" rule in docs/contracts.md stands. The HF revision was
+  not logged by the kernel; d91868143eb1 is the dataset head, unchanged since 2026-07-27.
+  Kernel v1 failed (Kaggle's p7zip has no RAR codec) and is not a separate run.

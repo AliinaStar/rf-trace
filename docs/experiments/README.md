@@ -26,7 +26,7 @@ for the same reason.
 | `inputs` | exact data versions read, e.g. `rftrace-frames@v3` | the exact data. "RFUAV test" does not say which STFT made the frames; `@v3` does |
 | `metrics` | numbers, with names from the table below | |
 | `baseline` | `run_id` this run is compared against | without it a number means nothing |
-| `artifacts` | where outputs live: the Kaggle kernel, or a Kaggle dataset version for weights | big files stay on Kaggle (see below) |
+| `artifacts` | where outputs live: the Kaggle kernel version (`kaggle:<user>/<kernel>@v<N>`), or a Kaggle dataset version for weights | big files stay on Kaggle (see below) |
 | `status` | `planned` · `done` · `failed` · `discarded` | |
 | `conclusion` | what we saw and what it means | may be filled a day later |
 
@@ -48,6 +48,11 @@ them on Kaggle anyway. Downloading them to a laptop without a GPU gives nothing.
 keeping are saved as a Kaggle *dataset* version, because kernel outputs can be overwritten by
 the next kernel version.
 
+**Executed notebooks are the exception.** For a notebook run, the executed notebook is
+committed as [notebooks/](notebooks/)`<run_id>.ipynb` with the entry, so its outputs and figures
+can be read in the repo without re-running ([workflow.md](../workflow.md) §5). It must fit
+1 MB.
+
 ## Metrics, plainly
 
 One main number per stage goes into the journal: the one we compare runs by. Every evaluation
@@ -67,7 +72,7 @@ main number says *whether* a run is better, the diagnostics say *why*, and the p
 |---|---|---|---|---|
 | `map50` | 3 detector | does the detector find the signals and draw the boxes in the right place? | standard YOLO score; a box counts as found if it overlaps the true box by ≥ 50% | close to 1 |
 | `idf1` | 4 tracker | does the tracker keep each transmitter under one id without mixing them up? | share of detections that got the right track id | close to 1 |
-| `acc_frame` | 5 | how often is one frame, judged alone, given the right drone model? | correct frames / all frames, from `frame_votes` (per frame or per box: **D9**) | the baseline |
+| `acc_frame` | 5 | how often is one detection (one box), judged alone, given the right drone model? | correct detections / all detections, from `votes` (one vote per detection) | the baseline |
 | `acc_vote` | 5 | how often is a whole track right, if frames vote? | correct tracks / all tracks | > `acc_frame` |
 | `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks | > `acc_vote` |
 | `gain_pp` | 5 | how much does deciding per track help? | best track accuracy − `acc_frame`, in percentage points | > 2 |

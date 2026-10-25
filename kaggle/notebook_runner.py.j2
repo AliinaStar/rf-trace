@@ -1,0 +1,120 @@
+"""Kaggle kernel: execute {{ notebook }} at {{ commit }} and keep the executed notebook.
+
+Rendered by scripts/kaggle_notebook.py from kaggle/notebook_runner.py.j2; do not edit by hand.
+Lays the repo files out under /tmp/repo (big data stays in /tmp, not in the output), puts the
+official 7zz on PATH, executes the notebook with RFTRACE_RUN_REAL=1 and leaves in /kaggle/working:
+<run_id>.ipynb, runs/**, the collected files and manifest.json.
+"""
+
+import glob
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+from pathlib import Path
+
+RUN_ID = {{ run_id | py }}
+NOTEBOOK = {{ notebook | py }}  # repo-relative path of the .py source
+COMMIT = {{ commit | py }}
+FILES = {{ files | py }}  # repo-relative path -> text
+COLLECT = {{ collect | py }}  # repo-relative globs copied to the output besides runs/**
+HF_DATASETS = {{ hf_datasets | py }}  # their revisions go into the manifest
+SEVENZIP_URL = "https://www.7-zip.org/a/7z2604-linux-x64.tar.xz"
+
+# Overridable only to try the runner off Kaggle.
+REPO = Path(os.environ.get("RFTRACE_RUNNER_REPO", "/tmp/repo"))
+OUT = Path(os.environ.get("RFTRACE_RUNNER_OUT", "/kaggle/working"))
+DRY = os.environ.get("RFTRACE_RUNNER_DRY") == "1"  # do not set RFTRACE_RUN_REAL
+
+t0 = time.time()
+for rel, text in FILES.items():
+    path = REPO / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+OUT.mkdir(parents=True, exist_ok=True)
+
+# Kaggle's p7zip `7z` has no RAR codec, so the notebooks look for the official `7zz` first.
+if sys.platform == "linux" and not shutil.which("7zz"):
+    bin_dir = Path("/tmp/bin")
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(SEVENZIP_URL) as r:
+        data = r.read()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as tf:
+        tf.extract("7zz", bin_dir)
+    (bin_dir / "7zz").chmod(0o755)
+    os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+if not DRY:
+    os.environ["RFTRACE_RUN_REAL"] = "1"
+
+# Small inline figures, so the executed notebook stays under the 1 MB commit limit. A private
+# IPYTHONDIR, so the user's own IPython profile is never touched.
+os.environ["IPYTHONDIR"] = str(REPO / ".ipython")
+startup = REPO / ".ipython" / "profile_default" / "startup" / "00-rftrace-figures.py"
+startup.parent.mkdir(parents=True, exist_ok=True)
+startup.write_text(
+    "import matplotlib\n"
+    "matplotlib.rcParams['figure.dpi'] = 80\n"
+    "from matplotlib_inline.backend_inline import set_matplotlib_formats\n"
+    "set_matplotlib_formats('jpeg')\n",
+    encoding="utf-8",
+)
+
+ipynb = (REPO / NOTEBOOK).with_suffix(".ipynb")
+proc = subprocess.run(
+    [
+        sys.executable, "-m", "jupyter", "nbconvert", "--to", "notebook", "--execute",
+        "--allow-errors", "--ExecutePreprocessor.timeout=-1",
+        f"--output-dir={OUT}", f"--output={RUN_ID}", str(ipynb),
+    ],
+    cwd=ipynb.parent,
+)
+executed = OUT / f"{RUN_ID}.ipynb"
+error_cells = []
+if executed.exists():
+    nb = json.loads(executed.read_text(encoding="utf-8"))
+    for i, cell in enumerate(nb["cells"]):
+        if any(o.get("output_type") == "error" for o in cell.get("outputs", [])):
+            error_cells.append(i)
+
+if (REPO / "runs").is_dir():
+    shutil.copytree(REPO / "runs", OUT / "runs", dirs_exist_ok=True)
+collected = []
+for pattern in COLLECT:
+    for src in sorted(glob.glob(str(REPO / pattern), recursive=True)):
+        rel = Path(src).relative_to(REPO)
+        dst = OUT / "collected" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        collected.append(rel.as_posix())
+
+revisions = {}
+for repo_id in HF_DATASETS:
+    try:
+        from huggingface_hub import HfApi
+
+        revisions[repo_id] = HfApi().dataset_info(repo_id).sha
+    except Exception as exc:  # the manifest must be written anyway
+        revisions[repo_id] = f"unknown: {exc!r}"
+
+manifest = {
+    "run_id": RUN_ID,
+    "notebook": NOTEBOOK,
+    "commit": COMMIT,
+    "files": sorted(FILES),
+    "hf_datasets": revisions,
+    "nbconvert_returncode": proc.returncode,
+    "error_cells": error_cells,
+    "executed_ipynb_bytes": executed.stat().st_size if executed.exists() else None,
+    "collected": collected,
+    "seconds": round(time.time() - t0),
+}
+(OUT / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+print(json.dumps(manifest, indent=1))
+if proc.returncode != 0 or error_cells:
+    print("WARNING: the notebook did not run cleanly; see error_cells in manifest.json")

@@ -1,0 +1,284 @@
+# RFUAV subset we train and test on (P0-1b #26, P0-2 #3). Rules: docs/one-pager.md §4;
+# splitting: docs/contracts.md "Splitting RFUAV". Decided 2026-10-17 by Alina.
+#
+# - by_session models (the paper's main table): every session goes whole into one split. With
+#   >= 3 sessions val and test are whole sessions. With 2 sessions test is the other session
+#   and val is the last slice of the train session after a 1-slice gap: that val is OPTIMISTIC,
+#   do not tune hyperparameters hard against it.
+# - Test is the session with the highest serial number. For the drones that is another video
+#   bandwidth (VTSBW) and SNR than train, and conclusions must say so.
+# - in_session models (a separate table): one recording cut in time with gaps. H16 has only 4 s,
+#   so its gaps are 0.5 s; `t` gives the part of a slice used, in seconds from its start.
+# - At most 6 slices per pack, the first ones present (a missing slice is skipped).
+# - Storage (D6): the raw slices are not copied into a Kaggle dataset; stage 1 downloads these
+#   files from Hugging Face at `revision`.
+source: kitofrank/RFUAV
+revision: d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+slice_s: 1.0
+max_slices_per_pack: 6
+slices_total: 98
+unpacked_gb: 78.4
+frames: {duration_ms: 10, overlap_ms: 2}   # D4, docs/contracts.md seam 2 -> 3
+models:
+  - model: DJI AVATA2
+    archive: "DJI AVATA2.rar"
+    split_mode: by_session
+    why: >-
+      5.8 GHz DJI drone with 4 sessions: whole-session val and test.
+    sessions:
+      - session_id: rfuav-dji-avata2-s00003
+        pack: "DJI AVATA2/VTSBW=10/pack1"
+        xml: "DJI AVATA2/VTSBW=10/pack1.xml"
+        meta: {serial: "00003", snr_db: 9, vtsbw: 10}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+          - {start: 5, split: train}
+          - {start: 6, split: train}
+      - session_id: rfuav-dji-avata2-s00004
+        pack: "DJI AVATA2/VTSBW=20/pack2"
+        xml: "DJI AVATA2/VTSBW=20/pack2.xml"
+        meta: {serial: "00004", snr_db: 2, vtsbw: 20}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+          - {start: 4, split: train}
+          - {start: 5, split: train}
+      - session_id: rfuav-dji-avata2-s00005
+        pack: "DJI AVATA2/VTSBW=40/pack4"
+        xml: "DJI AVATA2/VTSBW=40/pack4.xml"
+        meta: {serial: "00005", snr_db: 23, vtsbw: 40}
+        slices:
+          - {start: 0, split: val}
+          - {start: 1, split: val}
+          - {start: 2, split: val}
+          - {start: 3, split: val}
+          - {start: 4, split: val}
+          - {start: 5, split: val}
+      - session_id: rfuav-dji-avata2-s00006
+        pack: "DJI AVATA2/VTSBW=60/pack3"
+        xml: "DJI AVATA2/VTSBW=60/pack3.xml"
+        meta: {serial: "00006", snr_db: 1, vtsbw: 60}
+        slices:
+          - {start: 0, split: test}
+          - {start: 1, split: test}
+          - {start: 2, split: test}
+          - {start: 3, split: test}
+          - {start: 4, split: test}
+          - {start: 5, split: test}
+  - model: DJI FPV COMBO
+    archive: "DJI FPV COMBO.rar"
+    split_mode: by_session
+    why: >-
+      5.8 GHz DJI drone with 3 sessions; its bursts (up to 5.1 ms) are the longest seen.
+    sessions:
+      - session_id: rfuav-dji-fpv-combo-s00007
+        pack: "DJI FPV COMBO/VTSBW=10/pack1"
+        xml: "DJI FPV COMBO/VTSBW=10/pack1.xml"
+        meta: {serial: "00007", snr_db: 32, vtsbw: 10}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+          - {start: 4, split: train}
+          - {start: 5, split: train}
+      - session_id: rfuav-dji-fpv-combo-s00008
+        pack: "DJI FPV COMBO/VTSBW=20/pack3"
+        xml: "DJI FPV COMBO/VTSBW=20/pack3.xml"
+        meta: {serial: "00008", snr_db: 20, vtsbw: 20}
+        slices:
+          - {start: 0, split: val}
+          - {start: 1, split: val}
+          - {start: 2, split: val}
+          - {start: 3, split: val}
+          - {start: 4, split: val}
+          - {start: 5, split: val}
+      - session_id: rfuav-dji-fpv-combo-s00009
+        pack: "DJI FPV COMBO/VTSBW=40/pack2"
+        xml: "DJI FPV COMBO/VTSBW=40/pack2.xml"
+        meta: {serial: "00009", snr_db: 30, vtsbw: 40}
+        slices:
+          - {start: 0, split: test}
+          - {start: 1, split: test}
+          - {start: 2, split: test}
+          - {start: 3, split: test}
+          - {start: 4, split: test}
+          - {start: 5, split: test}
+  - model: DJI MAVIC3 PRO
+    archive: "DJI MAVIC3 PRO.rar"
+    split_mode: by_session
+    why: >-
+      5.8 GHz DJI drone, 2 sessions; a third DJI shape between FPV and Mini.
+    sessions:
+      - session_id: rfuav-dji-mavic3-pro-s00010
+        pack: "DJI MAVIC3 PRO/VTSBW=10/pack1"
+        xml: "DJI MAVIC3 PRO/VTSBW=10/pack1.xml"
+        meta: {serial: "00010", snr_db: 22, vtsbw: 10}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+          - {start: 5, split: val}
+      - session_id: rfuav-dji-mavic3-pro-s00011
+        pack: "DJI MAVIC3 PRO/VTSBW=20/pack2"
+        xml: "DJI MAVIC3 PRO/VTSBW=20/pack2.xml"
+        meta: {serial: "00011", snr_db: 6, vtsbw: 20}
+        slices:
+          - {start: 0, split: test}
+          - {start: 1, split: test}
+          - {start: 2, split: test}
+          - {start: 3, split: test}
+          - {start: 4, split: test}
+          - {start: 5, split: test}
+  - model: DJI MINI3
+    archive: "DJI MINI3.rar"
+    split_mode: by_session
+    why: >-
+      2.4 GHz DJI Mini: the look-alike pair with MINI4 PRO (rule 3).
+    sessions:
+      - session_id: rfuav-dji-mini3-s00012
+        pack: "DJI MINI3/VTSBW=10/pack2"
+        xml: "DJI MINI3/VTSBW=10/pack1.xml"
+        meta: {serial: "00012", snr_db: 21, vtsbw: 10}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+          - {start: 5, split: val}
+      - session_id: rfuav-dji-mini3-s00013
+        pack: "DJI MINI3/VTSBW=20/pack2"
+        xml: "DJI MINI3/VTSBW=20/pack2.xml"
+        meta: {serial: "00013", snr_db: 36, vtsbw: 20}
+        slices:
+          - {start: 0, split: test}
+          - {start: 1, split: test}
+          - {start: 2, split: test}
+          - {start: 3, split: test}
+          - {start: 4, split: test}
+          - {start: 5, split: test}
+  - model: DJI MINI4 PRO
+    archive: "DJI MINI4 PRO.rar"
+    split_mode: by_session
+    why: >-
+      2.4 GHz DJI Mini: the look-alike pair with MINI3 (rule 3).
+    sessions:
+      - session_id: rfuav-dji-mini4-pro-s00014
+        pack: "DJI MINI4 PRO/VTSBW=10/pack1"
+        xml: "DJI MINI4 PRO/VTSBW=10/pack1.xml"
+        meta: {serial: "00014", snr_db: 29, vtsbw: 10}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+          - {start: 5, split: val}
+      - session_id: rfuav-dji-mini4-pro-s00015
+        pack: "DJI MINI4 PRO/VTSBW=20/pack2"
+        xml: "DJI MINI4 PRO/VTSBW=20/pack2.xml"
+        meta: {serial: "00015", snr_db: 31, vtsbw: 20}
+        slices:
+          - {start: 0, split: test}
+          - {start: 1, split: test}
+          - {start: 2, split: test}
+          - {start: 3, split: test}
+          - {start: 4, split: test}
+          - {start: 5, split: test}
+  - model: FUTABA T14SG
+    archive: "FUTABA T14SG.rar"
+    split_mode: by_session
+    why: >-
+      2.4 GHz hopping remote control, clearly different from the drones. Its two packs differ
+      in SNR (24 vs 25), so the rule counts them as two sessions; the continuity check gave no
+      verdict, so this split is the doubtful one.
+    sessions:
+      - session_id: rfuav-futaba-t14sg-s00023
+        pack: "FUTABA T14SG/pack1"
+        xml: "FUTABA T14SG/pack1.xml"
+        meta: {serial: "00023", snr_db: 24}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 3, split: val}
+      - session_id: rfuav-futaba-t14sg-s00024
+        pack: "FUTABA T14SG/pack2"
+        xml: "FUTABA T14SG/pack2.xml"
+        meta: {serial: "00024", snr_db: 25}
+        slices:
+          - {start: 0, split: test}
+          - {start: 1, split: test}
+          - {start: 2, split: test}
+          - {start: 3, split: test}
+  - model: Herelink Hx4
+    archive: "Herelink Hx4.rar"
+    split_mode: in_session
+    why: >-
+      Remote control whose two packs share the burst phase (continuity check): one recording,
+      cut in time.
+    sessions:
+      - session_id: rfuav-herelink-hx4-s00027
+        pack: "Herelink Hx4/pack1"
+        xml: "Herelink Hx4/pack1.xml"
+        meta: {serial: "00027", snr_db: 15}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+      - session_id: rfuav-herelink-hx4-s00027
+        pack: "Herelink Hx4/pack2"
+        xml: "Herelink Hx4/pack2.xml"
+        meta: {serial: "00028", snr_db: 15}
+        slices:
+          - {start: 1, split: val}
+          - {start: 3, split: test}
+  - model: SIYI MK15
+    archive: "SIYI MK15.rar"
+    split_mode: in_session
+    why: >-
+      Remote control; both packs have the same SNR and settings, so one session by the rule;
+      no clear burst period.
+    sessions:
+      - session_id: rfuav-siyi-mk15-s00038
+        pack: "SIYI MK15/pack1"
+        xml: "SIYI MK15/pack1.xml"
+        meta: {serial: "00038", snr_db: 46}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+          - {start: 2, split: train}
+          - {start: 3, split: train}
+      - session_id: rfuav-siyi-mk15-s00038
+        pack: "SIYI MK15/pack2"
+        xml: "SIYI MK15/pack2.xml"
+        meta: {serial: "00039", snr_db: 46}
+        slices:
+          - {start: 1, split: val}
+          - {start: 3, split: test}
+  - model: YUNZHUO H16
+    archive: "YUNZHUO H16.rar"
+    split_mode: in_session
+    why: >-
+      Periodic remote control (3 ms every 5 ms) whose packs share the burst phase; only 4 s,
+      cut with 0.5 s gaps.
+    sessions:
+      - session_id: rfuav-yunzhuo-h16-s00047
+        pack: "YUNZHUO H16/pack1"
+        xml: "YUNZHUO H16/pack1.xml"
+        meta: {serial: "00047", snr_db: 22}
+        slices:
+          - {start: 0, split: train}
+          - {start: 1, split: train}
+      - session_id: rfuav-yunzhuo-h16-s00047
+        pack: "YUNZHUO H16/pack2"
+        xml: "YUNZHUO H16/pack2.xml"
+        meta: {serial: "00048", snr_db: 22}
+        slices:
+          - {start: 0, split: val, t: [0.5, 1.0]}
+          - {start: 1, split: test, t: [0.5, 1.0]}

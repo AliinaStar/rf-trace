@@ -1,0 +1,31 @@
+run_id: 2026-10-17-as-0-threshold-boxes
+date: 2026-10-17
+who: as
+stage: 0
+question: can a threshold on power above the noise floor draw the boxes that the oracle backend needs?
+commit: 97e4237
+config: configs/chk_rfuav_threshold_boxes.yaml
+inputs:
+  - "kitofrank/RFUAV @ d91868143eb1: one 1 s slice each of YUNZHUO H16, DJI MINI4 PRO (VTSBW=10), DJI AVATA2 (VTSBW=10), FUTABA T14SG"
+metrics:
+  selftest_recall_iou50: 0.917
+  selftest_false_boxes_per_noise_frame: 0.0
+  h16_boxes_per_10ms_frame_mean: 8.5
+  mini4_boxes_per_10ms_frame_mean: 17.76
+  avata2_boxes_per_10ms_frame_mean: 7.14
+  t14sg_boxes_per_10ms_frame_mean: 17.07
+  energy_in_kept_boxes_min: 0.986
+baseline: null
+artifacts: kaggle:alinastarchenko/rftrace-05-as-threshold-boxes@v2
+status: done
+conclusion: >-
+  RFUAV has no boxes for its raw recordings (ImageSet is .jpg only; the Roboflow set
+  rui-shi/drone-signal-detect-few-shot has 364 own images in 15 signal-type classes, not linked to
+  our recordings or STFT), so the oracle backend needs drawn boxes. A threshold of 8 dB above the
+  per-bin noise floor, in 41 us x 195 kHz cells, closed and with specks dropped, draws tight boxes
+  on all four kinds of signal (periodic remote, 2.4 and 5.8 GHz drones, hopping remote): 98.6-100 %
+  of the above-floor energy is inside kept boxes. On synthetic bursts it finds 92 % at IoU >= 0.5
+  and draws no box on noise. Known faults, seen on the pictures: two adjacent bursts can merge into
+  one box (AVATA2), a weak burst can be covered only in part, and 3 MHz at each band edge must be
+  skipped (receiver filter edge). Kernel v1 had false boxes at the band edges and lost the frame-edge
+  rows to closing; v2 (this entry) fixes both.

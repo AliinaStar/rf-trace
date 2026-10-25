@@ -1,0 +1,26 @@
+# Settings of notebooks/00_preconditions/03_as_pack_continuity.py
+source: kitofrank/RFUAV (Hugging Face)
+# Remote controls with >= 2 packs: are their packs one continuous capture?
+archives:
+  - "YUNZHUO H16.rar"
+  - "YUNZHUO H12.rar"
+  - "YUNZHUO H30.rar"
+  - "SIYI MK32.rar"
+  - "Herelink Hx4.rar"
+  - "FUTABA T14SG.rar"
+  - "SIYI MK15.rar"
+# Negative control: a drone whose packs were cut 46 h apart, so a break is expected.
+negative_controls:
+  - "DJI MAVIC3 PRO.rar"
+measurement:   # our own choices, not properties of the signal
+  edge_s: 0.2               # seconds read at each side of a boundary
+  nfft: 512                 # FFT size of the spectrogram rows
+  noise_percentile: 20      # per-bin noise floor = this percentile over time
+  occupancy_margin_db: 15.0 # a bin is occupied this far above its floor (noise alone: ~0.1 % of bins)
+  min_active_bins: 3        # a row is active (a burst is on) with at least this many occupied bins
+  period_ms: [0.5, 50.0]    # search range of the burst period
+  min_acf_peak: 0.3         # weaker periodicity: no phase test ("no_period")
+  fold_bins: 100            # phase bins of one period
+  min_profile_corr: 0.5     # folded profiles less alike than this: "unclear"
+  lag_tol: 0.03             # |lag| in periods for "continuous"
+  noise_tol_db: 1.0         # |noise floor change| for "continuous"
