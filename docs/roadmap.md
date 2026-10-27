@@ -33,12 +33,11 @@ The schedule assumes coding with Claude Code. What it does not speed up: Kaggle 
 ## Scope
 
 **In:** RFUAV subset (≈ 8–12 models) · scene generator, 1–3 drones · detector (YOLO) · tracker ·
-track classifier: frame CNN + vote, then LSTM · stage 6 minimal (`model` level) · DroneDetect as an
-optional outside test.
+track classifier: frame CNN + vote, then LSTM · stage 6 minimal (`model` level).
 
 **Out:** LSTM vs Mamba comparison · unknown-drone detection (open-set) · training stage 6 at
-`device` level · DroneRFa / DroneRF / DroneRFb-DIR beyond related work · own hardware ·
-speed optimisation.
+`device` level · DroneDetect (no model shared with RFUAV, D5) · DroneRFa / DroneRF /
+DroneRFb-DIR beyond related work · own hardware · speed optimisation.
 
 **Later, only if time is left:** real multi-signal test set (Mendeley 2.4 GHz or Glüge 2026) ·
 `device`-level fingerprint, on a dataset with device ids (RFUAV has none) · all 37 RFUAV
@@ -50,7 +49,7 @@ models · Mamba instead of LSTM · venue comparison table (Alina).
 |---|---|---|
 | Phase 0 | Kaggle setup, data checks in RFUAV, RFUAV on Kaggle | Kaggle setup, literature checks |
 | Phase 1 | fixtures, stages 1–3 | Kaggle loop, dumb stages 4–6, pipeline, then generator v0 |
-| Phase 2 | YOLO on RFUAV + scenes, SNR evaluation, DroneDetect (optional) | generator, tracker v2, LSTM, stage 6 |
+| Phase 2 | YOLO on RFUAV + scenes, SNR evaluation | generator, tracker v2, LSTM, stage 6 |
 
 Marta has more work in Phase 1, Alina in Phase 2. Marta's YOLO-on-scenes waits for the
 generator, so Alina starts generator v0 as soon as the dumb stages 4–6 are merged.
@@ -71,15 +70,15 @@ row ends in "decided".
 | # | open question | answered by | what changes when we know | rewrite | status |
 |---|---|---|---|---|---|
 | D1 | Are recordings long enough (≥ 10 frames with signal)? | P0-1 | go with the track claim, or switch to the fallback | one-pager §3, §7 (fallback); roadmap P0-4 | decided: yes, for frames ≤ 20 ms. One 1 s recording holds 79 of 99 (H16, a lower bound) and 99 of 99 (MINI4 PRO) 10 ms frames with signal (2026-10-12-mh-0-rfuav-records), so the track claim stays. 100 ms frames would give 9; frame length is D4 |
-| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: unknown. `SerialNumber` is a pack number, not a device id, and there is no other source (#26), so stage 6 stays at `model` |
+| D2 | Does RFUAV have ≥ 2 physical units of one model? | P0-1b | stage 6 stays `model`, or `device` moves from Later into Phase 2 | one-pager §2 (stage 6); contracts "Two versions", results; roadmap Scope, P2-7 | decided: RFUAV has no device id. `SerialNumber` is a pack number, and there is no other source (#26), so stage 6 stays at `model` |
 | D3 | Do our recordings have boxes, or can a threshold draw them? | P0-1b | whether the `oracle` backend works; which models go into the subset | one-pager §4 rule 1; contracts `labels.boxes`, `oracle`; roadmap P1-4 | decided: a threshold draws them. RFUAV has no boxes for our recordings (ImageSet is .jpg only; the Roboflow set is not linked to them); 8 dB above the noise floor gives tight boxes on 2.4 / 5.8 GHz drones and remotes (2026-10-17-as-0-threshold-boxes); adjacent bursts can merge |
 | D4 | Frame length and overlap? | P0-1 | frame length is fixed in contracts before P1-1 | contracts seam 2 → 3 (`frame_duration`, `frame_overlap`); one-pager §7 | decided: 10 ms frames, 2 ms overlap. 10 ms holds at 2.4 and 5.8 GHz; FPV COMBO bursts reach 5.1 ms, 75 % stay whole, the tracker joins the rest (2026-10-17-as-0-frame-length) |
 | D5 | Which RFUAV models does DroneDetect also have? | P0-1b | subset choice; whether P2-9 is possible at all | one-pager §4 rule 4; roadmap P2-9 | decided: none. DroneDetect has DJI Mavic 2 Air S, Mavic Pro, Mavic Pro 2, Inspire 2, Mavic Mini, Phantom 4 and Parrot Disco (IEEE DataPort, DOI 10.21227/5jjj-1m32); RFUAV has none of them, so P2-9 cannot test the same classes |
 | D6 | Kaggle dataset size limit vs subset size? | P0-2 | how many models / recordings fit | one-pager §4; `configs/data_rfuav_subset.yaml` | decided: fits. Kaggle allows 200 GB per dataset and 200 GB for all private datasets, 20 GB of notebook output; the subset (9 models, ≤ 6 slices per pack) is about 78 GB. Raw slices are not copied to Kaggle: stage 1 reads them from Hugging Face at a pinned revision |
 | D7 | Does SMNet already decide per track? Is there code for it? | P0-3 | novelty wording; SMNet as a third baseline | one-pager §3 (claim, generator); paper draft "Related work" | answered from the abstract only: SMNet detects and classifies per spectrogram, with mixup for multi-drone scenes; no open full text and no code (`notebooks/00_preconditions/04_as_literature.md`), so no SMNet baseline. Re-check if the full text arrives |
 | D8 | SNR threshold X for requirement R1 | P2-2 | the exact wording of R1 | one-pager §6 R1 | open |
-| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `frame_votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`frame_votes`); one-pager §3; experiments README `acc_frame` | open. Look done (P0-1): yes, several boxes per frame. MINI4 PRO has about 17 separate bursts per 10 ms frame (rough count), H16 up to 8 burst starts. Per frame or per box is decided in P1-1 (#6) |
-| D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | open, proposal in contracts |
+| D9 | Can one track have several boxes in one frame? Then: one vote per frame or per box? | P0-1 (look), P1-1 (decide) | what `votes` holds and what "accuracy per frame" means | contracts seam 4 → 5, results (`votes`); one-pager §3; experiments README `acc_frame` | decided: one vote per detection (votes, with det_idx) |
+| D10 | How does a YOLO track get its true answer (box matching)? | P1-1 | how track accuracy is scored on YOLO detections | contracts seam 4 → 5; roadmap P2-4 | decided: the evaluation code (P2-4) matches YOLO boxes to true boxes; the format does not change |
 
 ---
 
@@ -94,9 +93,9 @@ table is the index.
 |---|---|---|---|---|---|
 | P0-0 | [#23](https://github.com/AliinaStar/rf-trace/issues/23) | Kaggle access for both | both | Mon 5 Oct | — |
 | P0-0b | [#25](https://github.com/AliinaStar/rf-trace/issues/25) | Install rftrace on Kaggle from the private repo | Alina | Tue 6 Oct | P0-0 |
-| P0-1 | [#2](https://github.com/AliinaStar/rf-trace/issues/2) | RFUAV recordings: how the signal looks (D1, D4, D9) | Marta | Tue 6 Oct | — |
-| P0-1b | [#26](https://github.com/AliinaStar/rf-trace/issues/26) | RFUAV inventory and the subset (D2, D3, D5) | Marta | Tue 6 Oct | — |
-| P0-2 | [#3](https://github.com/AliinaStar/rf-trace/issues/3) | RFUAV subset as a Kaggle dataset (D6) | Marta | Wed 7 Oct | P0-0, P0-1b |
+| P0-1 | [#2](https://github.com/AliinaStar/rf-trace/issues/2) | RFUAV recordings: how the signal looks | Marta | Tue 6 Oct | — |
+| P0-1b | [#26](https://github.com/AliinaStar/rf-trace/issues/26) | RFUAV inventory and the subset | Marta | Tue 6 Oct | — |
+| P0-2 | [#3](https://github.com/AliinaStar/rf-trace/issues/3) | RFUAV subset: Kaggle limits and download from Hugging Face | Marta | Wed 7 Oct | P0-0, P0-1b |
 | P0-3 | [#4](https://github.com/AliinaStar/rf-trace/issues/4) | SMNet: is our main claim new? (D7) | Alina | Tue 6 Oct | — |
 | P0-3b | [#27](https://github.com/AliinaStar/rf-trace/issues/27) | Literature: trackers on RF, reference numbers | Alina | Wed 7 Oct | — |
 | P0-4 | [#5](https://github.com/AliinaStar/rf-trace/issues/5) | Phase 0 meeting: go / no-go | both | Wed 7 Oct | all above |
@@ -114,7 +113,7 @@ smoke run is not logged in the journal.
 
 | code | issue | task | owner | due | blocked by |
 |---|---|---|---|---|---|
-| P1-1 | [#6](https://github.com/AliinaStar/rf-trace/issues/6) | Freeze the contracts (D3, D4, D9, D10) | Marta writes, Alina approves | Fri 9 Oct | P0-4 |
+| P1-1 | [#6](https://github.com/AliinaStar/rf-trace/issues/6) | Freeze the contracts | Marta writes, Alina approves | Fri 9 Oct | P0-4 |
 | P1-1b | [#28](https://github.com/AliinaStar/rf-trace/issues/28) | Config and manifest schemas | Alina, Marta reviews | Mon 12 Oct | P1-1 |
 | P1-2 | [#7](https://github.com/AliinaStar/rf-trace/issues/7) | Fixtures: one recording through every seam | Marta | Tue 13 Oct | P1-1 |
 | P1-3 | [#8](https://github.com/AliinaStar/rf-trace/issues/8) | Stage 1: RFUAV reader + CLI | Marta | Tue 13 Oct | P1-1, P1-1b, P0-2 |
@@ -161,7 +160,7 @@ One issue per study, one notebook per question. Code moves to `src/` by the
   (`*_by_snr` in the journal) plus a plot, **and** the required diagnostics per stage
   ([experiments README](experiments/README.md#metrics-plainly)). Where the dataset has no SNR
   level, it adds noise to a known one. It matches YOLO boxes to true boxes to give each track its
-  true answer (D10).
+  true answer.
 - **Done when:** the P2-2 and P2-8 numbers come out of this script, not out of notebooks.
 
 ### P2-5 · Tracker v2 · Alina
@@ -187,10 +186,9 @@ One issue per study, one notebook per question. Code moves to `src/` by the
   and YOLO shows how much the cascade loses.
 - **Done when:** the table is in the journal and both agree it is final.
 
-### P2-9 · DroneDetect · Marta · optional
-- **Not possible as planned:** DroneDetect shares no model with RFUAV (D5 decided), so the
-  classifier has no class to give its recordings. It comes back only if the subset gains a
-  DroneDetect model.
+### P2-9 · DroneDetect · dropped
+- **Dropped:** DroneDetect shares no model with RFUAV (see the D5 row), so a classifier trained on
+  RFUAV has no class for its recordings. Not planned in any phase.
 
 ---
 

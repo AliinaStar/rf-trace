@@ -14,8 +14,8 @@ code, runs tests on tiny fixtures and keeps the journal. How we work: [docs/work
 ## Layout
 
 ```
-src/rftrace/        the chain, one package per stage (contracts, io, spectrogram, detect, track,
-                    classify, fingerprint, scenes)
+src/rftrace/        the chain: contracts.py (seam formats) + one package per stage (io,
+                    spectrogram, detect, track, classify, fingerprint, scenes)
 notebooks/          exploration by stage, py:percent scripts paired with .ipynb via jupytext
 configs/            one YAML = one run
 docs/experiments/   one YAML per run; docs/experiments.md is generated

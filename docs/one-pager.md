@@ -1,6 +1,6 @@
 # rftrace — the project on one page
 
-Version 0.3 · 2026-10-02 · replaces the Drive file `rftrace-one-pager.docx`.
+Version 0.4 · 2026-10-19 · replaces the Drive file `rftrace-one-pager.docx`.
 Start here. Then read [roadmap.md](roadmap.md) (who does what, by when) and
 [workflow.md](workflow.md) (how we work in the repo). Words in *italics* are in the
 [glossary](#11-glossary) at the end. Where the project is right now:
@@ -47,7 +47,7 @@ looks the same either way, so the next stage does not care which one ran.
 |---|---|---|---|---|
 | 3 | `oracle`: copies the right boxes from the dataset labels, no model | `yolo`: a real detector | YOLO | `oracle` lets Alina build the tracker before YOLO exists. Later, oracle vs YOLO shows how much the detector's mistakes cost |
 | 5 | `vote`: the frames vote, the majority wins | `lstm`: a model reads the frames in order | the frame CNN (both need it), then the LSTM | `vote` is not a placeholder: it is a row in the main table. LSTM shows whether the *order* of frames adds anything beyond counting |
-| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model, and RFUAV cannot tell units apart. Kept as a slot, not built |
+| 6 | `model`: which drone model | `device`: which physical drone | `model` only | `device` needs data with two or more units of the same model. RFUAV has no device ids, so it stays a slot, not built |
 
 **Stage 6 in short.** For each box of a track, it cuts that piece of the raw radio signal out of
 the stage 1 file. A small model (1D CNN) names the drone model from each piece, and the pieces
@@ -82,6 +82,8 @@ Example. A track has 5 frames. The frame classifier says *Mini 3, Mini 3, Mavic,
   and how regular its bursts are, which no single frame shows.
 
 All three come from the same frame classifier, so the baseline costs no extra training.
+In our data one frame holds many boxes, so the "per frame" answer is really per box: the
+baseline is the accuracy of single box votes.
 
 ### The gain, the main number
 
@@ -92,8 +94,8 @@ It is given in *p.p.*
 > Those frames form 50 tracks, and the vote gets 43 right: track accuracy 86%.
 > Gain = 86 − 78 = **+8 p.p.**
 
-Both numbers come from one file: frame accuracy from `frame_votes` (one vote per
-frame or per box, **D9**), track accuracy from
+Both numbers come from one file: frame accuracy from `votes` (one vote per detection), track
+accuracy from
 `type_pred` ([contracts](contracts.md#seam-5--6-and-1--6-results)). Gain ≥ 2 p.p., stable over
 repeated runs, means the idea works.
 
@@ -106,15 +108,13 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
 - **RFUAV** is the main dataset: 37 drone models recorded on a USRP receiver, at noise levels
   from −20 to +20 dB. We use a subset of roughly 8–12 models. Marta picks them in Phase 0 by
   these rules:
-  1. the recordings have boxes (where the signal is), or boxes can be drawn by a threshold. RFUAV
-     has none, and a threshold draws them for every kind of signal checked;
+  1. boxes can be drawn by a threshold (RFUAV ships none; stage 1 uses 8 dB above the noise
+     floor);
   2. at least 2 sessions per model for the main table (`by_session`); a model whose packs are one
      recording is split in time (`in_session`) and reported apart
      ([contracts: splitting RFUAV](contracts.md#splitting-rfuav));
   3. one group of look-alikes from the same family (e.g. Mini 2 / Mini 3 / Mini 4 Pro), so the
-     task is not trivial, plus 2–3 clearly different models;
-  4. where possible, models that DroneDetect also has. There are none, so the DroneDetect test
-     (P2-9) is not possible, because the classifier only knows RFUAV's models.
+     task is not trivial, plus 2–3 clearly different models.
 
   Why not all 37: to show whether the idea works, a subset is enough, and every extra model costs
   Kaggle disk and GPU hours. The subset is 9 models, about 78 GB
@@ -122,10 +122,9 @@ is a tool we need, not the headline: mixing recordings together (mixup) is alrea
 - **Generator scenes** contain 1–3 drones per scene, built from RFUAV recordings. Scenes with
   one drone are kept so that a single drone looks normal to the model. Scenes with no drone serve
   as negatives.
-- **DroneDetect** is optional and serves as the outside test. It was recorded on a different
-  receiver (BladeRF), with one drone per recording and real Wi-Fi/Bluetooth interference. It has
-  raw IQ, so it can go through the whole chain. It is used for testing only, never for training,
-  and only if the main experiment is done early.
+- **DroneDetect is not used.** It shares no drone model with RFUAV
+  ([roadmap D5](roadmap.md#decisions-waiting-on-data)), so a classifier trained on RFUAV has no
+  class for its recordings.
 - **Later, if time is left:** real recordings with several signals at once (Mendeley 2.4 GHz
   set or Glüge 2026). These have drone + Wi-Fi + Bluetooth together with natural noise, but
   still one drone, and possibly only pictures without raw IQ. We know of no open recording with
@@ -142,7 +141,6 @@ one session never land in both. Numbers are never averaged across datasets.
 | Phase 2, first | frame CNN + LSTM | **oracle tracks** from RFUAV, so they do not wait for YOLO |
 | Phase 2, once the generator exists | YOLO fine-tuned; frame CNN + LSTM retrained | RFUAV + generator scenes (1–3 drones) |
 | main experiment | nothing new: evaluation only | test recordings + test scenes, at two SNR levels |
-| optional | nothing: evaluation only | DroneDetect |
 
 ## 5. What we measure
 
@@ -208,7 +206,7 @@ easier. Open decisions that depend on these checks are listed in
 | 6 | Nobody has published a tracker on RF spectrograms | IEEE Xplore search finds none | **passes**: none found in IEEE Xplore, Semantic Scholar, arXiv and web search, 2023–2026 (`notebooks/00_preconditions/04_as_literature.md`) | Alina |
 
 Why 10 frames: voting over 2–3 frames barely differs from one frame, while 10 is a real sample.
-The number of frames depends on the frame length: 10 ms, with 2 ms overlap.
+Frame length is 10 ms. Frames have a 2 ms overlap.
 
 Check 1 passed, so the paper keeps the track claim of §3. The fallback below stays on record in
 case later data (other models, the 5.8 GHz band) prove otherwise.
@@ -221,7 +219,7 @@ measured by swapping each stage for its oracle version, and needs no new models.
 
 - **Minimum:** all six stages run end to end, and the gain number exists, even if it is zero.
 - **Normal:** gain ≥ 2 p.p., track accuracy > 90%, paper submitted.
-- **Maximum:** the result also holds on DroneDetect without retraining.
+- **Maximum:** the gain also holds on all 37 RFUAV models.
 
 ## 9. What we do not do
 
@@ -254,6 +252,7 @@ measured by swapping each stage for its oracle version, and needs no new models.
 | spectrogram | a picture of the air: x = time, y = frequency, brightness = power |
 | recording | one IQ file, `record_id`; unit of processing ([contracts](contracts.md#recording-and-session)) |
 | session | one continuous capture recordings were cut from, `session_id`; unit of splitting ([contracts](contracts.md#recording-and-session)) |
+| device id | id of one physical drone or remote control (one unit of a model), `labels.device`; RFUAV has none, so stage 6 names the model, not the unit |
 | frame | one fixed-length slice of the spectrogram, saved as one PNG and fed to the detector |
 | burst | one short radio transmission, a bright spot on the spectrogram |
 | FHSS | frequency hopping: the remote control jumps between frequencies many times a second |
