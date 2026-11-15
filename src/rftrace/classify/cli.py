@@ -1,0 +1,305 @@
+"""Stage 5 CLI: the only part of stage 5 that touches disk.
+
+    python -m rftrace.classify [run|train|predict|evaluate] --config <cfg> --data-dir <dir>
+
+`run` (the default, what the Kaggle stage kernel calls) = train -> predict -> evaluate.
+
+Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` and
+`<dir>/raw/<record_id>.json` (split, `labels.model`, `snr_db`); writes
+`<dir>/results/<record_id>.json`. Weights go to `<run dir>/weights/frame_cnn.pt` (Kaggle:
+`RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle.
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import yaml
+from PIL import Image
+
+from rftrace.classify.crops import cut_crop
+from rftrace.classify.data import SPLITS, model_classes, records_of, select_records
+from rftrace.classify.metrics import ScoredTrack, diagnostics, main_metrics
+from rftrace.classify.vote import vote_track, votes_from_probs
+from rftrace.config import ConfigError, RunConfig, load_config
+from rftrace.contracts import (
+    RawMeta,
+    Track,
+    TrackResult,
+    frame_path,
+    read_raw_meta,
+    read_results,
+    read_tracks,
+    write_results,
+)
+from rftrace.runtime import diagnostics_dir, run_dir, write_metrics
+
+COMMANDS = ("run", "train", "predict", "evaluate")
+DEFAULT_SUBSET = "configs/data_rfuav_subset.yaml"
+WEIGHTS_FILE = "frame_cnn.pt"
+
+
+class StageError(Exception):
+    """A stage 5 run that cannot go on; the message is for the person running it."""
+
+
+# --- config and inputs ---------------------------------------------------------------------
+
+
+def load_stage_config(path: Path) -> RunConfig:
+    try:
+        cfg = load_config(path)
+    except ConfigError as exc:
+        raise StageError(str(exc)) from exc
+    if cfg.stage != "5" or cfg.classify is None:
+        raise StageError(f"{path}: stage {cfg.stage}, rftrace.classify runs stage 5 only")
+    if cfg.classify.backend == "lstm":
+        raise StageError(
+            f"{path}: classify.backend lstm is not implemented in P1 (it is Phase 2);"
+            " use backend: vote"
+        )
+    return cfg
+
+
+def load_classes(subset: Path) -> list[str]:
+    try:
+        return model_classes(yaml.safe_load(subset.read_text(encoding="utf-8")) or {})
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise StageError(f"{subset}: cannot read the model list: {exc}") from exc
+
+
+def default_weights(cfg: RunConfig) -> Path:
+    root = run_dir() or Path("runs") / cfg.run_id
+    return root / "weights" / WEIGHTS_FILE
+
+
+def record_metas(data_dir: Path) -> dict[str, RawMeta]:
+    """Metadata of every record that has tracks; the raw `.json` must exist for each."""
+    tracks_dir = data_dir / "tracks"
+    if not tracks_dir.is_dir():
+        raise StageError(f"{tracks_dir} not found (input rftrace-tracks@vN)")
+    metas = {}
+    for path in sorted(tracks_dir.glob("*.json")):
+        meta_path = data_dir / "raw" / f"{path.stem}.json"
+        if not meta_path.exists():
+            raise StageError(f"{meta_path} not found: stage 5 reads split and labels from raw/")
+        metas[path.stem] = read_raw_meta(meta_path)
+    if not metas:
+        raise StageError(f"no tracks in {tracks_dir}")
+    return metas
+
+
+def read_frame(path: Path) -> np.ndarray:
+    with Image.open(path) as img:
+        if img.mode != "L":
+            raise StageError(f"{path}: frame mode {img.mode}, expected 8-bit grey (L)")
+        return np.asarray(img, dtype=np.uint8)
+
+
+def track_crops(data_dir: Path, record_id: str, tracks: list[Track], size: int) -> list[np.ndarray]:
+    """uint8 (n_detections, size, size) per track; each frame file is opened once."""
+    frames: dict[int, np.ndarray] = {}
+    out = []
+    for track in tracks:
+        crops = []
+        for det in track.detections:
+            if det.frame_idx not in frames:
+                frames[det.frame_idx] = read_frame(
+                    frame_path(data_dir / "frames", record_id, det.frame_idx)
+                )
+            crops.append(cut_crop(frames[det.frame_idx], det, size))
+        out.append(np.stack(crops))
+    return out
+
+
+def split_crops(
+    data_dir: Path,
+    metas: dict[str, RawMeta],
+    ids: list[str],
+    classes: list[str],
+    size: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """All crops of the records `ids`, labelled by their recording's `labels.model`."""
+    index = {name: i for i, name in enumerate(classes)}
+    xs, ys = [], []
+    for rid in ids:
+        model = metas[rid].labels.model
+        if model is None:
+            print(f"skip {rid}: labels.model is null (no single drone to learn)")
+            continue
+        if model not in index:
+            raise StageError(f"{rid}: labels.model {model!r} is not in the subset's models")
+        tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
+        for crops in track_crops(data_dir, rid, tracks, size):
+            xs.append(crops)
+            ys.append(np.full(len(crops), index[model], dtype=np.int64))
+    if not xs:
+        return np.zeros((0, size, size), dtype=np.uint8), np.zeros(0, dtype=np.int64)
+    return np.concatenate(xs), np.concatenate(ys)
+
+
+# --- commands ------------------------------------------------------------------------------
+
+
+def train(cfg: RunConfig, data_dir: Path, weights: Path, subset: Path) -> Path:
+    from rftrace.classify import cnn  # torch only here
+
+    assert cfg.classify is not None
+    device = cnn.training_device()  # refuse before reading any data
+    classes = load_classes(subset)
+    metas = record_metas(data_dir)
+    ids = select_records(metas, cfg.smoke)
+    size = cfg.classify.crop_size
+    x_tr, y_tr = split_crops(data_dir, metas, records_of(metas, ids, "train"), classes, size)
+    x_va, y_va = split_crops(data_dir, metas, records_of(metas, ids, "val"), classes, size)
+    print(f"train crops {len(x_tr)}, val crops {len(x_va)}, classes {len(classes)}, {device}")
+    if len(x_tr) < 2:
+        raise StageError("fewer than 2 training crops; is the train split in the inputs?")
+    settings = cfg.classify.cnn
+    result = cnn.train_cnn(
+        cnn.build_model(len(classes), settings.pretrained),
+        x_tr,
+        y_tr,
+        x_va,
+        y_va,
+        epochs=1 if cfg.smoke else settings.epochs,
+        batch_size=settings.batch_size,
+        lr=settings.lr,
+        seed=cfg.seed,
+        device=device,
+    )
+    weights.parent.mkdir(parents=True, exist_ok=True)
+    cnn.torch.save(
+        {
+            "state_dict": result.state_dict,
+            "classes": classes,
+            "crop_size": size,
+            "arch": settings.arch,
+            "best_epoch": result.best_epoch,
+            "run_id": cfg.run_id,
+        },
+        weights,
+    )
+    print(f"best epoch {result.best_epoch}: {result.history[result.best_epoch - 1]}")
+    print(f"weights -> {weights}")
+    diag = diagnostics_dir()
+    if diag is not None:
+        (diag / "train_history.json").write_text(
+            json.dumps({"best_epoch": result.best_epoch, "history": result.history}, indent=2),
+            encoding="utf-8",
+        )
+    return weights
+
+
+def predict_record(
+    model, classes: list[str], tracks: list[Track], crops: list[np.ndarray], batch_size: int, device
+) -> list[TrackResult]:
+    from rftrace.classify import cnn
+
+    if not tracks:
+        return []
+    probs = cnn.predict_probs(model, np.concatenate(crops), batch_size, device)
+    results, start = [], 0
+    for track, c in zip(tracks, crops, strict=True):
+        part = probs[start : start + len(c)]
+        start += len(c)
+        results.append(vote_track(track, votes_from_probs(track, part, classes)))
+    return results
+
+
+def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
+    from rftrace.classify import cnn
+
+    assert cfg.classify is not None
+    if not weights.exists():
+        raise StageError(f"{weights} not found; run `train` first or pass --weights")
+    ckpt = cnn.torch.load(weights, map_location="cpu", weights_only=True)
+    if ckpt["crop_size"] != cfg.classify.crop_size:
+        raise StageError(
+            f"{weights} was trained on {ckpt['crop_size']} px crops,"
+            f" the config says {cfg.classify.crop_size}"
+        )
+    classes = list(ckpt["classes"])
+    model = cnn.build_model(len(classes), pretrained=False)
+    model.load_state_dict(ckpt["state_dict"])
+    device = cnn.inference_device()
+    metas = record_metas(data_dir)
+    out_dir = data_dir / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = []
+    for rid in select_records(metas, cfg.smoke):
+        tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
+        crops = track_crops(data_dir, rid, tracks, cfg.classify.crop_size)
+        results = predict_record(model, classes, tracks, crops, cfg.classify.cnn.batch_size, device)
+        path = out_dir / f"{rid}.json"
+        tmp = path.with_suffix(".json.tmp")  # never leave a half-written result behind
+        write_results(tmp, results)
+        os.replace(tmp, path)
+        written.append(path)
+    print(f"results for {len(written)} records -> {out_dir}")
+    return written
+
+
+def evaluate(cfg: RunConfig, data_dir: Path, subset: Path, split: str) -> dict:
+    """Main metrics (also via write_metrics) and the diagnostics of one split."""
+    classes = load_classes(subset)
+    metas = record_metas(data_dir)
+    scored = []
+    for rid in records_of(metas, select_records(metas, cfg.smoke), split):
+        truth = metas[rid].labels.model
+        if truth is None:
+            print(f"skip {rid}: labels.model is null, no single truth to score against")
+            continue
+        path = data_dir / "results" / f"{rid}.json"
+        if not path.exists():
+            raise StageError(f"{path} not found; run `predict` first")
+        scored += [ScoredTrack(rid, r, truth, metas[rid].snr_db) for r in read_results(path)]
+    if not scored:
+        raise StageError(f"no scored tracks in split {split!r}")
+    metrics = main_metrics(scored)
+    print(json.dumps({"split": split, **metrics}, indent=2, default=str))
+    write_metrics(metrics)
+    diag = diagnostics_dir()
+    if diag is not None:
+        (diag / f"classify_{split}.json").write_text(
+            json.dumps({"split": split, **diagnostics(scored, classes)}, indent=2),
+            encoding="utf-8",
+        )
+    return metrics
+
+
+# --- entry point ---------------------------------------------------------------------------
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="python -m rftrace.classify",
+        description="Stage 5: frame CNN + vote. Without a command: train, predict, evaluate.",
+    )
+    p.add_argument("command", nargs="?", choices=COMMANDS, default="run")
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--data-dir", type=Path, required=True)
+    p.add_argument("--weights", type=Path, help="default: <run dir>/weights/" + WEIGHTS_FILE)
+    p.add_argument("--subset", type=Path, default=Path(DEFAULT_SUBSET), help="model list")
+    p.add_argument("--split", choices=SPLITS, default="test", help="split to evaluate")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        cfg = load_stage_config(args.config)
+        weights = args.weights or default_weights(cfg)
+        if args.command in ("run", "train"):
+            train(cfg, args.data_dir, weights, args.subset)
+        if args.command in ("run", "predict"):
+            predict(cfg, args.data_dir, weights)
+        if args.command in ("run", "evaluate"):
+            evaluate(cfg, args.data_dir, args.subset, args.split)
+    except StageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
