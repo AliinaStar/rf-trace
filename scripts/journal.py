@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from rftrace.manifest import BY_SNR, RUN_ID, STAGE_METRICS
+from rftrace.manifest import RUN_ID, STAGE_METRICS, metric_problems
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRIES = ROOT / "docs" / "experiments"
@@ -65,11 +65,7 @@ def validate(entry: dict) -> list[str]:
     if stage not in STAGE_METRICS:
         errors.append(f"{name}: stage must be one of {list(STAGE_METRICS)}, got {stage!r}")
     else:
-        allowed = STAGE_METRICS[stage]
-        for key in entry.get("metrics") or {}:
-            base = key.removesuffix(BY_SNR)
-            if allowed is not None and base not in allowed:
-                errors.append(f"{name}: metric {key!r} not allowed for stage {stage}")
+        errors += [f"{name}: {p}" for p in metric_problems(stage, entry.get("metrics") or {})]
     if entry.get("status") == "done":
         for field in REQUIRED_WHEN_DONE:
             if not entry.get(field):

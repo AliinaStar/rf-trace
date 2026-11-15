@@ -59,6 +59,23 @@ DatasetVersion = Annotated[
 Metric = float | dict[float, float]
 
 
+def metric_problems(stage: str, metrics: dict[str, object]) -> list[str]:
+    """Names not allowed for the stage, and `_by_snr` values that are not maps (and vice versa).
+
+    Shared by Manifest and scripts/journal.py. A None value (a planned journal entry) is skipped.
+    """
+    allowed = STAGE_METRICS[stage]
+    problems = []
+    for name, value in metrics.items():
+        base = name.removesuffix(BY_SNR)
+        if allowed is not None and base not in allowed:
+            problems.append(f"metric {name!r} not allowed for stage {stage}")
+        elif value is not None and (name != base) != isinstance(value, dict):
+            want = "a map snr_db -> value" if name != base else "a number"
+            problems.append(f"metric {name!r} must be {want}")
+    return problems
+
+
 class Manifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -82,14 +99,9 @@ class Manifest(BaseModel):
 
     @model_validator(mode="after")
     def _metrics_fit_the_stage(self) -> Self:
-        allowed = STAGE_METRICS[self.stage]
-        for name, value in self.metrics.items():
-            base = name.removesuffix(BY_SNR)
-            if allowed is not None and base not in allowed:
-                raise ValueError(f"metric {name!r} not allowed for stage {self.stage}")
-            if (name != base) != isinstance(value, dict):
-                want = "a map snr_db -> value" if name != base else "a number"
-                raise ValueError(f"metric {name!r} must be {want}")
+        problems = metric_problems(self.stage, self.metrics)
+        if problems:
+            raise ValueError("; ".join(problems))
         return self
 
     @model_validator(mode="after")
