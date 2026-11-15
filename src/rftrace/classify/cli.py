@@ -159,6 +159,7 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path, subset: Path) -> Path:
     if len(x_tr) < 2:
         raise StageError("fewer than 2 training crops; is the train split in the inputs?")
     settings = cfg.classify.cnn
+    cnn.torch.manual_seed(cfg.seed)  # the initial weights (fc, or all without pretrained) too
     result = cnn.train_cnn(
         cnn.build_model(len(classes), settings.pretrained),
         x_tr,

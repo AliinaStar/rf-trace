@@ -261,3 +261,18 @@ def test_cli_imports_no_torch():
         "assert 'torch' not in sys.modules, 'torch imported at module level'"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_training_is_seeded(tmp_path, monkeypatch):
+    """Same config and seed -> the same weights, initial fc layer included."""
+    torch = pytest.importorskip("torch")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    data = make_data(tmp_path / "data", n_frames=2)
+    states = []
+    for name in ("one", "two"):
+        argv = args(tmp_path, data, "train")
+        argv[argv.index("--weights") + 1] = str(tmp_path / name / "cnn.pt")
+        assert cli.main(argv) == 0
+        states.append(torch.load(tmp_path / name / "cnn.pt", weights_only=True)["state_dict"])
+    assert all(torch.equal(states[0][k], states[1][k]) for k in states[0])
