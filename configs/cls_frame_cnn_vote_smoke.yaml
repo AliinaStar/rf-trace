@@ -1,0 +1,23 @@
+# Stage 5, P1-5 (#10): frame CNN (ResNet18) on oracle-detection crops + the vote backend.
+# Run on Kaggle only: uv run python scripts/kaggle_run.py --stage 5 --config <this file>.
+# Smoke run of cls_frame_cnn_vote.yaml: 1 epoch, SMOKE_RECORDS records per split. Same inputs
+# as the full run; raw/ is read for split, labels.model and snr_db only.
+# Training settings are a first guess, not tuned.
+run_id: 2026-11-15-as-5-frame-cnn-vote-smoke
+stage: 5
+question: does stage 5 train, predict and evaluate end to end on Kaggle?
+inputs:
+  - rftrace-tracks@v1
+  - rftrace-frames@v1
+  - rftrace-raw@v1
+seed: 0
+smoke: true
+classify:
+  backend: vote
+  crop_size: 64      # px
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
