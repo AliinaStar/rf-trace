@@ -168,16 +168,26 @@ than the noise and barely visible. RFUAV has recordings from −20 to +20 dB in 
 Why the >90% goes on the track and not on the whole chain: errors multiply. Four stages at 92%
 each give about 72% end to end. We report that number honestly, but separately.
 
-### What others reported (orientation; P0-3 verifies)
+### What others reported (checked against the papers in P0-3b)
 
-| paper | what | number |
-|---|---|---|
-| CV-CNN (Sensors 2026), DroneRFa, 25 classes | frame classification accuracy | 100% clean · 45.9% at −15 dB · 15.6% at −20 dB |
-| Li et al. (arXiv:2505.18167), DroneRFa | YOLO detection at −15…+15 dB | IoU ≈ 0.65, recall ≈ 0.70 |
-| RFUAV (arXiv:2503.09033) | two-stage YOLO + ResNet, accuracy over SNR | to fill in P0-3 |
-| SMNet (IEEE TCCN 2025) | multi-drone classification | to fill in P0-3 |
+All numbers are per frame (one spectrogram or one signal segment); none of these papers votes
+or aggregates over frames. Where each number comes from, and what was read:
+[04_as_literature.md](../notebooks/00_preconditions/04_as_literature.md#p0-3b-reference-numbers).
 
-Nobody reaches 90% at −20 dB, so the SNR threshold in R1 matters.
+| paper | what | number | source |
+|---|---|---|---|
+| CV-CNN, Xin et al. (Sensors 26(2):620, 2026), DroneRFa, 25 classes, 50 ms segments | frame classification accuracy | 100.00% noise-free · 45.86% at −15 dB · 15.58% at −20 dB | Table 5 (noise-free); §4.4.2, Fig. 10b (−15, −20 dB); abstract |
+| Li et al. (arXiv:2505.18167v2), DroneRFa + DroneRFb-DIR, AWGN −15…+15 dB | YOLOv7 detection, average over the test set | IoU 0.65 · recall 0.70 · precision 0.71; their TFD-YOLO: 0.72 / 0.77 / 0.77; no mAP | Table III (per SNR only as a plot, Fig. 12) |
+| RFUAV (arXiv:2503.09033v2), 5 of 37 drones, AWGN −20…+20 dB | frame classification accuracy, best model (ViT-L-16) | 58.28% overall · 20.33% at SNR ≤ −10 dB · 56.00% at −8…+8 dB · 99.66% at ≥ 10 dB | Table 3 (STFT 256, Hot colormap); per SNR only as a plot, Fig. 6–7 |
+| RFUAV, two-stage YOLO + ResNet | detection, end-to-end accuracy | not reported | §4.3 describes it, points to the repo |
+| Glüge et al. (arXiv:2406.18624v3), 6 remotes + noise, 75 ms frames | frame classification, balanced accuracy | lab: ≥ 85% above −12 dB · 0.71 at −14 dB · "near chance" at −20 dB (no number); field: 0.79–0.81 | abstract and Fig. 6 (lab, plot only); Fig. 7 (−14 dB, one fold); Table VII (field) |
+| Glüge et al. 2024 | flicker between consecutive frames | not reported | §I-B lengthens the input to 75 ms instead of pooling outputs |
+| Glüge, Kraft et al. 2026 (Zenodo 10.5281/zenodo.21428081, NCTA 2026) | YOLOv8s detection on auto-labelled boxes | mAP50 ≈ 0.95 clean, ≈ 0.95 down to about −20 dB with noise-augmented training | dataset README only; the paper is not public |
+| SMNet, Yu et al. (IEEE TCCN 2025) | multi-drone detection and classification | not reported (abstract only) | abstract: "similar precision and recall", no values |
+
+No classifier above reaches 90% at −20 dB (15.58%, about 20% at ≤ −10 dB, near chance), so the
+SNR threshold X in R1 matters **(D8)**. The one detection number at −20 dB (Glüge 2026, from a
+README, not a paper table) suggests finding the signal holds up better than naming it.
 
 ## 6. Requirements
 
