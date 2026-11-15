@@ -237,8 +237,11 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
         results = predict_record(model, classes, tracks, crops, cfg.classify.cnn.batch_size, device)
         path = out_dir / f"{rid}.json"
         tmp = path.with_suffix(".json.tmp")  # never leave a half-written result behind
-        write_results(tmp, results)
-        os.replace(tmp, path)
+        try:
+            write_results(tmp, results)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
         written.append(path)
     print(f"results for {len(written)} records -> {out_dir}")
     return written
