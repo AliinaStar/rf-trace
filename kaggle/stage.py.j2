@@ -8,6 +8,7 @@ runs `python -m {{ module }} --config {{ config }} --data-dir /tmp/data` and lea
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
 
+import importlib
 import json
 import os
 import shutil
@@ -104,11 +105,17 @@ produced = DATA / OUT_FOLDER
 if produced.is_dir():
     shutil.copytree(produced, OUT / "data" / OUT_FOLDER, dirs_exist_ok=True)
 
-from rftrace.manifest import Manifest, write_manifest  # noqa: E402  (installed above)
+importlib.invalidate_caches()  # rftrace was installed after this interpreter started
+from rftrace.manifest import Manifest, write_manifest  # noqa: E402
 from rftrace.runtime import DIAGNOSTICS_DIR, METRICS_FILE  # noqa: E402
 
 metrics_file = OUT / METRICS_FILE
-metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.exists() else {}
+exit_code = proc.returncode
+try:
+    metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.exists() else {}
+except ValueError as exc:  # the manifest is still written, without metrics
+    print(f"{metrics_file} unreadable, manifest written without metrics: {exc}")
+    metrics, exit_code = {}, exit_code or 1
 diag = OUT / DIAGNOSTICS_DIR
 diagnostics = sorted(p.relative_to(OUT).as_posix() for p in diag.rglob("*") if p.is_file())
 fields = dict(
@@ -124,7 +131,6 @@ fields = dict(
     started_at=started_at,
     ended_at=now(),
 )
-exit_code = proc.returncode
 try:
     manifest = Manifest(**fields)
 except ValueError as exc:  # pydantic ValidationError: most likely metric names from the CLI

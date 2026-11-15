@@ -68,6 +68,8 @@ def mounts(inputs: list[str], user: str) -> list[dict]:
         owner, _, slug = name.rpartition("/")
         handle = f"{owner or user}/{slug}/versions/{match[1]}"
         folder = slug.removeprefix("rftrace-")
+        if any(m["folder"] == folder for m in out):
+            raise ValueError(f"two inputs for data/{folder}: {spec} and an earlier one")
         out.append({"handle": handle, "name": name, "folder": folder})
     return out
 

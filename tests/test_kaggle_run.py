@@ -44,6 +44,9 @@ for rid in ids:
 mode = os.environ.get("FAKE_MODE")
 if mode == "fail":
     sys.exit(3)
+if mode == "garbled":
+    (Path(os.environ["RFTRACE_RUN_DIR"]) / "metrics.json").write_text("{not json")
+    sys.exit(0)
 write_metrics({"map50": 0.5} if mode == "badmetric" else {"idf1": 0.75})
 (diagnostics_dir() / "id_switches.csv").write_text("record_id,n\\n")
 """
@@ -175,6 +178,26 @@ def test_metric_the_stage_does_not_allow_fails_the_kernel(tmp_path, fake_stage):
     code, out = run_kernel(tmp_path, build(tmp_path), fake_stage, mode="badmetric")
     assert code != 0
     assert read_manifest(out / "manifest.json").metrics == {}
+
+
+def test_unreadable_metrics_fail_the_kernel_but_write_the_manifest(tmp_path, fake_stage):
+    code, out = run_kernel(tmp_path, build(tmp_path), fake_stage, mode="garbled")
+    assert code != 0
+    assert read_manifest(out / "manifest.json").metrics == {}
+
+
+def test_two_inputs_for_one_data_folder_are_refused():
+    with pytest.raises(ValueError, match="two inputs for data/detections"):
+        kaggle_run.mounts(["rftrace-detections@v1", "marta/rftrace-detections@v2"], "me")
+
+
+def test_only_origin_counts_as_pushed(monkeypatch):
+    import kaggle_common
+
+    branches = {"x": "  pr/38-head  upstream/main", "y": "  pr/38-head  origin/main"}
+    monkeypatch.setattr(kaggle_common, "git", lambda *args, root: branches[args[-1]])
+    assert not kaggle_common.is_pushed("x")
+    assert kaggle_common.is_pushed("y")
 
 
 @pytest.fixture

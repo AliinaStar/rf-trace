@@ -29,9 +29,13 @@ def dirty(paths: list[str], root: Path = ROOT) -> str:
     return git("status", "--porcelain", "--untracked-files=all", "--", *paths, root=root)
 
 
-def is_pushed(commit: str, root: Path = ROOT) -> bool:
-    """True if a remote-tracking branch contains the commit (as of the last fetch)."""
-    return bool(git("branch", "--remotes", "--contains", commit, root=root))
+def is_pushed(commit: str, root: Path = ROOT, remote: str = "origin") -> bool:
+    """True if a branch of `remote` contains the commit (as of the last fetch).
+
+    Only origin counts: kernels install from it, not from other remotes (e.g. fetched PR refs).
+    """
+    branches = git("branch", "--remotes", "--contains", commit, root=root).split()
+    return any(b.startswith(f"{remote}/") for b in branches)
 
 
 def kaggle_user() -> str:
