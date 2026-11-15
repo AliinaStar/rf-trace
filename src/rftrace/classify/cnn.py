@@ -79,6 +79,8 @@ def train_cnn(
 ) -> TrainResult:
     """Adam + cross-entropy on train; keeps the weights of the epoch with the best val accuracy
     (earliest on a tie). Without val crops the last epoch is kept."""
+    if batch_size < 2:
+        raise ValueError(f"batch_size {batch_size}: batch norm needs batches of at least 2")
     if len(x_train) < 2:
         raise ValueError(f"{len(x_train)} training crops; batch norm needs at least 2")
     torch.manual_seed(seed)
