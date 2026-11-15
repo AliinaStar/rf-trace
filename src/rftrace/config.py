@@ -9,7 +9,6 @@ no defaults: the config file is the record of the run, and a default changed lat
 what an old config means. Defaults exist only where docs/contracts.md fixes the value.
 """
 
-import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -23,23 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-(as|mh)-[a-z0-9-]+$")
-
-
-def _stage_code(value: object) -> object:
-    """YAML reads `stage: 4` as an int; stage codes are strings (`"4"`, `"e2e"`)."""
-    if isinstance(value, int) and not isinstance(value, bool):
-        return str(value)
-    return value
-
-
-DatasetVersion = Annotated[
-    str,
-    Field(
-        pattern=r"^[\w./-]+@[\w.-]+$",
-        description="exact data version, `name@version`, e.g. rftrace-frames@v3",
-    ),
-]
+from rftrace.manifest import RUN_ID, DatasetVersion, stage_code
 
 
 class _Schema(BaseModel):
@@ -150,7 +133,7 @@ class FingerprintSettings(_Schema):
 
 # --- The run config ----------------------------------------------------------------------------
 
-ConfigStage = Annotated[Literal["1", "2", "3", "4", "5", "6", "e2e"], BeforeValidator(_stage_code)]
+ConfigStage = Annotated[Literal["1", "2", "3", "4", "5", "6", "e2e"], BeforeValidator(stage_code)]
 BLOCKS = ("read", "stft", "detect", "track", "classify", "fingerprint")
 STAGE_BLOCKS: dict[str, tuple[str, ...]] = {
     **{str(i): (name,) for i, name in enumerate(BLOCKS, start=1)},
