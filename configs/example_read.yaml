@@ -1,0 +1,10 @@
+# Example stage 1 config (read RFUAV slices into data/raw/). Fields: configs/README.md.
+run_id: 2026-10-12-mh-1-example-read
+stage: 1
+question: are the subset slices read into the seam 1 -> 2 format?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3   # HF dataset@revision (D6)
+seed: 0
+smoke: true
+read:
+  subset: configs/data_rfuav_subset.yaml

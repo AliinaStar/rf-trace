@@ -1,0 +1,11 @@
+# Example stage 6 config (fingerprint on raw IQ). Fields: configs/README.md.
+run_id: 2026-10-12-as-6-example-fingerprint
+stage: 6
+question: does the raw-signal model name the drone model of each track?
+inputs:
+  - rftrace-raw@v1
+  - rftrace-tracks@v1
+seed: 0
+smoke: true
+fingerprint:
+  level: model       # RFUAV has no device id, so `device` cannot be trained on it

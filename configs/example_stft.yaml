@@ -1,0 +1,16 @@
+# Example stage 2 config (IQ -> spectrogram frames). Fields: configs/README.md.
+# n_fft and hop_length are placeholders, not a decision; frame length and overlap are D4.
+run_id: 2026-10-12-mh-2-example-stft
+stage: 2
+question: do the frames show the bursts of every subset model?
+inputs:
+  - rftrace-raw@v1
+seed: 0
+smoke: true
+stft:
+  n_fft: 1024
+  hop_length: 256
+  window: hann
+  scale: dB
+  frame_duration: 0.010   # s, D4
+  frame_overlap: 0.002    # s, D4
