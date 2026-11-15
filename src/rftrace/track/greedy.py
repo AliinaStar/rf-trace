@@ -61,11 +61,12 @@ def track(detections: list[Detection], cfg: TrackSettings) -> list[Track]:
     for frame_idx, group in groupby(ordered, key=lambda d: d.frame_idx):
         frame_dets = list(group)
         live = [t for t in live if frame_idx - t.last.frame_idx - 1 <= cfg.max_gap]
+        centres = [_centre(d) for d in frame_dets]
         pairs = sorted(
-            (abs(_centre(d) - _centre(t.last)), t.track_id, i)
+            (df, t.track_id, i)
             for t in live
-            for i, d in enumerate(frame_dets)
-            if abs(_centre(d) - _centre(t.last)) <= cfg.max_df
+            for i, c in enumerate(centres)
+            if (df := abs(c - _centre(t.last))) <= cfg.max_df
         )
         by_id = {t.track_id: t for t in live}
         taken_tracks: set[int] = set()

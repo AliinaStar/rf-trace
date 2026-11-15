@@ -16,7 +16,10 @@ from rftrace.track.greedy import track
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="python -m rftrace.track", description=__doc__.splitlines()[0])
+    p = argparse.ArgumentParser(
+        prog="python -m rftrace.track",
+        description="Stage 4: data/detections/<record_id>.csv -> data/tracks/<record_id>.json",
+    )
     p.add_argument("--config", type=Path, required=True, help="run config with a 'track' block")
     p.add_argument("--data-dir", type=Path, default=Path("data"), help="root of the stage folders")
     args = p.parse_args(argv)
@@ -45,7 +48,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         detections = read_detections(csv_path)
         if any(d.record_id != csv_path.stem for d in detections):
-            raise ValueError(f"{csv_path}: rows with a record_id other than {csv_path.stem!r}")
+            msg = f"{csv_path}: rows with a record_id other than {csv_path.stem!r}"
+            print(msg, file=sys.stderr)
+            return 1
         tmp = out.with_name(out.name + ".tmp")
         write_tracks(tmp, track(detections, cfg.track))
         tmp.replace(out)

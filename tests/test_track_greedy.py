@@ -153,3 +153,11 @@ def test_cli_rejects_a_config_without_track_block(tmp_path, capsys):
     assert main(["--config", str(other), "--data-dir", str(data)]) == 2
     assert "no 'track' block" in capsys.readouterr().err
     assert not (data / "tracks").exists()
+
+
+def test_cli_rejects_rows_of_another_record(tmp_path, capsys):
+    data = make_data(tmp_path)
+    write_detections(data / "detections" / "rec-a.csv", [det(0, 2.44e9, rid="rec-b")])
+    assert main(["--config", str(CONFIG), "--data-dir", str(data)]) == 1
+    assert "record_id other than 'rec-a'" in capsys.readouterr().err
+    assert not (data / "tracks" / "rec-a.json").exists()
