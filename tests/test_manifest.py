@@ -30,7 +30,7 @@ def test_round_trip(tmp_path):
     assert read_manifest(path) == m
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw["stage"] == "5"
-    assert raw["metrics"]["acc_lstm_by_snr"] == {"0.0": 0.7, "10.0": 0.95}
+    assert raw["metrics"]["acc_lstm_by_snr"] == {"0": 0.7, "10": 0.95}
 
 
 def test_metric_from_another_stage_fails():
@@ -76,6 +76,8 @@ def test_e2e_manifest_times_every_stage():
         {"seconds": {"9": 1.0}},
         {"started_at": "2026-10-20T10:00:00"},  # no timezone
         {"ended_at": "2026-10-20T09:00:00Z"},  # before the start
+        {"metrics": {"acc_vote": float("nan")}},
+        {"metrics": {"acc_vote": True}},
         {"extra": 1},
     ],
     ids=lambda o: next(iter(o)),

@@ -56,7 +56,10 @@ DatasetVersion = Annotated[
         description="exact data version, `name@version`, e.g. rftrace-frames@v3",
     ),
 ]
-Metric = float | dict[float, float]
+# Strict: a bool is not a number. No NaN/inf: JSON would store them as null and the manifest
+# could not be read back. SNR levels are ints in the docs (`{0: 0.71, 10: 0.93}`), floats allowed.
+Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+Metric = Number | dict[int | float, Number]
 
 
 def metric_problems(stage: str, metrics: dict[str, object]) -> list[str]:
