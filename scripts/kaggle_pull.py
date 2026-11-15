@@ -97,12 +97,13 @@ def wait(kernel: str, poll: float, timeout: float) -> bool:
 
 def download_manifest(kernel: str, dest: Path) -> Manifest | None:
     dest.mkdir(parents=True, exist_ok=True)
+    path = dest / "manifest.json"
+    path.unlink(missing_ok=True)  # a manifest from an earlier pull must not pass for this one
     subprocess.run(
         ["kaggle", "kernels", "output", kernel, "-p", str(dest), "-o", "-q"]
         + ["--file-pattern", r"^manifest\.json$"],
         check=True,
     )
-    path = dest / "manifest.json"
     return read_manifest(path) if path.exists() else None
 
 

@@ -83,6 +83,12 @@ def test_written_entry_reads_back_and_is_never_overwritten(tmp_path):
         kaggle_pull.write_entry(entry, tmp_path)
 
 
+def test_download_never_returns_a_stale_manifest(tmp_path, monkeypatch):
+    (tmp_path / "manifest.json").write_text(manifest().model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(kaggle_pull.subprocess, "run", lambda *a, **k: None)  # output has none
+    assert kaggle_pull.download_manifest("k", tmp_path) is None
+
+
 def test_wait_returns_on_complete_and_error(monkeypatch):
     statuses = iter(["queued", "running", "kernelworkerstatus.complete"])
     monkeypatch.setattr(kaggle_pull, "kernel_status", lambda kernel: next(statuses))
