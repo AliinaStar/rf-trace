@@ -1,0 +1,137 @@
+"""Kaggle kernel: run stage {{ stage }} ({{ module }}) with {{ config }} at {{ commit }}.
+
+Rendered by scripts/kaggle_run.py from kaggle/stage.py.j2; do not edit by hand.
+Installs rftrace at the commit (GITHUB_TOKEN secret, as kaggle/smoke_install.py), lays configs/
+out under /tmp/repo, links the input datasets at their exact versions into /tmp/data/<folder>,
+runs `python -m {{ module }} --config {{ config }} --data-dir /tmp/data` and leaves in
+/kaggle/working: data/{{ out_folder }}/**, metrics.json, diagnostics/** and manifest.json.
+The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+RUN_ID = {{ run_id | py }}
+STAGE = {{ stage | py }}
+MODULE = {{ module | py }}  # python -m MODULE --config CONFIG --data-dir DATA
+COMMIT = {{ commit | py }}
+CONFIG = {{ config | py }}  # repo-relative path of the run config
+REPO_URL = {{ repo_url | py }}  # github.com/<owner>/<repo>, installed at COMMIT
+OUT_FOLDER = {{ out_folder | py }}  # data/<OUT_FOLDER> is the stage's output, kept
+INPUTS = {{ inputs | py }}  # config inputs, `name@version`, written to the manifest as given
+MOUNTS = {{ mounts | py }}  # Kaggle datasets: handle (owner/slug/versions/N), name, data folder
+FILES = {{ files | py }}  # repo-relative path -> text (configs/, pyproject.toml)
+
+# Overridable only to try the kernel off Kaggle (tests). DRY: no install (rftrace comes from the
+# environment) and inputs are read from RFTRACE_RUNNER_INPUTS/<name> instead of kagglehub.
+REPO = Path(os.environ.get("RFTRACE_RUNNER_REPO", "/tmp/repo"))
+DATA = Path(os.environ.get("RFTRACE_RUNNER_DATA", "/tmp/data"))
+OUT = Path(os.environ.get("RFTRACE_RUNNER_OUT", "/kaggle/working"))
+DRY = os.environ.get("RFTRACE_RUNNER_DRY") == "1"
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def install() -> None:
+    from kaggle_secrets import UserSecretsClient
+
+    token = UserSecretsClient().get_secret("GITHUB_TOKEN")
+    url = f"git+https://x-access-token:{token}@{REPO_URL}@{COMMIT}"
+    proc = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "-q", f"rftrace @ {url}"],
+        capture_output=True,
+        text=True,
+    )
+    # pip echoes the URL on failure: mask the token before anything reaches the output.
+    print((proc.stdout + proc.stderr).replace(token, "***"))
+    # Not check_returncode(): CalledProcessError would print the command, token included.
+    if proc.returncode != 0:
+        raise SystemExit("pip install failed, see the masked log above")
+
+
+def fetch(mount: dict) -> Path:
+    """The dataset at its exact version; never the latest one, so the manifest stays true."""
+    if DRY:
+        return Path(os.environ["RFTRACE_RUNNER_INPUTS"]) / mount["name"]
+    import kagglehub
+
+    return Path(kagglehub.dataset_download(mount["handle"]))
+
+
+def link(src: Path, dst: Path, writable: bool) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if not writable:
+        try:
+            dst.symlink_to(src, target_is_directory=True)
+            return
+        except OSError:  # no symlinks (e.g. Windows without the privilege): copy
+            pass
+    shutil.copytree(src, dst)
+
+
+started_at = now()
+for rel, text in FILES.items():
+    path = REPO / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+OUT.mkdir(parents=True, exist_ok=True)
+DATA.mkdir(parents=True, exist_ok=True)
+
+if not DRY:
+    install()
+for mount in MOUNTS:
+    # Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy.
+    link(fetch(mount), DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
+
+t0 = time.time()
+proc = subprocess.run(
+    [sys.executable, "-m", MODULE, "--config", CONFIG, "--data-dir", str(DATA)],
+    cwd=REPO,
+    env={**os.environ, "RFTRACE_RUN_DIR": str(OUT)},
+)
+stage_seconds = round(time.time() - t0, 1)
+print(f"{MODULE} exited {proc.returncode} after {stage_seconds} s")
+
+produced = DATA / OUT_FOLDER
+if produced.is_dir():
+    shutil.copytree(produced, OUT / "data" / OUT_FOLDER, dirs_exist_ok=True)
+
+from rftrace.manifest import Manifest, write_manifest  # noqa: E402  (installed above)
+from rftrace.runtime import DIAGNOSTICS_DIR, METRICS_FILE  # noqa: E402
+
+metrics_file = OUT / METRICS_FILE
+metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.exists() else {}
+diag = OUT / DIAGNOSTICS_DIR
+diagnostics = sorted(p.relative_to(OUT).as_posix() for p in diag.rglob("*") if p.is_file())
+fields = dict(
+    run_id=RUN_ID,
+    stage=STAGE,
+    commit=COMMIT,
+    config=CONFIG,
+    inputs=INPUTS,
+    outputs=[],  # kernel output, not a dataset version; save one with `kaggle datasets version`
+    metrics=metrics,
+    diagnostics=diagnostics,
+    seconds={STAGE: stage_seconds},
+    started_at=started_at,
+    ended_at=now(),
+)
+exit_code = proc.returncode
+try:
+    manifest = Manifest(**fields)
+except ValueError as exc:  # pydantic ValidationError: most likely metric names from the CLI
+    print(f"manifest invalid, written without metrics:\n{exc}")
+    manifest = Manifest(**{**fields, "metrics": {}})
+    exit_code = exit_code or 1
+write_manifest(OUT / "manifest.json", manifest)
+print(manifest.model_dump_json(indent=2))
+if exit_code != 0:
+    raise SystemExit(f"stage {STAGE} failed (exit {exit_code}); manifest.json is written")

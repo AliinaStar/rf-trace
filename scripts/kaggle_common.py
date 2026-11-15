@@ -7,6 +7,7 @@ Python literals) plus `kernel-metadata.json` for `kaggle kernels push`.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -31,6 +32,17 @@ def dirty(paths: list[str], root: Path = ROOT) -> str:
 def is_pushed(commit: str, root: Path = ROOT) -> bool:
     """True if a remote-tracking branch contains the commit (as of the last fetch)."""
     return bool(git("branch", "--remotes", "--contains", commit, root=root))
+
+
+def kaggle_user() -> str:
+    """The Kaggle API user: KAGGLE_USERNAME, else `username` in kaggle.json (key not read)."""
+    if os.environ.get("KAGGLE_USERNAME"):
+        return os.environ["KAGGLE_USERNAME"]
+    config_dir = Path(os.environ.get("KAGGLE_CONFIG_DIR", Path.home() / ".kaggle"))
+    try:
+        return json.loads((config_dir / "kaggle.json").read_text(encoding="utf-8"))["username"]
+    except (OSError, KeyError, ValueError) as exc:
+        raise SystemExit("no Kaggle user: pass --user or set up ~/.kaggle/kaggle.json") from exc
 
 
 def render(template: str, **context: object) -> str:
