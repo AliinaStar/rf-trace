@@ -68,6 +68,10 @@ are not logged: the manifest is pulled and checked, no entry is written.
 Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
 next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now.
 
+The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
+`data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved
+as `rftrace-scenes`, the stages read it with `--data-dir data/scenes`.
+
 ## Running a notebook
 
 A notebook that needs Kaggle (big downloads, long runs) goes through
