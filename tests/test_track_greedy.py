@@ -1,9 +1,12 @@
 """Stage 4 greedy tracker. Detections are built in code until tests/fixtures/ lands (#7)."""
 
+from pathlib import Path
+
 import pytest
 
 from rftrace.config import TrackSettings
-from rftrace.contracts import Detection
+from rftrace.contracts import Detection, read_tracks, write_detections
+from rftrace.track.__main__ import main
 from rftrace.track.greedy import track
 
 RID = "rec-0001"
@@ -106,3 +109,47 @@ def test_one_detection_per_track_per_frame():
 def test_detections_from_two_records_are_rejected():
     with pytest.raises(ValueError, match="more than one record"):
         track([det(0, 2.44e9), det(1, 2.44e9, rid="rec-0002")], CFG)
+
+
+# --- CLI ---------------------------------------------------------------------------------------
+
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "example_track.yaml"
+
+
+def make_data(tmp_path: Path) -> Path:
+    det_dir = tmp_path / "detections"
+    det_dir.mkdir()
+    two_signals = [det(i, f) for i in range(4) for f in (2.44e9, 2.47e9)]
+    write_detections(det_dir / f"{RID}.csv", two_signals)
+    write_detections(det_dir / "rec-empty.csv", [])
+    return tmp_path
+
+
+def test_cli_writes_one_tracks_file_per_record(tmp_path, capsys):
+    data = make_data(tmp_path)
+    assert main(["--config", str(CONFIG), "--data-dir", str(data)]) == 0
+    assert sorted(p.name for p in (data / "tracks").iterdir()) == [f"{RID}.json", "rec-empty.json"]
+    assert len(read_tracks(data / "tracks" / f"{RID}.json")) == 2
+    assert read_tracks(data / "tracks" / "rec-empty.json") == []
+    assert "2 written, 0 skipped" in capsys.readouterr().out
+
+
+def test_cli_rerun_skips_records_with_output(tmp_path, capsys):
+    data = make_data(tmp_path)
+    main(["--config", str(CONFIG), "--data-dir", str(data)])
+    out = data / "tracks" / f"{RID}.json"
+    out.write_text("[]", encoding="utf-8")  # a rerun must not touch an existing file
+    (data / "tracks" / "rec-empty.json").unlink()
+    capsys.readouterr()
+    assert main(["--config", str(CONFIG), "--data-dir", str(data)]) == 0
+    assert out.read_text(encoding="utf-8") == "[]"
+    assert (data / "tracks" / "rec-empty.json").exists()
+    assert "1 written, 1 skipped" in capsys.readouterr().out
+
+
+def test_cli_rejects_a_config_without_track_block(tmp_path, capsys):
+    data = make_data(tmp_path)
+    other = CONFIG.with_name("example_detect.yaml")
+    assert main(["--config", str(other), "--data-dir", str(data)]) == 2
+    assert "no 'track' block" in capsys.readouterr().err
+    assert not (data / "tracks").exists()
