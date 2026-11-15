@@ -5,8 +5,8 @@
 Waits until the kernel stops, downloads only manifest.json into runs/<run_id>/, validates it and
 writes docs/experiments/<run_id>.yaml pre-filled from it: status `done` if the kernel finished,
 `failed` otherwise; `question` from the config; `who` from the run_id. baseline and conclusion
-stay null for a human. The kernel id comes from kaggle/_build/<run_id>/run.json; on another
-laptop pass --kernel and --config.
+stay null for a human. A smoke run (`smoke: true`) gets no entry. The kernel id comes from
+kaggle/_build/<run_id>/run.json; on another laptop pass --kernel and --config.
 """
 
 from __future__ import annotations
@@ -154,6 +154,10 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit("no commit known for the failed entry; write it by hand")
     elif manifest.run_id != args.run_id:
         raise SystemExit(f"manifest is for {manifest.run_id}, not {args.run_id}")
+    if cfg.smoke:  # smoke runs are not logged (docs/workflow.md §4)
+        state = "finished" if finished and manifest else "FAILED"
+        print(f"smoke run {state}; manifest in {RUNS / args.run_id}; no journal entry")
+        return
     entry = journal_entry(run, manifest, finished, cfg.question)
     path = write_entry(entry)
     print(f"{entry['status']}: {path.relative_to(ROOT)}; then: uv run python scripts/journal.py")
