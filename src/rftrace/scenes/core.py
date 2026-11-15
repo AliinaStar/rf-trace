@@ -11,19 +11,27 @@ What one source goes through (docs/contracts.md "Scene generator"):
 
 - **time shift** `t`: source sample `i` lands at scene sample `i + round(t * fs)`; the scene
   is `duration_s` long, so a negative `t` picks a later window of the source and a positive one
-  starts it late. What falls outside the scene is cut; boxes are shifted by `t` and clipped
-  (dropped when they fall outside). `t` is rounded to whole samples when drawn.
+  starts it late. `t` is drawn no lower than `-(source duration - duration_s)`, so the source
+  always reaches the end of the scene. What falls outside the scene is cut; boxes are shifted by
+  `t` and clipped (dropped when they fall outside). `t` is rounded to whole samples when drawn.
 - **frequency shift** `df`: complex mixing with `exp(2j*pi*df*n/fs)`, boxes move by `df`. `df`
-  is drawn so that every box of the source stays `edge_margin_hz` inside the recorded band.
-- **power ratio** `r` dB: source 0 is the reference (the strongest, `r = 0`); source `k` is
-  scaled so that its mean power is `r_k` dB below source 0's.
+  is drawn so that every box of the source stays `edge_margin_hz` inside the recorded band; a
+  source whose boxes already reach into the margin is never shifted further towards that edge.
+- **power ratio** `r` dB: source 0 is the reference (`r = 0`); source `k` is scaled so that its
+  mean power is `r_k` dB below source 0's.
 - **noise**: complex white Gaussian noise added to the sum, at `snr_db` below the reference.
 
 Assumption (D11): power is the mean |x|^2 over a whole source recording, its own noise floor
 included, and a scene's `snr_db` is the added noise relative to that power of source 0. It is
-a nominal level: the sources' own noise adds to it. An empty scene takes the reference power,
+a nominal level: the sources' own noise adds to it, and since the sources' own SNRs differ, the
+reference need not hold the strongest *drone signal*. An empty scene takes the reference power,
 sample rate, band and length of a *template* recording of its split, so its noise floor matches
 the non-empty scenes.
+
+Known artefacts of v0 (mixing whole recordings): complex mixing is circular, so a frequency
+shift also moves the receiver's band-edge roll-off and any unboxed energy near one edge into the
+band; a positive time shift leaves the part of the scene before the source without the source's
+own noise floor. Both can show as edges in the spectrogram that are not signals.
 """
 
 from collections.abc import Mapping, Sequence
@@ -53,6 +61,17 @@ class SourceMix:
 class Mix:
     snr_db: float
     sources: tuple[SourceMix, ...] = ()  # one per source, in scene order; empty for an empty scene
+
+    def as_labels(self) -> dict[str, float]:
+        """The drawn values as `labels.mix` keys: `snr_db`, then `<name>_<k>` per source k."""
+        out = {"snr_db": self.snr_db}
+        for k, sm in enumerate(self.sources):
+            out |= {
+                f"time_shift_s_{k}": sm.time_shift_s,
+                f"freq_shift_hz_{k}": sm.freq_shift_hz,
+                f"power_ratio_db_{k}": sm.power_ratio_db,
+            }
+        return out
 
 
 @dataclass(frozen=True)
@@ -120,12 +139,17 @@ def is_usable(meta: RawMeta) -> bool:
 def freq_shift_range(
     meta: RawMeta, wanted: tuple[float, float], edge_margin_hz: float
 ) -> tuple[float, float]:
-    """Shifts in `wanted` that keep every box of `meta` `edge_margin_hz` inside the band."""
+    """Shifts in `wanted` that keep every box of `meta` `edge_margin_hz` inside the band.
+
+    Boxes already inside the margin (threshold boxes are quantised to whole bins) only forbid
+    shifts further towards that edge, so 0 is always allowed.
+    """
     lo = meta.center_freq - meta.sample_rate / 2 + edge_margin_hz
     hi = meta.center_freq + meta.sample_rate / 2 - edge_margin_hz
     f_low = min(b.f_low for b in meta.labels.boxes)
     f_high = max(b.f_high for b in meta.labels.boxes)
-    low, high = max(wanted[0], lo - f_low), min(wanted[1], hi - f_high)
+    low = max(wanted[0], min(lo - f_low, 0.0))
+    high = min(wanted[1], max(hi - f_high, 0.0))
     if low > high:
         raise SceneError(
             f"{meta.record_id}: no frequency shift in {list(wanted)} Hz keeps its boxes "
@@ -138,6 +162,7 @@ def draw_mix(
     metas: Sequence[RawMeta],
     rng: np.random.Generator,
     *,
+    duration_s: float,
     time_shift_s: tuple[float, float],
     freq_shift_hz: tuple[float, float],
     edge_margin_hz: float,
@@ -150,7 +175,14 @@ def draw_mix(
     snr = float(snr_db[rng.integers(len(snr_db))])
     sources = []
     for k, meta in enumerate(metas):
-        shift = round(rng.uniform(*time_shift_s) * meta.sample_rate) / meta.sample_rate
+        # never earlier than the window that ends with the source: it must reach the scene's end
+        earliest = max(time_shift_s[0], duration_s - meta.duration)
+        if earliest > time_shift_s[1]:
+            raise SceneError(
+                f"{meta.record_id}: no time shift in {list(time_shift_s)} s keeps its "
+                f"{meta.duration} s inside a {duration_s} s scene"
+            )
+        shift = round(rng.uniform(earliest, time_shift_s[1]) * meta.sample_rate) / meta.sample_rate
         df = rng.uniform(*freq_shift_range(meta, freq_shift_hz, edge_margin_hz))
         ratio = 0.0 if k == 0 else rng.uniform(*power_ratio_db)
         sources.append(SourceMix(float(shift), float(df), float(ratio)))
@@ -191,6 +223,7 @@ def plan_scenes(
         raise SceneError(f"recordings shorter than duration_s {duration_s} s: {short}")
     counts = list(n_sources)
     mix_args = dict(
+        duration_s=duration_s,
         time_shift_s=time_shift_s,
         freq_shift_hz=freq_shift_hz,
         edge_margin_hz=edge_margin_hz,
@@ -288,12 +321,19 @@ def render_scene(
     plan: ScenePlan,
     sources: Sequence[tuple[RawMeta, np.ndarray]],
     template: tuple[RawMeta, np.ndarray] | None = None,
+    powers: Mapping[str, float] | None = None,
 ) -> tuple[RawMeta, np.ndarray]:
     """Build one scene's `RawMeta` and complex64 IQ from its plan.
 
     `sources` are the plan's recordings in plan order; an empty scene passes none and its
-    `template` instead. Every one must be at least `plan.duration_s` long.
+    `template` instead. Every one must be at least `plan.duration_s` long. `powers` may hold
+    `mean_power` per record_id, computed once for all scenes that use the record.
     """
+    known = powers or {}
+
+    def power(meta: RawMeta, iq: np.ndarray) -> float:
+        return known[meta.record_id] if meta.record_id in known else mean_power(iq)
+
     metas = [m for m, _ in sources]
     if [m.record_id for m in metas] != list(plan.sources):
         raise SceneError(f"{plan.record_id}: sources {[m.record_id for m in metas]} != plan")
@@ -317,11 +357,11 @@ def render_scene(
     shortest = min(len(iq) for _, iq in [*sources, (ref, ref_iq)])
     if not 0 < n <= shortest:
         raise SceneError(f"{plan.record_id}: {n} samples wanted, shortest source has {shortest}")
-    ref_power = mean_power(ref_iq)
+    ref_power = power(ref, ref_iq)
     noise_power = ref_power / 10 ** (plan.mix.snr_db / 10)
     gains = [
-        np.sqrt(ref_power * 10 ** (-sm.power_ratio_db / 10) / mean_power(iq))
-        for (_, iq), sm in zip(sources, plan.mix.sources, strict=True)
+        np.sqrt(ref_power * 10 ** (-sm.power_ratio_db / 10) / power(m, iq))
+        for (m, iq), sm in zip(sources, plan.mix.sources, strict=True)
     ]
 
     rng = np.random.default_rng(list(plan.noise_seed))
@@ -349,18 +389,9 @@ def render_scene(
         for k, (meta, sm) in enumerate(zip(metas, plan.mix.sources, strict=True))
         for box in _shift_boxes(meta, k, sm, duration)
     ]
-    models = {m.labels.model for m in metas}
-    mix: dict[str, float] = {
-        "snr_db": plan.mix.snr_db,
-        "ref_power": ref_power,
-        "noise_power": noise_power,
-    }
-    for k, sm in enumerate(plan.mix.sources):
-        mix |= {
-            f"time_shift_s_{k}": sm.time_shift_s,
-            f"freq_shift_hz_{k}": sm.freq_shift_hz,
-            f"power_ratio_db_{k}": sm.power_ratio_db,
-        }
+    # docs/contracts.md: null when there are no boxes and when the boxes carry several models.
+    models = {b.model for b in boxes}
+    mix = plan.mix.as_labels() | {"ref_power": ref_power, "noise_power": noise_power}
     meta = RawMeta(
         record_id=plan.record_id,
         source="synthetic",
@@ -372,7 +403,6 @@ def render_scene(
         session_id=plan.record_id,
         split=plan.split,
         labels=Labels(
-            # docs/contracts.md: null for an empty scene and for several drone models.
             model=models.pop() if len(models) == 1 else None,
             boxes=boxes,
             sources=list(plan.sources),

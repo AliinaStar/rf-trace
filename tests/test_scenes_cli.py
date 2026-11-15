@@ -98,6 +98,7 @@ def test_rerun_is_idempotent_and_output_is_deterministic(tmp_path, data):
     victim.unlink()  # a run that died before this scene finished
     assert main(args) == 0
     assert scene_files(data) == first
+    assert not list((data / OUT_FOLDER).glob("*.tmp"))
 
     other = make_raw(tmp_path / "other")
     assert main(["--config", str(cfg), "--data-dir", str(other)]) == 0

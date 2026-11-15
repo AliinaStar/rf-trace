@@ -6,13 +6,15 @@ read it with `--data-dir <dir>/scenes`.
 
 - Deterministic: every scene comes from the run's seed alone (`rftrace.scenes.core`).
 - Idempotent per scene id: a scene whose `.json` and `.npy` exist is skipped. The `.json` is
-  written last, so it marks a finished scene. An existing scene with other sources or mixing
-  parameters is an error, not something to overwrite: the folder belongs to another config.
+  written last and atomically (temp file, then rename), so it marks a finished scene. An
+  existing scene with other sources or mixing parameters is an error, not something to
+  overwrite: the folder belongs to another config.
 - `smoke: true`: sources are only `smoke_records(...)` of `raw/`, at most `SMOKE_RECORDS` scenes
   per split, and splits without a usable smoke record are skipped.
 """
 
 import argparse
+import os
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -21,7 +23,15 @@ from pathlib import Path
 from rftrace.config import ConfigError, RunConfig, ScenesSettings, load_config
 from rftrace.contracts import read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
 from rftrace.runtime import SMOKE_RECORDS, smoke_records, write_metrics
-from rftrace.scenes.core import SPLITS, SceneError, ScenePlan, is_usable, plan_scenes, render_scene
+from rftrace.scenes.core import (
+    SPLITS,
+    SceneError,
+    ScenePlan,
+    is_usable,
+    mean_power,
+    plan_scenes,
+    render_scene,
+)
 
 OUT_FOLDER = Path("scenes") / "raw"
 
@@ -54,13 +64,7 @@ def _same_scene(path: Path, plan: ScenePlan) -> bool:
     """Whether the scene already at `path` was made from `plan` (sources and drawn values)."""
     meta = read_raw_meta(path)
     mix = meta.labels.mix
-    drawn = {"snr_db": plan.mix.snr_db}
-    for k, sm in enumerate(plan.mix.sources):
-        drawn |= {
-            f"time_shift_s_{k}": sm.time_shift_s,
-            f"freq_shift_hz_{k}": sm.freq_shift_hz,
-            f"power_ratio_db_{k}": sm.power_ratio_db,
-        }
+    drawn = plan.mix.as_labels()
     return (
         tuple(meta.labels.sources) == plan.sources
         and meta.split == plan.split
@@ -81,6 +85,7 @@ def run(cfg: RunConfig, data_dir: Path) -> Counter:
     out = data_dir / OUT_FOLDER
     out.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
+    powers: dict[str, float] = {}  # mean_power per record: a source recurs in many scenes
     for plan in plans:
         meta_path = out / f"{plan.record_id}.json"
         iq_path = out / f"{plan.record_id}.npy"
@@ -92,17 +97,20 @@ def run(cfg: RunConfig, data_dir: Path) -> Counter:
                 )
             counts["skipped"] += 1
         else:
-            sources = [(metas[r], read_raw_iq(raw / f"{r}.npy", mmap=True)) for r in plan.sources]
-            template = None
-            if plan.template is not None:
-                template = (
-                    metas[plan.template],
-                    read_raw_iq(raw / f"{plan.template}.npy", mmap=True),
-                )
-            meta, iq = render_scene(plan, sources, template)
+            used = [*plan.sources, *([plan.template] if plan.template else [])]
+            iqs = {r: read_raw_iq(raw / f"{r}.npy", mmap=True) for r in used}
+            for r in used:
+                if r not in powers:
+                    powers[r] = mean_power(iqs[r])
+            sources = [(metas[r], iqs[r]) for r in plan.sources]
+            template = (metas[plan.template], iqs[plan.template]) if plan.template else None
+            meta, iq = render_scene(plan, sources, template, powers)
             meta_path.unlink(missing_ok=True)
             write_raw_iq(iq_path, iq)
-            write_raw_meta(meta_path, meta)
+            # written last and atomically: a .json marks a finished scene
+            tmp = meta_path.with_suffix(".json.tmp")
+            write_raw_meta(tmp, meta)
+            os.replace(tmp, meta_path)
             counts["written"] += 1
         counts[f"scenes_{plan.split}"] += 1
         counts[f"sources_{len(plan.sources)}"] += 1

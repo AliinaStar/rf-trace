@@ -214,7 +214,7 @@ def test_mixing_two_splits_is_refused():
 def test_sources_must_share_band_and_differ_in_session(other):
     a, b = source("a", 0.0), source("b", 0.0, **other)
     with pytest.raises(SceneError):
-        draw_mix([a, b], np.random.default_rng(0), **MIX_RANGES)
+        draw_mix([a, b], np.random.default_rng(0), duration_s=0.015, **MIX_RANGES)
 
 
 def test_drawn_freq_shift_keeps_boxes_inside_the_band():
@@ -305,3 +305,44 @@ def test_scene_is_a_window_of_its_source():
     assert (box.t_start, box.t_end) == pytest.approx((0.003, 0.004))
     on = np.flatnonzero(np.abs(iq) > 0.5)
     assert on[0] == 3_000 and on[-1] == 3_999
+
+
+def test_box_inside_the_margin_still_allows_no_shift():
+    meta = source("a", 470e3)  # box up to CF + 480 kHz, already inside the 50 kHz margin
+    low, high = freq_shift_range(meta, (-200e3, 200e3), 50e3)
+    assert (low, high) == (-200e3, 0.0)
+
+
+def test_time_shift_keeps_a_short_source_reaching_the_scene_end():
+    meta = source("a", 0.0)  # 20 ms long
+    ranges = MIX_RANGES | {"time_shift_s": (-0.5, 0.0)}
+    for seed in range(20):
+        mix = draw_mix([meta], np.random.default_rng(seed), duration_s=0.015, **ranges)
+        assert mix.sources[0].time_shift_s >= -0.005 - 1e-9
+    with pytest.raises(SceneError, match="no time shift"):
+        draw_mix(
+            [meta],
+            np.random.default_rng(0),
+            duration_s=0.015,
+            time_shift_s=(-0.5, -0.1),
+            **{k: v for k, v in MIX_RANGES.items() if k != "time_shift_s"},
+        )
+
+
+def test_source_without_boxes_in_the_window_leaves_no_model():
+    meta = source("a", 0.0, t=(0.0, 0.002))  # its only burst is cut off by the shift
+    p = plan([meta], Mix(QUIET, (SourceMix(-0.004, 0.0, 0.0),)))
+    p = ScenePlan(**(p.__dict__ | {"duration_s": 0.015}))
+    scene, _ = render_scene(p, [(meta, tone(0.0))])
+    assert scene.labels.boxes == [] and scene.labels.model is None
+    assert scene.labels.sources == ["a"]
+
+
+def test_cached_powers_give_the_same_scene():
+    a, b = source("a", -200e3), source("b", 200e3)
+    srcs = [(a, tone(-200e3)), (b, tone(200e3, amp=3.0))]
+    p = plan([a, b], Mix(10.0, (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, 0.0, 4.0))))
+    powers = {m.record_id: mean_power(iq) for m, iq in srcs}
+    meta1, iq1 = render_scene(p, srcs)
+    meta2, iq2 = render_scene(p, srcs, powers=powers)
+    assert meta1 == meta2 and np.array_equal(iq1, iq2)
