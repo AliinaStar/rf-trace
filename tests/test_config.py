@@ -14,6 +14,7 @@ def base(**over):
         "run_id": "2026-10-12-as-4-greedy",
         "stage": 4,
         "inputs": ["rftrace-detections@v1"],
+        "seed": 0,
         "track": {"method": "greedy", "max_df": 2e6, "max_gap": 2},
     }
     return cfg | over
@@ -46,9 +47,15 @@ def test_example_config_loads(path):
 def test_defaults_and_int_stage(tmp_path):
     cfg = load_config(write(tmp_path, base()))
     assert cfg.stage == "4"
-    assert cfg.seed == 0
     assert cfg.smoke is False
     assert cfg.question is None
+
+
+def test_seed_is_required(tmp_path):
+    data = base()
+    del data["seed"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": seed: Field required" in line
 
 
 def test_error_names_file_and_field(tmp_path):
@@ -129,9 +136,29 @@ def detect(block):
 
 def test_yolo_block_matches_backend(tmp_path):
     assert load_config(write(tmp_path, detect({"backend": "oracle"}))).detect.yolo is None
-    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16}
+    yolo = {
+        "weights": "yolov8n.pt",
+        "epochs": 1,
+        "imgsz": 640,
+        "batch_size": 16,
+        "conf": 0.25,
+        "iou": 0.7,
+    }
+    assert load_config(write(tmp_path, detect({"backend": "yolo", "yolo": yolo}))).detect.yolo
     assert errors_of(tmp_path, detect({"backend": "oracle", "yolo": yolo}))
     assert errors_of(tmp_path, detect({"backend": "yolo"}))
+
+
+@pytest.mark.parametrize(
+    ("over", "field"),
+    [({"conf": 1.5}, "conf"), ({"iou": -0.1}, "iou"), ({"conf": None}, "conf")],
+)
+def test_yolo_thresholds_are_required_and_in_0_1(tmp_path, over, field):
+    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16}
+    yolo |= {"conf": 0.25, "iou": 0.7} | over
+    yolo = {k: v for k, v in yolo.items() if v is not None}
+    (line,) = errors_of(tmp_path, detect({"backend": "yolo", "yolo": yolo}))
+    assert f": detect.yolo.{field}: " in line
 
 
 def test_stft_overlap_shorter_than_frame(tmp_path):
@@ -207,3 +234,11 @@ def test_scenes_block_is_checked(tmp_path, over, message):
 def test_scenes_block_is_not_read_by_a_pipeline_stage(tmp_path):
     (line,) = errors_of(tmp_path, base(scenes=scenes_cfg()["scenes"]))
     assert "block 'scenes' is not read by stage 4" in line
+
+
+def test_unknown_window_fails(tmp_path):
+    stft = {"n_fft": 1024, "hop_length": 256, "window": "hnn"}
+    data = base(stage=2, inputs=["rftrace-raw@v1"], stft=stft)
+    del data["track"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": stft.window: " in line

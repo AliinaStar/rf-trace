@@ -25,6 +25,8 @@ def manifest(**over) -> Manifest:
         "commit": "def5678",
         "config": "configs/trk_greedy.yaml",
         "inputs": ["rftrace-detections@v2"],
+        "seed": 0,
+        "smoke": False,
         "metrics": {"idf1": 0.81, "idf1_by_snr": {0: 0.6, 10: 0.9}},
         "diagnostics": ["diagnostics/mota.json"],
         "seconds": {"4": 12.5},

@@ -96,6 +96,8 @@ def build(
         module=cli.module,
         commit=commit,
         config=config_path,
+        seed=cfg.seed,
+        smoke=cfg.smoke,
         repo_url=REPO_URL,
         out_folder=cli.out_folder,
         inputs=list(cfg.inputs),
