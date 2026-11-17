@@ -22,7 +22,7 @@ Common block, in every run config:
 | `run_id` | `YYYY-MM-DD-<as\|mh>-<slug>`, the same rule as the journal (`docs/experiments/README.md`) |
 | `stage` | `1`–`6` for one stage, `e2e` for the whole chain |
 | `inputs` | exact data versions read, `name@version`, at least one: `rftrace-frames@v3`, or `kitofrank/RFUAV@<revision>` for the raw dataset |
-| `seed` | random seed, default `0` |
+| `seed` | random seed, required (it changes results, so it has no default) |
 | `smoke` | `true` for the smoke run (1 epoch, a handful of records) that comes before a full run; default `false` |
 | `question` | optional, one line: what this run checks; copied into the journal entry |
 

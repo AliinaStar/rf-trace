@@ -14,6 +14,7 @@ def base(**over):
         "run_id": "2026-10-12-as-4-greedy",
         "stage": 4,
         "inputs": ["rftrace-detections@v1"],
+        "seed": 0,
         "track": {"method": "greedy", "max_df": 2e6, "max_gap": 2},
     }
     return cfg | over
@@ -46,9 +47,15 @@ def test_example_config_loads(path):
 def test_defaults_and_int_stage(tmp_path):
     cfg = load_config(write(tmp_path, base()))
     assert cfg.stage == "4"
-    assert cfg.seed == 0
     assert cfg.smoke is False
     assert cfg.question is None
+
+
+def test_seed_is_required(tmp_path):
+    data = base()
+    del data["seed"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": seed: Field required" in line
 
 
 def test_error_names_file_and_field(tmp_path):

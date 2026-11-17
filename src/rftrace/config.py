@@ -147,7 +147,7 @@ class RunConfig(_Schema):
     run_id: str = Field(pattern=RUN_ID.pattern, description="YYYY-MM-DD-<as|mh>-<slug>")
     stage: ConfigStage
     inputs: list[DatasetVersion] = Field(min_length=1)
-    seed: int = 0
+    seed: int = Field(description="random seed; no default, it changes results")
     smoke: bool = Field(default=False, description="1 epoch on a handful of records")
     question: str | None = Field(default=None, description="copied into the journal entry")
 
