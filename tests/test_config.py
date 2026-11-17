@@ -160,3 +160,11 @@ def test_top_level_must_be_a_mapping(tmp_path, text):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ConfigError, match="top level must be a mapping"):
         load_config(path)
+
+
+def test_unknown_window_fails(tmp_path):
+    stft = {"n_fft": 1024, "hop_length": 256, "window": "hnn"}
+    data = base(stage=2, inputs=["rftrace-raw@v1"], stft=stft)
+    del data["track"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": stft.window: " in line

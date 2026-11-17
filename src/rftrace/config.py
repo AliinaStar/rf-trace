@@ -46,7 +46,7 @@ class StftSettings(_Schema):
 
     n_fft: int = Field(gt=0)
     hop_length: int = Field(gt=0)
-    window: str = Field(description="e.g. 'hann'")
+    window: Literal["hann", "hamming", "blackman"] = Field(description="scipy.signal window name")
     scale: Literal["dB"] = "dB"
     frame_duration: float = Field(default=0.010, gt=0, description="s, D4")
     frame_overlap: float = Field(default=0.002, ge=0, description="s, D4")
