@@ -13,6 +13,8 @@ def make(**over):
         "commit": "abc1234",
         "config": "configs/cls_lstm.yaml",
         "inputs": ["rftrace-tracks@v1", "rftrace-frames@v1"],
+        "seed": 0,
+        "smoke": False,
         "outputs": ["rftrace-cls-weights@v1"],
         "metrics": {"acc_frame": 0.78, "acc_lstm": 0.9, "acc_lstm_by_snr": {0: 0.7, 10: 0.95}},
         "diagnostics": ["diagnostics/confusion.png", "diagnostics/per_class.csv"],
@@ -20,7 +22,8 @@ def make(**over):
         "started_at": "2026-10-20T10:00:00Z",
         "ended_at": "2026-10-20T10:13:33Z",
     }
-    return Manifest.model_validate(base | over)
+    data = {k: v for k, v in (base | over).items() if v is not None}  # None drops a key
+    return Manifest.model_validate(data)
 
 
 def test_round_trip(tmp_path):
@@ -31,6 +34,18 @@ def test_round_trip(tmp_path):
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw["stage"] == "5"
     assert raw["metrics"]["acc_lstm_by_snr"] == {"0": 0.7, "10": 0.95}
+
+
+def test_write_creates_the_folder(tmp_path):
+    path = tmp_path / "runs" / "2026-10-20-as-5-lstm" / "manifest.json"
+    write_manifest(path, make())
+    assert read_manifest(path) == make()
+
+
+@pytest.mark.parametrize("field", ["seed", "smoke"])
+def test_seed_and_smoke_are_required(field):
+    with pytest.raises(ValidationError, match=rf"{field}\s+Field required"):
+        make(**{field: None})
 
 
 def test_metric_from_another_stage_fails():
