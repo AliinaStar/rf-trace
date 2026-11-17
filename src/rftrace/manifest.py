@@ -117,6 +117,9 @@ class Manifest(BaseModel):
 
 
 def write_manifest(path: Path, manifest: Manifest) -> None:
+    """Write manifest.json, creating its folder (e.g. runs/<run_id>/) if needed."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
 

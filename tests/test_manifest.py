@@ -36,6 +36,12 @@ def test_round_trip(tmp_path):
     assert raw["metrics"]["acc_lstm_by_snr"] == {"0": 0.7, "10": 0.95}
 
 
+def test_write_creates_the_folder(tmp_path):
+    path = tmp_path / "runs" / "2026-10-20-as-5-lstm" / "manifest.json"
+    write_manifest(path, make())
+    assert read_manifest(path) == make()
+
+
 @pytest.mark.parametrize("field", ["seed", "smoke"])
 def test_seed_and_smoke_are_required(field):
     with pytest.raises(ValidationError, match=rf"{field}\s+Field required"):
