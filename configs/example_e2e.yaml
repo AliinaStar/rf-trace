@@ -1,5 +1,6 @@
 # Example whole-chain config: every stage block is required. Fields: configs/README.md.
-# Numeric settings are placeholders, not decisions (frame length and overlap are D4).
+# Numeric settings are placeholders, not decisions; frame length and overlap follow
+# docs/contracts.md seam 2 -> 3.
 run_id: 2026-10-12-as-e2e-example
 stage: e2e
 question: from a raw recording, how often is the final answer right?
