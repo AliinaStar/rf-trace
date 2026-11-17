@@ -87,6 +87,8 @@ class Manifest(BaseModel):
     commit: str = Field(pattern=r"^[0-9a-f]{7,40}$", description="git SHA the kernel installed")
     config: str = Field(description="repo path of the run config, e.g. configs/trk_greedy.yaml")
     inputs: list[DatasetVersion] = Field(min_length=1)
+    seed: int = Field(description="the run config's seed")
+    smoke: bool = Field(description="true for a smoke run; its numbers are not journalled")
     outputs: list[DatasetVersion] = Field(
         default_factory=list, description="dataset versions written; empty for evaluation"
     )
@@ -115,6 +117,9 @@ class Manifest(BaseModel):
 
 
 def write_manifest(path: Path, manifest: Manifest) -> None:
+    """Write manifest.json, creating its folder (e.g. runs/<run_id>/) if needed."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
 

@@ -155,7 +155,8 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit("no commit known for the failed entry; write it by hand")
     elif manifest.run_id != args.run_id:
         raise SystemExit(f"manifest is for {manifest.run_id}, not {args.run_id}")
-    if cfg.smoke:  # smoke runs are not logged (docs/workflow.md §4)
+    smoke = manifest.smoke if manifest else cfg.smoke  # the manifest records what ran
+    if smoke:  # smoke runs are not logged (docs/workflow.md §4)
         state = "finished" if finished and manifest else "FAILED"
         print(f"smoke run {state}; manifest in {RUNS / args.run_id}; no journal entry")
         return
