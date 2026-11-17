@@ -43,7 +43,7 @@ The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versi
 **No hidden defaults.** Settings that change results (STFT size, tracker limits, training
 settings) have no default and must be written out: the config is the record of the run, and a
 default changed in code later would change what an old config means. Defaults exist only where
-`docs/contracts.md` fixes the value (frame length and overlap from D4, `cell`, `level`).
+`docs/contracts.md` fixes the value (frame length and overlap, `cell`, `level`).
 
 **Blocks grow with their stage.** The blocks of stages 1–3 hold only what is decided now; each
 stage's issue adds its fields to `src/rftrace/config.py`, this table and its example config in the

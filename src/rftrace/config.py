@@ -48,8 +48,8 @@ class StftSettings(_Schema):
     hop_length: int = Field(gt=0)
     window: Literal["hann", "hamming", "blackman"] = Field(description="scipy.signal window name")
     scale: Literal["dB"] = "dB"
-    frame_duration: float = Field(default=0.010, gt=0, description="s, D4")
-    frame_overlap: float = Field(default=0.002, ge=0, description="s, D4")
+    frame_duration: float = Field(default=0.010, gt=0, description="s, contracts seam 2 -> 3")
+    frame_overlap: float = Field(default=0.002, ge=0, description="s, contracts seam 2 -> 3")
 
     @model_validator(mode="after")
     def _settings_are_consistent(self) -> Self:
