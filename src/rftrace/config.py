@@ -65,6 +65,8 @@ class YoloSettings(_Schema):
     epochs: int = Field(gt=0)
     imgsz: int = Field(gt=0, description="px")
     batch_size: int = Field(gt=0)
+    conf: float = Field(ge=0, le=1, description="confidence threshold of a kept box")
+    iou: float = Field(ge=0, le=1, description="IoU threshold of non-maximum suppression")
 
 
 class DetectSettings(_Schema):

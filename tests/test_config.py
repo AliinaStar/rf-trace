@@ -129,9 +129,29 @@ def detect(block):
 
 def test_yolo_block_matches_backend(tmp_path):
     assert load_config(write(tmp_path, detect({"backend": "oracle"}))).detect.yolo is None
-    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16}
+    yolo = {
+        "weights": "yolov8n.pt",
+        "epochs": 1,
+        "imgsz": 640,
+        "batch_size": 16,
+        "conf": 0.25,
+        "iou": 0.7,
+    }
+    assert load_config(write(tmp_path, detect({"backend": "yolo", "yolo": yolo}))).detect.yolo
     assert errors_of(tmp_path, detect({"backend": "oracle", "yolo": yolo}))
     assert errors_of(tmp_path, detect({"backend": "yolo"}))
+
+
+@pytest.mark.parametrize(
+    ("over", "field"),
+    [({"conf": 1.5}, "conf"), ({"iou": -0.1}, "iou"), ({"conf": None}, "conf")],
+)
+def test_yolo_thresholds_are_required_and_in_0_1(tmp_path, over, field):
+    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16}
+    yolo |= {"conf": 0.25, "iou": 0.7} | over
+    yolo = {k: v for k, v in yolo.items() if v is not None}
+    (line,) = errors_of(tmp_path, detect({"backend": "yolo", "yolo": yolo}))
+    assert f": detect.yolo.{field}: " in line
 
 
 def test_stft_overlap_shorter_than_frame(tmp_path):

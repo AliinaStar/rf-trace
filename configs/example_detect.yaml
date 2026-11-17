@@ -14,3 +14,5 @@ detect:
     epochs: 1
     imgsz: 640
     batch_size: 16
+    conf: 0.25
+    iou: 0.7
