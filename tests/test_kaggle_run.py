@@ -18,6 +18,7 @@ inputs:
   - rftrace-detections@v2
   - marta/rftrace-frames@v1
   - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 7
 smoke: true
 track:
   method: greedy
@@ -160,6 +161,7 @@ def test_kernel_writes_outputs_and_a_valid_manifest(tmp_path, fake_stage):
     assert code == 0
     m = read_manifest(out / "manifest.json")
     assert (m.run_id, m.stage, m.commit) == (RUN_ID, "4", "abc1234")
+    assert (m.seed, m.smoke) == (7, True)
     assert m.metrics == {"idf1": 0.75}
     assert m.diagnostics == ["diagnostics/id_switches.csv"]
     assert set(m.seconds) == {"4"} and m.ended_at >= m.started_at
