@@ -1,0 +1,20 @@
+# Example stage 5 config (track classifier). Fields: configs/README.md.
+# Training settings are placeholders, not tuned.
+run_id: 2026-10-12-as-5-example-classify
+stage: 5
+question: does the LSTM over a track beat voting?
+inputs:
+  - rftrace-tracks@v1
+  - rftrace-frames@v1
+seed: 0
+smoke: true
+classify:
+  backend: lstm
+  cell: lstm         # lstm | gru; only with backend lstm
+  crop_size: 64      # px
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 1
+    batch_size: 64
+    lr: 0.001

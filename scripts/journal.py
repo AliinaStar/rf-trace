@@ -2,15 +2,18 @@
 
 The page has two tables: "Current state" (latest finished run per stage) and the full journal.
 Invalid entries fail the script, so CI catches them (docs/experiments/README.md lists the rules).
+The run_id pattern and the metric names per stage come from rftrace.manifest, which manifests
+are checked against too.
 """
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
 import yaml
+
+from rftrace.manifest import RUN_ID, STAGE_METRICS, metric_problems
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRIES = ROOT / "docs" / "experiments"
@@ -18,18 +21,6 @@ OUT = ROOT / "docs" / "experiments.md"
 
 WHO = {"as", "mh"}
 STATUSES = {"planned", "done", "failed", "discarded"}
-# Stage -> allowed metric names; None = free-form (checks and generator studies).
-METRICS: dict[str, set[str] | None] = {
-    "0": None,
-    "1": None,
-    "2": None,
-    "3": {"map50"},
-    "4": {"idf1"},
-    "5": {"acc_frame", "acc_vote", "acc_lstm", "gain_pp"},
-    "6": {"acc_fp"},
-    "scenes": None,
-    "e2e": {"acc_e2e"},
-}
 STAGE_NAMES = {
     "0": "checks",
     "1": "read",
@@ -42,7 +33,6 @@ STAGE_NAMES = {
     "e2e": "whole chain",
 }
 REQUIRED_WHEN_DONE = ["commit", "config", "inputs"]
-RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-(as|mh)-[a-z0-9-]+$")
 
 COLUMNS = ["run_id", "stage", "who", "question", "metrics", "baseline", "status", "conclusion"]
 
@@ -72,14 +62,10 @@ def validate(entry: dict) -> list[str]:
     if entry.get("status") not in STATUSES:
         errors.append(f"{name}: status must be one of {sorted(STATUSES)}")
     stage = str(entry.get("stage"))
-    if stage not in METRICS:
-        errors.append(f"{name}: stage must be one of {list(METRICS)}, got {stage!r}")
+    if stage not in STAGE_METRICS:
+        errors.append(f"{name}: stage must be one of {list(STAGE_METRICS)}, got {stage!r}")
     else:
-        allowed = METRICS[stage]
-        for key in entry.get("metrics") or {}:
-            base = key.removesuffix("_by_snr")
-            if allowed is not None and base not in allowed:
-                errors.append(f"{name}: metric {key!r} not allowed for stage {stage}")
+        errors += [f"{name}: {p}" for p in metric_problems(stage, entry.get("metrics") or {})]
     if entry.get("status") == "done":
         for field in REQUIRED_WHEN_DONE:
             if not entry.get(field):

@@ -3,3 +3,48 @@
 One YAML = one reproducible run. Name: `<stage>_<what>.yaml`, e.g. `det_yolov8n_base.yaml`,
 `cls_track_majority.yaml`. A config is referenced from `docs/experiments/<run_id>.yaml`; a run
 without a committed config cannot be reproduced and does not count.
+
+Two kinds of files live here:
+
+- **Run configs** for the pipeline stages (`stage` `1`–`6` or `e2e`). Their schema is
+  `rftrace.config.RunConfig`; `rftrace.config.load_config(path)` reads one and says what is
+  wrong, one line per problem. `example_<stage>.yaml` shows one per stage, and a test loads every
+  one of them.
+- **Settings of checks and the data subset** (`chk_*.yaml`, `data_rfuav_subset.yaml`). They are
+  read by notebooks or by stage 1 and have no shared schema.
+
+## Run config fields
+
+Common block, in every run config:
+
+| field | what it is |
+|---|---|
+| `run_id` | `YYYY-MM-DD-<as\|mh>-<slug>`, the same rule as the journal (`docs/experiments/README.md`) |
+| `stage` | `1`–`6` for one stage, `e2e` for the whole chain |
+| `inputs` | exact data versions read, `name@version`, at least one: `rftrace-frames@v3`, or `kitofrank/RFUAV@<revision>` for the raw dataset |
+| `seed` | random seed, required (it changes results, so it has no default) |
+| `smoke` | `true` for the smoke run (1 epoch, a handful of records) that comes before a full run; default `false`. How many records is `rftrace.runtime.SMOKE_RECORDS`, not a config field |
+| `question` | optional, one line: what this run checks; copied into the journal entry |
+
+Then **exactly** the block of the stage: one block for a stage run, all six for `e2e`. A block
+the stage does not read is an error, so a config never carries settings that do nothing.
+
+| stage | block | fields |
+|---|---|---|
+| 1 read | `read` | `subset`: path to the subset config (`configs/data_rfuav_subset.yaml`) |
+| 2 STFT | `stft` | `n_fft`, `hop_length` (≤ `n_fft`), `window: hann \| hamming \| blackman` (scipy names), `scale: dB`, `frame_duration` (s, default 0.010), `frame_overlap` (s, default 0.002, shorter than the frame) |
+| 3 detector | `detect` | `backend: oracle \| yolo`; with `yolo` also a `yolo` block: `weights`, `epochs`, `imgsz`, `batch_size`, `conf` (0..1, confidence threshold), `iou` (0..1, NMS IoU threshold) |
+| 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest frequency jump inside a track), `max_gap` (frames a track may miss) |
+| 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
+| 6 fingerprint | `fingerprint` | `level: model \| device`, default `model` (RFUAV has no device id) |
+
+The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
+
+**No hidden defaults.** Settings that change results (STFT size, tracker limits, training
+settings) have no default and must be written out: the config is the record of the run, and a
+default changed in code later would change what an old config means. Defaults exist only where
+`docs/contracts.md` fixes the value (frame length and overlap, `cell`, `level`).
+
+**Blocks grow with their stage.** The blocks of stages 1–3 hold only what is decided now; each
+stage's issue adds its fields to `src/rftrace/config.py`, this table and its example config in the
+same PR. Numbers in the example configs are placeholders, not tuned values.

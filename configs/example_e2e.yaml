@@ -1,0 +1,35 @@
+# Example whole-chain config: every stage block is required. Fields: configs/README.md.
+# Numeric settings are placeholders, not decisions; frame length and overlap follow
+# docs/contracts.md seam 2 -> 3.
+run_id: 2026-10-12-as-e2e-example
+stage: e2e
+question: from a raw recording, how often is the final answer right?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: true
+read:
+  subset: configs/data_rfuav_subset.yaml
+stft:
+  n_fft: 1024
+  hop_length: 256
+  window: hann
+  frame_duration: 0.010
+  frame_overlap: 0.002
+detect:
+  backend: oracle
+track:
+  method: greedy
+  max_df: 2000000
+  max_gap: 2
+classify:
+  backend: vote
+  crop_size: 64
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 1
+    batch_size: 64
+    lr: 0.001
+fingerprint:
+  level: model

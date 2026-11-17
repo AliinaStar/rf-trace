@@ -1,0 +1,197 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from rftrace.config import BLOCKS, ConfigError, load_config
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+EXAMPLES = sorted(CONFIGS.glob("example_*.yaml"))
+
+
+def base(**over):
+    cfg = {
+        "run_id": "2026-10-12-as-4-greedy",
+        "stage": 4,
+        "inputs": ["rftrace-detections@v1"],
+        "seed": 0,
+        "track": {"method": "greedy", "max_df": 2e6, "max_gap": 2},
+    }
+    return cfg | over
+
+
+def write(tmp_path, data, name="cfg.yaml"):
+    path = tmp_path / name
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return path
+
+
+def errors_of(tmp_path, data) -> list[str]:
+    with pytest.raises(ConfigError) as exc:
+        load_config(write(tmp_path, data))
+    return str(exc.value).splitlines()
+
+
+def test_there_is_an_example_per_stage():
+    stages = {load_config(p).stage for p in EXAMPLES}
+    assert stages == {"1", "2", "3", "4", "5", "6", "e2e"}
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)
+def test_example_config_loads(path):
+    cfg = load_config(path)
+    blocks = {b for b in BLOCKS if getattr(cfg, b) is not None}
+    assert path.stem.removeprefix("example_") in {cfg.stage, *blocks}
+
+
+def test_defaults_and_int_stage(tmp_path):
+    cfg = load_config(write(tmp_path, base()))
+    assert cfg.stage == "4"
+    assert cfg.smoke is False
+    assert cfg.question is None
+
+
+def test_seed_is_required(tmp_path):
+    data = base()
+    del data["seed"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": seed: Field required" in line
+
+
+def test_error_names_file_and_field(tmp_path):
+    lines = errors_of(tmp_path, base(track={"method": "greedy", "max_df": 2e6, "max_gap": -1}))
+    assert len(lines) == 1
+    assert lines[0].startswith(f"{tmp_path / 'cfg.yaml'}: track.max_gap: ")
+    assert "greater than or equal to 0" in lines[0]
+
+
+def test_one_line_per_problem(tmp_path):
+    lines = errors_of(tmp_path, base(run_id="bad", inputs=[], seed="x"))
+    assert len(lines) == 3
+    assert {line.split(": ")[1] for line in lines} == {"run_id", "inputs", "seed"}
+
+
+def test_missing_stage_block(tmp_path):
+    data = base()
+    del data["track"]
+    (line,) = errors_of(tmp_path, data)
+    assert "stage 4 needs a 'track' block" in line
+    assert "Value error" not in line
+
+
+def test_stray_block_is_an_error(tmp_path):
+    (line,) = errors_of(tmp_path, base(fingerprint={"level": "model"}))
+    assert "block 'fingerprint' is not read by stage 4" in line
+
+
+def test_unknown_key_is_an_error(tmp_path):
+    (line,) = errors_of(tmp_path, base(epochs=3))
+    assert ": epochs: " in line
+
+
+def test_unknown_stage(tmp_path):
+    (line,) = errors_of(tmp_path, base(stage=0))
+    assert ": stage: " in line
+
+
+def test_e2e_needs_every_block(tmp_path):
+    lines = errors_of(tmp_path, base(stage="e2e"))
+    assert len(lines) == 1
+    for block in ("read", "stft", "detect", "classify", "fingerprint"):
+        assert f"needs a {block!r} block" in lines[0]
+
+
+def test_input_must_be_versioned(tmp_path):
+    (line,) = errors_of(tmp_path, base(inputs=["rftrace-detections"]))
+    assert ": inputs.0: " in line
+
+
+def classify(**over):
+    block = {
+        "backend": "lstm",
+        "crop_size": 64,
+        "cnn": {"arch": "resnet18", "pretrained": True, "epochs": 1, "batch_size": 8, "lr": 1e-3},
+    }
+    data = base(stage=5, inputs=["rftrace-tracks@v1"], classify=block | over)
+    del data["track"]
+    return data
+
+
+def test_lstm_cell_defaults_to_lstm(tmp_path):
+    assert load_config(write(tmp_path, classify())).classify.cell == "lstm"
+    assert load_config(write(tmp_path, classify(cell="gru"))).classify.cell == "gru"
+
+
+def test_vote_has_no_cell(tmp_path):
+    assert load_config(write(tmp_path, classify(backend="vote"))).classify.cell is None
+    (line,) = errors_of(tmp_path, classify(backend="vote", cell="gru"))
+    assert "cell is set but backend is vote" in line
+
+
+def detect(block):
+    data = base(stage=3, inputs=["rftrace-frames@v1"], detect=block)
+    del data["track"]
+    return data
+
+
+def test_yolo_block_matches_backend(tmp_path):
+    assert load_config(write(tmp_path, detect({"backend": "oracle"}))).detect.yolo is None
+    yolo = {
+        "weights": "yolov8n.pt",
+        "epochs": 1,
+        "imgsz": 640,
+        "batch_size": 16,
+        "conf": 0.25,
+        "iou": 0.7,
+    }
+    assert load_config(write(tmp_path, detect({"backend": "yolo", "yolo": yolo}))).detect.yolo
+    assert errors_of(tmp_path, detect({"backend": "oracle", "yolo": yolo}))
+    assert errors_of(tmp_path, detect({"backend": "yolo"}))
+
+
+@pytest.mark.parametrize(
+    ("over", "field"),
+    [({"conf": 1.5}, "conf"), ({"iou": -0.1}, "iou"), ({"conf": None}, "conf")],
+)
+def test_yolo_thresholds_are_required_and_in_0_1(tmp_path, over, field):
+    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16}
+    yolo |= {"conf": 0.25, "iou": 0.7} | over
+    yolo = {k: v for k, v in yolo.items() if v is not None}
+    (line,) = errors_of(tmp_path, detect({"backend": "yolo", "yolo": yolo}))
+    assert f": detect.yolo.{field}: " in line
+
+
+def test_stft_overlap_shorter_than_frame(tmp_path):
+    stft = {"n_fft": 1024, "hop_length": 256, "window": "hann", "frame_overlap": 0.01}
+    data = base(stage=2, inputs=["rftrace-raw@v1"], stft=stft)
+    del data["track"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": stft: frame_overlap must be shorter than frame_duration" in line
+
+
+def test_missing_file():
+    with pytest.raises(ConfigError, match="cannot read"):
+        load_config("configs/does-not-exist.yaml")
+
+
+def test_broken_yaml(tmp_path):
+    path = tmp_path / "cfg.yaml"
+    path.write_text("run_id: [unclosed\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"not valid YAML \(line \d+\)"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("text", ["- a\n- b\n", "", "just a string\n"])
+def test_top_level_must_be_a_mapping(tmp_path, text):
+    path = tmp_path / "cfg.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match="top level must be a mapping"):
+        load_config(path)
+
+
+def test_unknown_window_fails(tmp_path):
+    stft = {"n_fft": 1024, "hop_length": 256, "window": "hnn"}
+    data = base(stage=2, inputs=["rftrace-raw@v1"], stft=stft)
+    del data["track"]
+    (line,) = errors_of(tmp_path, data)
+    assert ": stft.window: " in line

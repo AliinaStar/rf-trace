@@ -58,3 +58,13 @@ def test_current_state_picks_latest_done():
     rows = journal.current_state([older, newer, failed])
     assert any("2026-10-12-as-cls-vote" in r for r in rows)
     assert not any("2026-10-13" in r for r in rows)
+
+
+def test_snr_curve_given_as_a_number_fails():
+    assert any(
+        "must be a map" in e for e in journal.validate(entry(metrics={"acc_vote_by_snr": 0.9}))
+    )
+
+
+def test_planned_entry_with_null_metrics_passes():
+    assert journal.validate(entry(status="planned", metrics={"acc_vote": None})) == []
