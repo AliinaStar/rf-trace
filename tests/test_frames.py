@@ -189,6 +189,29 @@ def test_an_unfinished_record_is_redone(tmp_path):
     assert convert_frames(tmp_path, STFT, smoke=False)["written"] == 1
 
 
+def test_changed_settings_redo_the_record_instead_of_keeping_old_frames(tmp_path):
+    _write_raw(tmp_path, "rec-a")
+    convert_frames(tmp_path, STFT, smoke=False)
+    path = frame_path(tmp_path / "frames", "rec-a", 1)
+    old = _read_png(path)
+    stray = frame_path(tmp_path / "frames", "rec-a", 9)
+    stray.write_bytes(b"left over")  # a frame of an older run must not survive a redo
+
+    other = StftSettings(n_fft=N_FFT, hop_length=HOP, window="hann", vmin=-100.0, vmax=-40.0)
+    assert convert_frames(tmp_path, other, smoke=False)["written"] == 1
+    assert read_frames_meta(tmp_path / "frames" / "rec-a" / "meta.json").vmin == -100.0
+    assert not np.array_equal(_read_png(path), old)
+    assert not stray.exists()
+    assert convert_frames(tmp_path, other, smoke=False)["written"] == 0  # same settings: skipped
+
+
+def test_an_unreadable_meta_is_redone(tmp_path):
+    _write_raw(tmp_path, "rec-a")
+    convert_frames(tmp_path, STFT, smoke=False)
+    (tmp_path / "frames" / "rec-a" / "meta.json").write_text("{not json", encoding="utf-8")
+    assert convert_frames(tmp_path, STFT, smoke=False)["written"] == 1
+
+
 def test_a_record_shorter_than_one_frame_is_an_error(tmp_path):
     _write_raw(tmp_path, "tiny", seconds=0.005)
     with pytest.raises(ValueError, match="shorter than one frame"):

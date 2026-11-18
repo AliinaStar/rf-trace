@@ -20,8 +20,8 @@ read:
     edge_mhz: 3.0
 stft:
   n_fft: 1024
-  vmin: -90.0   # dB of pixel 0, global; placeholder until frame_db_stats.py has been run
-  vmax: -10.0   # dB of pixel 255, global
+  vmin: -100.0   # dB of pixel 0, global; from H16 statistics, to be checked on other models
+  vmax: -40.0    # dB of pixel 255, global
   hop_length: 256
   window: hann
   frame_duration: 0.010
