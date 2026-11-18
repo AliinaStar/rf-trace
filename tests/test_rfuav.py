@@ -231,6 +231,7 @@ def _write_run(tmp_path: Path, revision: str = REVISION) -> Path:
                 "stage": 1,
                 "inputs": [f"kitofrank/RFUAV@{revision}"],
                 "smoke": False,
+                "seed": 0,
                 "read": {
                     "subset": subset.as_posix(),
                     "threshold": THRESHOLD.model_dump(),
