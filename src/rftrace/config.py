@@ -67,6 +67,8 @@ class StftSettings(_Schema):
     hop_length: int = Field(gt=0)
     window: Literal["hann", "hamming", "blackman"] = Field(description="scipy.signal window name")
     scale: Literal["dB"] = "dB"
+    vmin: float = Field(description="dB of pixel value 0; global, the same for all recordings")
+    vmax: float = Field(description="dB of pixel value 255; global, the same for all recordings")
     frame_duration: float = Field(default=0.010, gt=0, description="s, contracts seam 2 -> 3")
     frame_overlap: float = Field(default=0.002, ge=0, description="s, contracts seam 2 -> 3")
 
@@ -74,6 +76,8 @@ class StftSettings(_Schema):
     def _settings_are_consistent(self) -> Self:
         if self.hop_length > self.n_fft:
             raise ValueError(f"hop_length {self.hop_length} > n_fft {self.n_fft}")
+        if self.vmax <= self.vmin:
+            raise ValueError(f"vmax {self.vmax} <= vmin {self.vmin}")
         if self.frame_overlap >= self.frame_duration:
             raise ValueError("frame_overlap must be shorter than frame_duration")
         return self

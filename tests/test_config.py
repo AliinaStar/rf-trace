@@ -162,7 +162,14 @@ def test_yolo_thresholds_are_required_and_in_0_1(tmp_path, over, field):
 
 
 def test_stft_overlap_shorter_than_frame(tmp_path):
-    stft = {"n_fft": 1024, "hop_length": 256, "window": "hann", "frame_overlap": 0.01}
+    stft = {
+        "n_fft": 1024,
+        "hop_length": 256,
+        "window": "hann",
+        "frame_overlap": 0.01,
+        "vmin": -90.0,
+        "vmax": -10.0,
+    }
     data = base(stage=2, inputs=["rftrace-raw@v1"], stft=stft)
     del data["track"]
     (line,) = errors_of(tmp_path, data)
@@ -190,7 +197,7 @@ def test_top_level_must_be_a_mapping(tmp_path, text):
 
 
 def test_unknown_window_fails(tmp_path):
-    stft = {"n_fft": 1024, "hop_length": 256, "window": "hnn"}
+    stft = {"n_fft": 1024, "hop_length": 256, "window": "hnn", "vmin": -90.0, "vmax": -10.0}
     data = base(stage=2, inputs=["rftrace-raw@v1"], stft=stft)
     del data["track"]
     (line,) = errors_of(tmp_path, data)
