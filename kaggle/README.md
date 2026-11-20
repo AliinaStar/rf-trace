@@ -33,7 +33,8 @@ uv run python scripts/journal.py
 pushed and `configs/`, `src/` and `pyproject.toml` are committed: the kernel installs `rftrace`
 from that SHA with the `GITHUB_TOKEN` secret (above). It renders `kaggle/_build/<run_id>/`
 (`runner.py`, `kernel-metadata.json`, `run.json`) and pushes the private kernel
-`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user.
+`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
+a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
 The run_id must keep the kernel name within 50 characters.
 
 The kernel:

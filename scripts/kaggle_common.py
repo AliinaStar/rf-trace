@@ -38,14 +38,19 @@ def is_pushed(commit: str, root: Path = ROOT, remote: str = "origin") -> bool:
     return any(b.startswith(f"{remote}/") for b in branches)
 
 
-def kaggle_user() -> str:
-    """The Kaggle API user: KAGGLE_USERNAME, else `username` in kaggle.json (key not read)."""
+def kaggle_user(default: str | None = None) -> str:
+    """The Kaggle API user: KAGGLE_USERNAME, else `username` in kaggle.json (key not read).
+
+    Without either: `default` if given, else exit with a hint.
+    """
     if os.environ.get("KAGGLE_USERNAME"):
         return os.environ["KAGGLE_USERNAME"]
     config_dir = Path(os.environ.get("KAGGLE_CONFIG_DIR", Path.home() / ".kaggle"))
     try:
         return json.loads((config_dir / "kaggle.json").read_text(encoding="utf-8"))["username"]
     except (OSError, KeyError, ValueError) as exc:
+        if default is not None:
+            return default
         raise SystemExit("no Kaggle user: pass --user or set up ~/.kaggle/kaggle.json") from exc
 
 

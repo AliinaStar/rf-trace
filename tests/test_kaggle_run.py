@@ -268,3 +268,25 @@ def test_main_dry_run_does_not_push(repo_state, monkeypatch, tmp_path):
     kaggle_run.main(args)
     assert calls == []
     assert (tmp_path / "build" / RUN_ID / "runner.py").exists()
+
+
+@pytest.fixture
+def no_kaggle_user(monkeypatch, tmp_path):
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path / "no-kaggle"))
+
+
+def test_dry_run_needs_no_kaggle_user(repo_state, monkeypatch, tmp_path, no_kaggle_user):
+    repo, _ = repo_state
+    monkeypatch.setattr(kaggle_run, "ROOT", repo)
+    monkeypatch.setattr(kaggle_run, "BUILD", tmp_path / "build")
+    kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--dry-run"])
+    meta = json.loads((tmp_path / "build" / RUN_ID / "kernel-metadata.json").read_text("utf-8"))
+    assert meta["id"] == f"{kaggle_run.DRY_RUN_USER}/rftrace-{RUN_ID}"
+
+
+def test_push_still_needs_a_kaggle_user(repo_state, monkeypatch, no_kaggle_user):
+    repo, _ = repo_state
+    monkeypatch.setattr(kaggle_run, "ROOT", repo)
+    with pytest.raises(SystemExit, match="no Kaggle user"):
+        kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml"])
