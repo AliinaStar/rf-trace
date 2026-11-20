@@ -1,20 +1,23 @@
 """Kaggle kernel: run stage {{ stage }} ({{ module }}) with {{ config }} at {{ commit }}.
 
 Rendered by scripts/kaggle_run.py from kaggle/stage.py.j2; do not edit by hand.
-Installs rftrace at the commit (GITHUB_TOKEN secret, as kaggle/smoke_install.py), lays configs/
-out under /tmp/repo, links the input datasets at their exact versions into /tmp/data/<folder>,
+Installs rftrace at the commit (GITHUB_TOKEN secret, as kaggle/smoke_install.py), puts the
+official 7zz on PATH (stage 1 unpacks RFUAV .rar), lays configs/ out under /tmp/repo, links the input datasets at their exact versions into /tmp/data/<folder>,
 runs `python -m {{ module }} --config {{ config }} --data-dir /tmp/data` and leaves in
 /kaggle/working: data/{{ out_folder }}/**, metrics.json, diagnostics/** and manifest.json.
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
 
 import importlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -37,6 +40,8 @@ REPO = Path(os.environ.get("RFTRACE_RUNNER_REPO", "/tmp/repo"))
 DATA = Path(os.environ.get("RFTRACE_RUNNER_DATA", "/tmp/data"))
 OUT = Path(os.environ.get("RFTRACE_RUNNER_OUT", "/kaggle/working"))
 DRY = os.environ.get("RFTRACE_RUNNER_DRY") == "1"
+
+{% include "_sevenzip.py.j2" %}
 
 
 def now() -> datetime:
@@ -88,8 +93,9 @@ for rel, text in FILES.items():
 OUT.mkdir(parents=True, exist_ok=True)
 DATA.mkdir(parents=True, exist_ok=True)
 
-if not DRY:
+if not DRY:  # DRY (tests): no install and no download; 7-Zip is not needed off Kaggle
     install()
+    ensure_7zz()
 for mount in MOUNTS:
     # Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy.
     link(fetch(mount), DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)

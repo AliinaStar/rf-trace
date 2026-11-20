@@ -156,6 +156,18 @@ def test_dry_run_renders_metadata_runner_and_run_record(tmp_path):
     assert run["kernel"] == f"someone/rftrace-{RUN_ID}" and run["config"] == "configs/trk_test.yaml"
 
 
+def test_kernel_puts_7zz_on_path_on_kaggle_only(tmp_path):
+    kernel_dir = build(tmp_path)
+    tree = ast.parse((kernel_dir / "runner.py").read_text(encoding="utf-8"))
+    assert "ensure_7zz" in {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert runner_constants(kernel_dir)["SEVENZIP_URL"].startswith("https://www.7-zip.org/")
+    (not_dry,) = [
+        n for n in tree.body if isinstance(n, ast.If) and ast.unparse(n.test) == "not DRY"
+    ]
+    calls = {ast.unparse(s.value) for s in not_dry.body if isinstance(s, ast.Expr)}
+    assert calls == {"install()", "ensure_7zz()"}
+
+
 def test_kernel_writes_outputs_and_a_valid_manifest(tmp_path, fake_stage):
     code, out = run_kernel(tmp_path, build(tmp_path), fake_stage)
     assert code == 0

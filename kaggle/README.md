@@ -38,7 +38,8 @@ The run_id must keep the kernel name within 50 characters.
 
 The kernel:
 
-1. installs `rftrace` at the commit and writes `configs/` to `/tmp/repo`;
+1. installs `rftrace` at the commit, puts the official `7zz` on PATH (Kaggle's own `7z` cannot
+   read RAR; stage 1 unpacks RFUAV archives) and writes `configs/` to `/tmp/repo`;
 2. fetches each Kaggle input `[owner/]rftrace-<folder>@v<N>` at exactly version N
    (`kagglehub`, owner defaults to the kernel's user) and links it as `/tmp/data/<folder>`.
    A dataset `rftrace-<folder>` holds the files of `data/<folder>/`. Inputs with another version
