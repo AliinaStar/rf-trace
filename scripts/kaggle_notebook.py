@@ -14,17 +14,12 @@ records HEAD, and Kaggle is a runtime, not the source of truth (docs/workflow.md
 from __future__ import annotations
 
 import argparse
-import json
-import subprocess
 import sys
 from pathlib import Path
 
-import jinja2
 import jupytext
 
-ROOT = Path(__file__).resolve().parents[1]
-TEMPLATE = ROOT / "kaggle" / "notebook_runner.py.j2"
-BUILD = ROOT / "kaggle" / "_build"
+from kaggle_common import BUILD, ROOT, dirty, git, render, write_kernel
 
 
 def kernel_slug(notebook: str) -> str:
@@ -49,9 +44,8 @@ def build(
     for rel in ["pyproject.toml", *configs]:
         files[rel] = (root / rel).read_text(encoding="utf-8")
 
-    env = jinja2.Environment(keep_trailing_newline=True, undefined=jinja2.StrictUndefined)
-    env.filters["py"] = repr
-    script = env.from_string(TEMPLATE.read_text(encoding="utf-8")).render(
+    script = render(
+        "notebook_runner.py.j2",
         run_id=run_id,
         notebook=Path(notebook).as_posix(),
         commit=commit,
@@ -59,32 +53,8 @@ def build(
         collect=collect,
         hf_datasets=hf_datasets,
     )
-
     slug = kernel_slug(notebook)
-    kernel_dir = out / slug
-    kernel_dir.mkdir(parents=True, exist_ok=True)
-    (kernel_dir / "runner.py").write_text(script, encoding="utf-8", newline="\n")
-    meta = {
-        "id": f"{user}/{slug}",
-        "title": slug,
-        "code_file": "runner.py",
-        "language": "python",
-        "kernel_type": "script",
-        "is_private": True,
-        "enable_gpu": False,
-        "enable_tpu": False,
-        "enable_internet": True,
-        "dataset_sources": [],
-        "competition_sources": [],
-        "kernel_sources": [],
-        "model_sources": [],
-    }
-    (kernel_dir / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    return kernel_dir
-
-
-def git(*args: str) -> str:
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return write_kernel(out / slug, script, f"{user}/{slug}")
 
 
 def main() -> None:
@@ -97,9 +67,9 @@ def main() -> None:
     p.add_argument("--hf-dataset", action="append", default=[], help="log this dataset's revision")
     args = p.parse_args()
 
-    dirty = git("status", "--porcelain", "--", args.notebook, *args.config)
-    if dirty:
-        sys.exit(f"commit these first, the kernel records HEAD:\n{dirty}")
+    changed = dirty([args.notebook, *args.config])
+    if changed:
+        sys.exit(f"commit these first, the kernel records HEAD:\n{changed}")
     kernel_dir = build(
         ROOT,
         args.notebook,

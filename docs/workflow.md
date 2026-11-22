@@ -99,8 +99,8 @@ Both laptops have no GPU; Kaggle is the runtime, git is the source of truth.
 
 **`manifest.json`** is the run's receipt, written automatically by every kernel. It holds the
 commit, the config, the exact input dataset versions, the metrics and the seconds each stage
-took. The journal entry is copied from it, so nobody types numbers by hand. It is built in task
-P1-6.
+took. The journal entry is copied from it, so nobody types numbers by hand: steps 2–4 are
+`scripts/kaggle_run.py` and `scripts/kaggle_pull.py` ([kaggle/README.md](../kaggle/README.md)).
 
 **Smoke run first.** Every new training config first runs for 1 epoch on a handful of
 recordings, to prove it goes end to end and writes a valid manifest. Only then comes the full run.

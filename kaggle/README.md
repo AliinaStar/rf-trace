@@ -19,6 +19,57 @@ of its owner, so both accounts use one token created by the repo owner:
 3. Run [`smoke_install.py`](smoke_install.py) with `SHA` set to the commit: it installs `rftrace`
    with the token masked in the output and prints `rftrace 0.1.0` and `cuda True`.
 
+## Running a pipeline stage
+
+One stage, one config, one kernel ([`stage.py.j2`](stage.py.j2)), then the journal entry:
+
+```bash
+uv run python scripts/kaggle_run.py --stage 4 --config configs/<config>.yaml [--user <kaggle user>]
+uv run python scripts/kaggle_pull.py <run_id>
+uv run python scripts/journal.py
+```
+
+`kaggle_run.py` validates the config (`rftrace.config.load_config`) and refuses unless HEAD is
+pushed and `configs/`, `src/` and `pyproject.toml` are committed: the kernel installs `rftrace`
+from that SHA with the `GITHUB_TOKEN` secret (above). It renders `kaggle/_build/<run_id>/`
+(`runner.py`, `kernel-metadata.json`, `run.json`) and pushes the private kernel
+`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
+a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
+The run_id must keep the kernel name within 50 characters.
+
+The kernel:
+
+1. installs `rftrace` at the commit, puts the official `7zz` on PATH (Kaggle's own `7z` cannot
+   read RAR; stage 1 unpacks RFUAV archives) and writes `configs/` to `/tmp/repo`;
+2. fetches each Kaggle input `[owner/]rftrace-<folder>@v<N>` at exactly version N
+   (`kagglehub`, owner defaults to the kernel's user) and links it as `/tmp/data/<folder>`.
+   A dataset `rftrace-<folder>` holds the files of `data/<folder>/`. Inputs with another version
+   (`kitofrank/RFUAV@<revision>`) are read by the stage itself;
+3. runs `python -m <module> --config <config> --data-dir /tmp/data`, module per stage from
+   `STAGES` in `scripts/kaggle_run.py`;
+4. leaves in the output `data/<output folder>/**`, `metrics.json`, `diagnostics/**` and
+   `manifest.json` (`rftrace.manifest.Manifest`: commit, config, inputs, metrics, diagnostics,
+   seconds). A failed stage still writes the manifest and fails the kernel.
+
+`kaggle_pull.py <run_id>` waits for the kernel, downloads only `manifest.json` into
+`runs/<run_id>/` and writes `docs/experiments/<run_id>.yaml`: `done` if the kernel completed,
+`failed` otherwise, `question` from the config, metrics from the manifest. Fill `baseline`,
+`conclusion` and the kernel version in `artifacts`. On a laptop without the build folder pass
+`--kernel <user>/rftrace-<run_id> --config configs/<config>.yaml`. Smoke runs (`smoke: true`)
+are not logged: the manifest is pulled and checked, no entry is written.
+
+**What a stage CLI must do** to plug in:
+
+- accept `--config <file> --data-dir <dir>`, read `<dir>/<input folder>/`, write
+  `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
+- with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
+  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch;
+- if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
+  required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
+
+Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
+next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now.
+
 ## Running a notebook
 
 A notebook that needs Kaggle (big downloads, long runs) goes through
