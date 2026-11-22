@@ -19,6 +19,12 @@ max_slices_per_pack: 6
 slices_total: 98
 unpacked_gb: 78.4
 frames: {duration_ms: 10, overlap_ms: 2}   # D4, docs/contracts.md seam 2 -> 3
+# Smoke runs convert only these records (one small archive): the first sorted ids would be
+# DJI AVATA2 and download its whole archive for 3 slices.
+smoke_records:
+  - rfuav-yunzhuo-h16-s00047-pack1-00
+  - rfuav-yunzhuo-h16-s00047-pack2-00
+  - rfuav-yunzhuo-h16-s00047-pack2-01
 models:
   - model: DJI AVATA2
     archive: "DJI AVATA2.rar"

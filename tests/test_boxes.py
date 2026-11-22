@@ -106,3 +106,16 @@ def test_settings_reject_a_closing_of_zero():
             closing=0,
             edge_mhz=3.0,
         )
+
+
+def test_settings_reject_a_pool_of_more_than_4096_rows():
+    with pytest.raises(ValueError):
+        ThresholdSettings(
+            nfft=512,
+            pool_rows=4097,
+            noise_percentile=20,
+            margin_db=8.0,
+            min_area_cells=6,
+            closing=3,
+            edge_mhz=3.0,
+        )

@@ -8,7 +8,10 @@ from pathlib import Path
 
 
 def sevenzip() -> str:
-    """The 7-Zip binary: Kaggle has `7zz`, Linux `7z`; on Windows the default install path."""
+    """The 7-Zip binary that reads RAR: the official `7zz` first, then `7z`, then the Windows path.
+
+    Kaggle's own p7zip `7z` has no RAR codec; the stage kernel puts the official `7zz` on PATH.
+    """
     for name in ("7zz", "7z"):
         if found := shutil.which(name):
             return found

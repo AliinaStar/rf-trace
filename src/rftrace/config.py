@@ -37,7 +37,9 @@ class ThresholdSettings(_Schema):
     """Stage 1: the rule that draws `labels.boxes` (docs/contracts.md, "Boxes for RFUAV")."""
 
     nfft: int = Field(gt=0, description="FFT size of one row; 512 gives 195 kHz bins at 100 MS/s")
-    pool_rows: int = Field(gt=0, description="FFT rows averaged into one cell (41 us at 100 MS/s)")
+    pool_rows: int = Field(
+        gt=0, le=4096, description="FFT rows averaged into one cell (41 us at 100 MS/s)"
+    )
     noise_percentile: float = Field(
         gt=0, lt=100, description="per-bin noise floor = this percentile over the recording"
     )

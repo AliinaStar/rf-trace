@@ -220,6 +220,28 @@ def test_smoke_converts_only_a_handful(tmp_path):
     assert counts["written"] == counts["records"]
 
 
+def test_smoke_converts_only_the_records_listed_in_the_subset(tmp_path):
+    listed = ["rfuav-yunzhuo-h16-s00047-pack1-00", "rfuav-yunzhuo-h16-s00047-pack2-00"]
+    calls: list = []
+    subset = {**SUBSET, "smoke_records": listed}
+    counts = convert(subset, THRESHOLD, tmp_path, smoke=True, fetch=_fake_fetch(calls))
+    assert counts == {"records": 2, "written": 2, "skipped": 0}
+    assert {c[2] for c in calls} == {"YUNZHUO H16.rar"}  # the AVATA2 archive is not downloaded
+    assert sorted(p.stem for p in (tmp_path / "raw").glob("*.json")) == sorted(listed)
+
+
+def test_a_smoke_record_outside_the_subset_is_an_error(tmp_path):
+    subset = {**SUBSET, "smoke_records": ["nope"]}
+    with pytest.raises(ValueError, match="not in the subset"):
+        convert(subset, THRESHOLD, tmp_path, smoke=True, fetch=_fake_fetch([]))
+
+
+def test_smoke_records_are_ignored_without_smoke(tmp_path):
+    subset = {**SUBSET, "smoke_records": ["rfuav-yunzhuo-h16-s00047-pack1-00"]}
+    counts = convert(subset, THRESHOLD, tmp_path, smoke=False, fetch=_fake_fetch([]))
+    assert counts["records"] == 4
+
+
 def _write_run(tmp_path: Path, revision: str = REVISION) -> Path:
     subset = tmp_path / "subset.yaml"
     subset.write_text(yaml.safe_dump(SUBSET), encoding="utf-8")

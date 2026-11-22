@@ -153,6 +153,20 @@ def _convert_one(job: SliceJob, src: Path, threshold: ThresholdSettings, data_di
     write_raw_meta(data_dir / "raw" / f"{job.record_id}.json", meta)  # last: marks the record done
 
 
+def _chosen(subset: Mapping, job_ids: list[str], smoke: bool) -> set[str]:
+    """The records to convert: all, or with `smoke` the `smoke_records` of the subset config.
+
+    Without that list, smoke falls back to the first ids of `runtime.smoke_records`.
+    """
+    listed = subset.get("smoke_records")
+    if smoke and listed:
+        unknown = sorted(set(listed) - set(job_ids))
+        if unknown:
+            raise ValueError(f"smoke_records not in the subset: {unknown}")
+        return set(listed)
+    return set(smoke_records(job_ids, smoke))
+
+
 def convert(
     subset: Mapping,
     threshold: ThresholdSettings,
@@ -164,7 +178,7 @@ def convert(
     """Write `data_dir/raw/` for the subset; returns the counts of records, written and skipped."""
     data_dir = Path(data_dir)
     jobs = list_jobs(subset)
-    chosen = set(smoke_records([j.record_id for j in jobs], smoke))
+    chosen = _chosen(subset, [j.record_id for j in jobs], smoke)
     jobs = [j for j in jobs if j.record_id in chosen]
     (data_dir / "raw").mkdir(parents=True, exist_ok=True)
     pending = [j for j in jobs if not (data_dir / "raw" / f"{j.record_id}.json").exists()]
