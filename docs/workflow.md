@@ -36,7 +36,7 @@ and puts them on the `frames/` shelf. Then stage 3 takes all frames and puts box
 - **one stage can be swapped.** A new tracker runs on the same detections, without rerunning YOLO;
 - **two people work in parallel.** Each works on her own shelf, and nobody waits;
 - **the shelves are kept.** Every folder becomes a Kaggle dataset version, so it is always clear
-  which data a number came from.
+  which data a number came from. The one exception is the raw IQ (`raw/*.npy`), see below.
 
 ```
 data/
@@ -60,6 +60,11 @@ Rules that make this work:
 - `data/` and `runs/` are git-ignored. Real data lives in Kaggle Datasets; a stage's kernel output
   becomes a dataset version that the next stage's kernel mounts as input. `runs/<run_id>/manifest.json`
   records which dataset versions were read, so lineage is a chain of versions.
+- **The raw IQ is a cache, not a shelf** ([roadmap D11](roadmap.md#decisions-waiting-on-data)).
+  About 78 GB does not fit the 20 GB of kernel output, so `raw/*.npy` is never kept: a kernel
+  that needs IQ (stage 2, the generator, stage 6) runs stage 1 into `/tmp` for the archives it
+  needs, one at a time, and deletes the IQ after use. The Hugging Face revision is pinned, so the
+  IQ is the same every time. `raw/*.json` (meta and boxes) is kept as the `rftrace-raw` dataset.
 
 The stage *core* is a pure function over contract models and does not touch disk; reading, writing
 and the loop over records live in the CLI wrapper. That is what lets the same functions be composed
