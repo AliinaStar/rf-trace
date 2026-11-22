@@ -2,7 +2,7 @@
 
 A record whose `meta.json` equals the one the current settings would write is skipped, so a second
 run writes nothing and a run with other settings redoes the record; `meta.json` is written last,
-so an interrupted record is redone from its first frame.
+so an interrupted record is redone from its first frame. A skipped record needs no raw `.npy`.
 """
 
 from __future__ import annotations
@@ -10,6 +10,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from PIL import Image
 
 from rftrace.contracts import (
     FramesMeta,
@@ -22,18 +24,20 @@ from rftrace.contracts import (
 )
 from rftrace.runtime import smoke_records
 from rftrace.spectrogram.frames import frame_count, frame_db, frame_samples, to_uint8
-from rftrace.spectrogram.png import write_png
 
 if TYPE_CHECKING:
     from rftrace.config import StftSettings
 
 
 def _plan(record_id: str, data_dir: Path, stft: StftSettings):
-    """The IQ, the frame geometry and the `FramesMeta` this record would get."""
+    """The frame geometry and the `FramesMeta` this record would get, from `RawMeta` alone.
+
+    The raw `.npy` is not opened here: a record that is done needs no raw file (raw is a cache).
+    """
     raw = read_raw_meta(data_dir / "raw" / f"{record_id}.json")
-    iq = read_raw_iq(raw_iq_path(data_dir, record_id), mmap=True)
+    n_samples = round(raw.duration * raw.sample_rate)
     length, step = frame_samples(raw.sample_rate, stft.frame_duration, stft.frame_overlap)
-    n_frames = frame_count(len(iq), length, step)
+    n_frames = frame_count(n_samples, length, step)
     if n_frames == 0:
         raise ValueError(f"{record_id}: shorter than one frame of {stft.frame_duration} s")
     meta = FramesMeta(
@@ -49,7 +53,7 @@ def _plan(record_id: str, data_dir: Path, stft: StftSettings):
         frame_overlap=stft.frame_overlap,
         n_frames=n_frames,
     )
-    return iq, length, step, meta
+    return n_samples, length, step, meta
 
 
 def _is_done(meta_path: Path, meta: FramesMeta) -> bool:
@@ -72,16 +76,19 @@ def convert_frames(data_dir: Path, stft: StftSettings, *, smoke: bool) -> dict[s
     chosen = smoke_records(ids, smoke)
     written = 0
     for record_id in chosen:
-        iq, length, step, meta = _plan(record_id, data_dir, stft)
+        n_samples, length, step, meta = _plan(record_id, data_dir, stft)
         out = frames_dir / record_id
         if _is_done(out / "meta.json", meta):
             continue
+        iq = read_raw_iq(raw_iq_path(data_dir, record_id), mmap=True)  # only for work to do
+        if len(iq) != n_samples:
+            raise ValueError(f"{record_id}: raw has {len(iq)} samples, its meta says {n_samples}")
         shutil.rmtree(out, ignore_errors=True)  # frames of old settings must not stay
         for k in range(meta.n_frames):
             db = frame_db(iq, k * step, length, stft.n_fft, stft.hop_length, stft.window)
             path = frame_path(frames_dir, record_id, k)
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_png(path, to_uint8(db, stft.vmin, stft.vmax))
+            Image.fromarray(to_uint8(db, stft.vmin, stft.vmax)).save(path)  # 2-D uint8: mode L
         write_frames_meta(out / "meta.json", meta)  # last: marks the record done
         written += 1
     return {"records": len(chosen), "written": written, "skipped": len(chosen) - written}

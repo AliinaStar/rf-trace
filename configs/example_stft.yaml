@@ -9,10 +9,10 @@ inputs:
 seed: 0
 smoke: true
 stft:
-  n_fft: 1024
+  n_fft: 512
   vmin: -100.0   # dB of pixel 0, global; from H16 statistics, to be checked on other models
   vmax: -40.0    # dB of pixel 255, global
-  hop_length: 256
+  hop_length: 512
   window: hann
   scale: dB
   frame_duration: 0.010   # s

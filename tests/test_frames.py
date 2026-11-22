@@ -1,12 +1,11 @@
 """Stage 2: frame geometry, dB scaling, the PNG writer and the idempotent conversion."""
 
-import struct
-import zlib
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
+from PIL import Image
 
 from rftrace.config import StftSettings
 from rftrace.contracts import (
@@ -20,7 +19,6 @@ from rftrace.contracts import (
 from rftrace.spectrogram.__main__ import main
 from rftrace.spectrogram.convert import convert_frames
 from rftrace.spectrogram.frames import frame_count, frame_db, frame_samples, to_uint8
-from rftrace.spectrogram.png import write_png
 
 FS = 20e6
 FC = 2.4e9
@@ -30,25 +28,9 @@ STFT = StftSettings(n_fft=N_FFT, hop_length=HOP, window="hann", vmin=-70.0, vmax
 
 
 def _read_png(path: Path) -> np.ndarray:
-    """Decode a PNG written by write_png (8-bit gray, filter 0), without any image library."""
-    data = path.read_bytes()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    pos, idat, size = 8, b"", None
-    while pos < len(data):
-        (n,) = struct.unpack(">I", data[pos : pos + 4])
-        tag, body = data[pos + 4 : pos + 8], data[pos + 8 : pos + 8 + n]
-        (crc,) = struct.unpack(">I", data[pos + 8 + n : pos + 12 + n])
-        assert crc == zlib.crc32(tag + body)
-        if tag == b"IHDR":
-            size = struct.unpack(">IIBBBBB", body)
-        elif tag == b"IDAT":
-            idat += body
-        pos += 12 + n
-    width, height, depth, color, *_ = size
-    assert (depth, color) == (8, 0)
-    rows = np.frombuffer(zlib.decompress(idat), dtype=np.uint8).reshape(height, width + 1)
-    assert not rows[:, 0].any()
-    return rows[:, 1:]
+    image = Image.open(path)
+    assert image.mode == "L"
+    return np.asarray(image)
 
 
 def _noise(n: int, seed: int = 0) -> np.ndarray:
@@ -116,14 +98,6 @@ def test_to_uint8_is_global_and_clips():
     # Global scaling: the same dB gives the same pixel whatever else is in the frame.
     quiet, loud = np.full((2, 2), -35.0), np.array([[-35.0, 0.0], [0.0, 0.0]])
     assert to_uint8(quiet, -70.0, 0.0)[0, 0] == to_uint8(loud, -70.0, 0.0)[0, 0]
-
-
-def test_png_round_trip_and_bad_input(tmp_path):
-    image = np.random.default_rng(0).integers(0, 256, size=(37, 91), dtype=np.uint8)
-    write_png(tmp_path / "a.png", image)
-    assert np.array_equal(_read_png(tmp_path / "a.png"), image)
-    with pytest.raises(ValueError):
-        write_png(tmp_path / "b.png", image.astype(np.float32))
 
 
 def test_stft_settings_need_ordered_limits():
@@ -203,6 +177,24 @@ def test_changed_settings_redo_the_record_instead_of_keeping_old_frames(tmp_path
     assert not np.array_equal(_read_png(path), old)
     assert not stray.exists()
     assert convert_frames(tmp_path, other, smoke=False)["written"] == 0  # same settings: skipped
+
+
+def test_a_done_record_needs_no_raw_file(tmp_path):
+    _write_raw(tmp_path, "rec-a")
+    convert_frames(tmp_path, STFT, smoke=False)
+    (tmp_path / "raw" / "rec-a.npy").unlink()  # raw is a cache: deleted once frames exist
+    assert convert_frames(tmp_path, STFT, smoke=False) == {
+        "records": 1,
+        "written": 0,
+        "skipped": 1,
+    }
+
+
+def test_a_raw_file_that_disagrees_with_its_meta_is_an_error(tmp_path):
+    _write_raw(tmp_path, "rec-a")
+    write_raw_iq(tmp_path / "raw" / "rec-a.npy", _noise(int(0.02 * FS)))  # shorter than 0.03 s
+    with pytest.raises(ValueError, match="its meta says"):
+        convert_frames(tmp_path, STFT, smoke=False)
 
 
 def test_an_unreadable_meta_is_redone(tmp_path):
