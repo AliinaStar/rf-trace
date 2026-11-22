@@ -92,18 +92,39 @@ def test_frequency_jump_over_max_df_starts_a_new_track():
     assert len(track(dets, CFG)) == 2
 
 
-def test_nearer_detection_wins_a_track_within_one_frame():
-    dets = [det(0, 2.44e9), det(1, 2.44e9 + 1.5e6), det(1, 2.44e9 + 0.2e6)]
+def test_bursts_of_one_transmitter_in_one_frame_stay_one_track():
+    # H16 sends a burst every 5 ms, so a 10 ms frame holds 2-3 boxes of the same transmitter
+    dets = [det(i, 2.435e9 + k * 0.3e6) for i in range(6) for k in range(3)]
+    (t,) = track(dets, CFG)
+    assert len(t.detections) == 18
+    assert (t.n_frames, t.gaps) == (6, 0)  # frames, not detections
+
+
+def test_new_bursts_in_one_frame_start_one_track():
+    dets = [det(0, 2.44e9), det(0, 2.4415e9), det(0, 2.47e9)]
+    near, far = track(dets, CFG)
+    assert len(near.detections) == 2 and far.detections == [dets[2]]
+
+
+def test_a_detection_joins_the_nearest_of_two_tracks():
+    # two transmitters 3 MHz apart; the frame 1 box is within max_df of both, nearer to the first
+    dets = [det(0, 2.440e9), det(0, 2.443e9), det(1, 2.4412e9)]
     first, second = track(dets, CFG)
-    assert [d.f_low for d in first.detections] == [dets[0].f_low, dets[2].f_low]
-    assert second.detections == [dets[1]]
+    assert frames_of(first) == [0, 1] and frames_of(second) == [0]
 
 
-def test_one_detection_per_track_per_frame():
-    dets = [det(0, 2.44e9), det(0, 2.4405e9), det(1, 2.4402e9)]
-    tracks = track(dets, CFG)
-    for t in tracks:
-        assert len(set(frames_of(t))) == len(t.detections)
+def test_distance_is_to_any_box_of_the_last_frame():
+    # the track's last frame spans 2.440-2.4436 GHz; 2.4452 is within 2 MHz of its top box only
+    dets = [det(0, 2.440e9), det(0, 2.4418e9), det(0, 2.4436e9), det(1, 2.4452e9)]
+    (t,) = track(dets, CFG)
+    assert frames_of(t) == [0, 0, 0, 1]
+
+
+def test_a_thin_line_apart_from_the_bursts_is_its_own_track():
+    dets = [det(i, f, bw=bw) for i in range(4) for f, bw in ((2.406e9, 2e4), (2.435e9, 8e6))]
+    line, bursts = track(dets, CFG)
+    assert {(d.f_low + d.f_high) / 2 for d in line.detections} == {2.406e9}
+    assert len(bursts.detections) == 4
 
 
 def test_detections_from_two_records_are_rejected():
