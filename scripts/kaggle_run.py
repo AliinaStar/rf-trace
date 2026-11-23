@@ -18,37 +18,17 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 from kaggle_common import BUILD, ROOT, dirty, git, is_pushed, kaggle_user, render, write_kernel
 from rftrace.config import ConfigError, RunConfig, load_config
+from rftrace.pipeline import STAGES, StageCli  # noqa: F401 (StageCli: tests build fakes)
 
 REPO_URL = "github.com/AliinaStar/rf-trace"
 DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Kaggle credentials
 NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
 KAGGLE_VERSION = re.compile(r"^v(\d+)$")
-
-
-@dataclass(frozen=True)
-class StageCli:
-    module: str  # python -m <module> --config <file> --data-dir <dir>
-    out_folder: str  # data/<out_folder> it writes (docs/contracts.md)
-    gpu: bool
-
-
-# Stage code -> its CLI. Stage 1 (Marta, #8) reads Hugging Face itself; stage 6 updates results.
-STAGES: dict[str, StageCli] = {
-    "1": StageCli("rftrace.io", "raw", gpu=False),
-    "2": StageCli("rftrace.spectrogram", "frames", gpu=False),
-    "3": StageCli("rftrace.detect", "detections", gpu=True),
-    "4": StageCli("rftrace.track", "tracks", gpu=False),
-    "5": StageCli("rftrace.classify", "results", gpu=True),
-    "6": StageCli("rftrace.fingerprint", "results", gpu=True),
-    # The generator reads data/raw and writes a raw-format folder data/scenes/raw.
-    "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
-}
 
 
 def kernel_slug(run_id: str) -> str:

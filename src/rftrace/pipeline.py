@@ -1,0 +1,156 @@
+"""Run the chain stage by stage on one data folder (docs/workflow.md §2).
+
+    python -m rftrace.pipeline --data-dir data --config configs/a.yaml --config configs/b.yaml ...
+
+One run config per stage; each config's `stage` says which step it drives, so the order on the
+command line does not matter. The stages given must be consecutive (e.g. 2-6 when `raw/` is
+already there). Each stage stays a separate step: the pipeline runs
+`python -m <module> --config <config> --data-dir <dir>` exactly as the Kaggle stage kernel does,
+and the stage reads the folder of the one before it and writes its own. Nothing is passed in
+memory. The first stage that fails stops the run, and a rerun skips what is done, because every
+stage is idempotent per record_id. Run it from the repo root: stages read repo paths such as
+`configs/data_rfuav_subset.yaml`, as in the kernel.
+
+`STAGES` is the one map from stage code to CLI module; scripts/kaggle_run.py uses it too.
+"""
+
+import argparse
+import importlib.util
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from rftrace.config import ConfigError, RunConfig, load_config
+
+
+@dataclass(frozen=True)
+class StageCli:
+    module: str  # python -m <module> --config <file> --data-dir <dir>
+    out_folder: str  # data/<out_folder> it writes (docs/contracts.md)
+    gpu: bool  # whether its Kaggle kernel asks for a GPU
+
+
+# Stage code -> its CLI. Stage 1 reads Hugging Face itself; stage 6 updates results/ in place.
+STAGES: dict[str, StageCli] = {
+    "1": StageCli("rftrace.io", "raw", gpu=False),
+    "2": StageCli("rftrace.spectrogram", "frames", gpu=False),
+    "3": StageCli("rftrace.detect", "detections", gpu=True),
+    "4": StageCli("rftrace.track", "tracks", gpu=False),
+    "5": StageCli("rftrace.classify", "results", gpu=True),
+    "6": StageCli("rftrace.fingerprint", "results", gpu=True),
+    # The generator reads data/raw and writes a raw-format folder data/scenes/raw. It runs as a
+    # kernel of its own (scripts/kaggle_run.py --stage scenes), not as a step of the chain.
+    "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
+}
+# The stages the pipeline chains, in order; `scenes` is not one of them.
+CHAIN = ("1", "2", "3", "4", "5", "6")
+
+
+class PipelineError(ValueError):
+    """A set of configs the pipeline cannot run; the message says why."""
+
+
+@dataclass(frozen=True)
+class Step:
+    stage: str
+    config: Path
+    cli: StageCli
+
+    def argv(self, data_dir: Path) -> list[str]:
+        return [
+            sys.executable,
+            "-m",
+            self.cli.module,
+            "--config",
+            str(self.config),
+            "--data-dir",
+            str(data_dir),
+        ]
+
+
+def plan(configs: Sequence[tuple[Path, RunConfig]]) -> list[Step]:
+    """Steps in stage order; refuse duplicates, gaps, `e2e` configs and mixed smoke flags."""
+    by_stage: dict[str, Path] = {}
+    problems = []
+    for path, cfg in configs:
+        if cfg.stage not in CHAIN:
+            problems.append(f"{path}: stage {cfg.stage}; give one config per stage 1-6")
+        elif cfg.stage in by_stage:
+            problems.append(
+                f"{path}: a second config for stage {cfg.stage} ({by_stage[cfg.stage]})"
+            )
+        else:
+            by_stage[cfg.stage] = path
+    if len({cfg.smoke for _, cfg in configs}) > 1:
+        problems.append("smoke is true in some configs and false in others")
+    if problems:
+        raise PipelineError("\n".join(problems))
+    if not by_stage:
+        raise PipelineError("no configs given")
+
+    order = sorted(by_stage, key=int)
+    gaps = [s for s in map(str, range(int(order[0]), int(order[-1]) + 1)) if s not in by_stage]
+    if gaps:
+        raise PipelineError(f"no config for stage {', '.join(gaps)}; stages must be consecutive")
+    return [Step(s, by_stage[s], STAGES[s]) for s in order]
+
+
+def missing_modules(steps: Sequence[Step]) -> list[str]:
+    """Stage CLIs that are not installed (`<module>.__main__` cannot be found)."""
+    return [s.cli.module for s in steps if not _has_main(s.cli.module)]
+
+
+def _has_main(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(f"{module}.__main__") is not None
+    except ModuleNotFoundError:
+        return False
+
+
+Runner = Callable[[list[str]], int]
+
+
+def _subprocess(argv: list[str]) -> int:
+    return subprocess.run(argv).returncode
+
+
+def run(steps: Sequence[Step], data_dir: Path, runner: Runner = _subprocess) -> int:
+    """Run the steps in order; stop at the first one that fails and return its exit code."""
+    for i, step in enumerate(steps, start=1):
+        print(f"[pipeline] stage {step.stage} ({i}/{len(steps)}): {step.cli.module}", flush=True)
+        code = runner(step.argv(data_dir))
+        if code != 0:
+            print(f"[pipeline] stage {step.stage} exited {code}; stopped", file=sys.stderr)
+            return code
+    print(f"[pipeline] done: stages {steps[0].stage}-{steps[-1].stage} -> {data_dir}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m rftrace.pipeline", description=__doc__)
+    p.add_argument(
+        "--config",
+        type=Path,
+        action="append",
+        required=True,
+        help="run config of one stage; repeat it, one per stage",
+    )
+    p.add_argument("--data-dir", type=Path, required=True, help="root of the stage folders")
+    args = p.parse_args(argv)
+
+    try:
+        steps = plan([(path, load_config(path)) for path in args.config])
+    except (ConfigError, PipelineError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    missing = missing_modules(steps)
+    if missing:
+        print(f"stage CLIs not installed: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    return run(steps, args.data_dir)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
