@@ -8,3 +8,11 @@ seed: 0
 smoke: true
 read:
   subset: configs/data_rfuav_subset.yaml
+  threshold:                # the values of configs/chk_rfuav_threshold_boxes.yaml (measurement)
+    nfft: 512
+    pool_rows: 8
+    noise_percentile: 20
+    margin_db: 8.0
+    min_area_cells: 6
+    closing: 3
+    edge_mhz: 3.0

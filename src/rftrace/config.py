@@ -33,12 +33,31 @@ class _Schema(BaseModel):
 # Stages 1-3 are Marta's; their blocks hold only what is decided now and grow in her issues.
 
 
+class ThresholdSettings(_Schema):
+    """Stage 1: the rule that draws `labels.boxes` (docs/contracts.md, "Boxes for RFUAV")."""
+
+    nfft: int = Field(gt=0, description="FFT size of one row; 512 gives 195 kHz bins at 100 MS/s")
+    pool_rows: int = Field(
+        gt=0, le=4096, description="FFT rows averaged into one cell (41 us at 100 MS/s)"
+    )
+    noise_percentile: float = Field(
+        gt=0, lt=100, description="per-bin noise floor = this percentile over the recording"
+    )
+    margin_db: float = Field(gt=0, description="a cell is signal this far above its floor")
+    min_area_cells: int = Field(gt=0, description="smaller connected areas are dropped as noise")
+    closing: int = Field(
+        ge=1, description="binary closing (cells) joining a burst split by a weak row"
+    )
+    edge_mhz: float = Field(ge=0, description="skipped at each band edge (receiver filter edge)")
+
+
 class ReadSettings(_Schema):
-    """Stage 1: which RFUAV slices to read."""
+    """Stage 1: which RFUAV slices to read and how the boxes are drawn."""
 
     subset: str = Field(
         description="path to the subset config, e.g. configs/data_rfuav_subset.yaml"
     )
+    threshold: ThresholdSettings
 
 
 class StftSettings(_Schema):
