@@ -163,7 +163,7 @@ class ScenesSettings(_Schema):
     edge_margin_hz: float = Field(ge=0, description="Hz kept free at each band edge after a shift")
     power_ratio_db: Span = Field(description="dB below the reference source, for sources 2 and 3")
     snr_db: list[float] = Field(
-        min_length=1, description="dB; one level drawn per scene, noise vs the reference (D11)"
+        min_length=1, description="dB; one level drawn per scene, noise vs the reference (D12)"
     )
 
     @model_validator(mode="after")

@@ -21,7 +21,7 @@ What one source goes through (docs/contracts.md "Scene generator"):
   mean power is `r_k` dB below source 0's.
 - **noise**: complex white Gaussian noise added to the sum, at `snr_db` below the reference.
 
-Assumption (D11): power is the mean |x|^2 over a whole source recording, its own noise floor
+Assumption (D12): power is the mean |x|^2 over a whole source recording, its own noise floor
 included, and a scene's `snr_db` is the added noise relative to that power of source 0. It is
 a nominal level: the sources' own noise adds to it, and since the sources' own SNRs differ, the
 reference need not hold the strongest *drone signal*. An empty scene takes the reference power,

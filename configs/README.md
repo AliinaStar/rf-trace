@@ -39,7 +39,7 @@ settings that do nothing.
 | 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest frequency jump inside a track), `max_gap` (frames a track may miss) |
 | 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
 | 6 fingerprint | `fingerprint` | `level: model \| device`, default `model` (RFUAV has no device id) |
-| scene generator | `scenes` | `n_scenes` (`train`, `val`, `test`, all three); `duration_s` (s, scene length, at most the shortest source); `n_sources` (probability of 1, 2, 3 drones in a non-empty scene, sums to 1); `empty_share` (probability of a scene with no drone); `time_shift_s`, `freq_shift_hz`, `power_ratio_db` (`[min, max]`, drawn uniformly; `power_ratio_db` ≥ 0, below the reference source); `edge_margin_hz` (Hz kept free at each band edge); `snr_db` (list, one level drawn per scene, **(D11)**) |
+| scene generator | `scenes` | `n_scenes` (`train`, `val`, `test`, all three); `duration_s` (s, scene length, at most the shortest source); `n_sources` (probability of 1, 2, 3 drones in a non-empty scene, sums to 1); `empty_share` (probability of a scene with no drone); `time_shift_s`, `freq_shift_hz`, `power_ratio_db` (`[min, max]`, drawn uniformly; `power_ratio_db` ≥ 0, below the reference source); `edge_margin_hz` (Hz kept free at each band edge); `snr_db` (list, one level drawn per scene, **(D12)**) |
 
 The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
 
