@@ -120,7 +120,8 @@ recorded band is an error in whoever drew it.
   generator scenes: they tell which box belongs to which drone. For a real single-drone
   recording, every box has `gt_track_id = 0`.
 
-The raw file is never deleted after the spectrogram is made, because stage 6 returns to it.
+`raw/<record_id>.npy` is a cache: a kernel that needs the IQ rebuilds it with stage 1 and deletes
+it after use; `raw/<record_id>.json` is kept (see [roadmap D11](roadmap.md#decisions-waiting-on-data)).
 
 **Boxes for RFUAV.** RFUAV has no boxes for its raw recordings (ImageSet is `.jpg` only, and the
 Roboflow detection set is drawn on its own images, with no link to our recordings). So
