@@ -2,6 +2,7 @@
 
     uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy.yaml
     uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy.yaml --dry-run
+    uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0.yaml
 
 Validates the config, refuses unless HEAD is pushed and configs/, src/ and pyproject.toml are
 committed (the kernel installs rftrace from HEAD), renders kaggle/stage.py.j2 into
@@ -45,6 +46,8 @@ STAGES: dict[str, StageCli] = {
     "4": StageCli("rftrace.track", "tracks", gpu=False),
     "5": StageCli("rftrace.classify", "results", gpu=True),
     "6": StageCli("rftrace.fingerprint", "results", gpu=True),
+    # The generator reads data/raw and writes a raw-format folder data/scenes/raw.
+    "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
 }
 
 
@@ -139,7 +142,7 @@ def check(stage: str, config_path: str, root: Path | None = None) -> tuple[RunCo
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--stage", required=True, help="stage code, 1-6")
+    p.add_argument("--stage", required=True, help="stage code: 1-6 or scenes")
     p.add_argument("--config", required=True, help="repo-relative path of the run config")
     p.add_argument("--user", help="Kaggle user that owns the kernel; default: your Kaggle API user")
     p.add_argument("--dry-run", action="store_true", help="render only, do not push")

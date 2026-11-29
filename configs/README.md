@@ -6,7 +6,8 @@ without a committed config cannot be reproduced and does not count.
 
 Two kinds of files live here:
 
-- **Run configs** for the pipeline stages (`stage` `1`–`6` or `e2e`). Their schema is
+- **Run configs** for the pipeline stages (`stage` `1`–`6` or `e2e`) and the scene generator
+  (`stage: scenes`). Their schema is
   `rftrace.config.RunConfig`; `rftrace.config.load_config(path)` reads one and says what is
   wrong, one line per problem. `example_<stage>.yaml` shows one per stage, and a test loads every
   one of them.
@@ -20,25 +21,34 @@ Common block, in every run config:
 | field | what it is |
 |---|---|
 | `run_id` | `YYYY-MM-DD-<as\|mh>-<slug>`, the same rule as the journal (`docs/experiments/README.md`) |
-| `stage` | `1`–`6` for one stage, `e2e` for the whole chain |
+| `stage` | `1`–`6` for one stage, `scenes` for the scene generator, `e2e` for the whole chain |
 | `inputs` | exact data versions read, `name@version`, at least one: `rftrace-frames@v3`, or `kitofrank/RFUAV@<revision>` for the raw dataset |
-| `seed` | random seed, required (it changes results, so it has no default) |
+| `seed` | random seed, required (it changes results, so it has no default); for `scenes` it seeds every scene and is part of the scene id |
 | `smoke` | `true` for the smoke run (1 epoch, a handful of records) that comes before a full run; default `false`. How many records is `rftrace.runtime.SMOKE_RECORDS`, not a config field |
 | `question` | optional, one line: what this run checks; copied into the journal entry |
 
-Then **exactly** the block of the stage: one block for a stage run, all six for `e2e`. A block
-the stage does not read is an error, so a config never carries settings that do nothing.
+Then **exactly** the block of the stage: one block for a stage run (`scenes` for the generator), all six
+pipeline blocks for `e2e`. A block the stage does not read is an error, so a config never carries
+settings that do nothing.
 
 | stage | block | fields |
 |---|---|---|
 | 1 read | `read` | `subset`: path to the subset config (`configs/data_rfuav_subset.yaml`) |
 | 2 STFT | `stft` | `n_fft`, `hop_length` (≤ `n_fft`), `window: hann \| hamming \| blackman` (scipy names), `scale: dB`, `frame_duration` (s, default 0.010), `frame_overlap` (s, default 0.002, shorter than the frame) |
 | 3 detector | `detect` | `backend: oracle \| yolo`; with `yolo` also a `yolo` block: `weights`, `epochs`, `imgsz`, `batch_size`, `conf` (0..1, confidence threshold), `iou` (0..1, NMS IoU threshold) |
-| 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest frequency jump inside a track), `max_gap` (frames a track may miss) |
+| 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest centre distance from a box to the nearest box of a track's last frame), `max_gap` (frames a track may miss) |
 | 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
 | 6 fingerprint | `fingerprint` | `level: model \| device`, default `model` (RFUAV has no device id) |
+| scene generator | `scenes` | `n_scenes` (`train`, `val`, `test`, all three); `duration_s` (s, scene length, at most the shortest source); `n_sources` (probability of 1, 2, 3 drones in a non-empty scene, sums to 1); `empty_share` (probability of a scene with no drone); `time_shift_s`, `freq_shift_hz`, `power_ratio_db` (`[min, max]`, drawn uniformly; `power_ratio_db` ≥ 0, below the reference source); `edge_margin_hz` (Hz kept free at each band edge); `snr_db` (list, one level drawn per scene, **(D12)**) |
 
 The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
+
+**Tracker `max_df` per data source.** A starting point, not a tuned value; `idf1` on generator
+scenes decides it later.
+
+| data source | `max_df` | measured on | why |
+|---|---|---|---|
+| RFUAV, oracle boxes | about 15 MHz (`15000000`) | 3 YUNZHUO H16 records, `max_gap: 3` (review of #41) | H16 hops 2–14 MHz between bursts, so 2–5 MHz breaks one transmitter into 19–106 tracks; 30 MHz also joins the fixed thin lines at about 2406 and 2460 MHz to the chain. Other models are not checked yet |
 
 **No hidden defaults.** Settings that change results (STFT size, tracker limits, training
 settings) have no default and must be written out: the config is the record of the run, and a

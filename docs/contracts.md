@@ -120,7 +120,8 @@ recorded band is an error in whoever drew it.
   generator scenes: they tell which box belongs to which drone. For a real single-drone
   recording, every box has `gt_track_id = 0`.
 
-The raw file is never deleted after the spectrogram is made, because stage 6 returns to it.
+`raw/<record_id>.npy` is a cache: a kernel that needs the IQ rebuilds it with stage 1 and deletes
+it after use; `raw/<record_id>.json` is kept (see [roadmap D11](roadmap.md#decisions-waiting-on-data)).
 
 **Boxes for RFUAV.** RFUAV has no boxes for its raw recordings (ImageSet is `.jpg` only, and the
 Roboflow detection set is drawn on its own images, with no link to our recordings). So
@@ -258,6 +259,11 @@ data/tracks/<record_id>.json
 `t_start`, `t_end` and `n_frames` are stored, not derived. A track is rejected on read if it has
 no detections, if a detection has another `record_id`, if `detections` are not sorted by
 `t_start`, or if `[t_start, t_end]` does not cover every detection.
+
+Next to it, stage 4 writes `data/tracks/settings/<record_id>.json`, the `TrackSettings` the tracks
+were made with. It is stage 4's own record of what is done (a run with other settings redoes the
+record) and is not part of the seam: stage 5 reads only `tracks/*.json`, so the subfolder keeps
+it out of that list.
 
 `gaps` is the number of frames missing inside the track. A track with big gaps may be two
 transmitters glued together, so it is a candidate filter before stage 5.

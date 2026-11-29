@@ -34,7 +34,7 @@ def errors_of(tmp_path, data) -> list[str]:
 
 def test_there_is_an_example_per_stage():
     stages = {load_config(p).stage for p in EXAMPLES}
-    assert stages == {"1", "2", "3", "4", "5", "6", "e2e"}
+    assert stages == {"1", "2", "3", "4", "5", "6", "scenes", "e2e"}
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)
@@ -194,6 +194,53 @@ def test_top_level_must_be_a_mapping(tmp_path, text):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ConfigError, match="top level must be a mapping"):
         load_config(path)
+
+
+def scenes_cfg(**over):
+    block = {
+        "n_scenes": {"train": 2, "val": 1, "test": 1},
+        "duration_s": 0.2,
+        "n_sources": {1: 0.5, 2: 0.25, 3: 0.25},
+        "empty_share": 0.1,
+        "time_shift_s": [-0.8, 0.05],
+        "freq_shift_hz": [-2e7, 2e7],
+        "edge_margin_hz": 3e6,
+        "power_ratio_db": [0, 10],
+        "snr_db": [0, 10],
+    }
+    return base(stage="scenes", track=None, inputs=["rftrace-raw@v1"], scenes=block | over)
+
+
+def test_scenes_config_loads(tmp_path):
+    data = scenes_cfg()
+    del data["track"]
+    cfg = load_config(write(tmp_path, data))
+    assert cfg.stage == "scenes"
+    assert cfg.scenes.n_sources == {1: 0.5, 2: 0.25, 3: 0.25}
+    assert cfg.scenes.time_shift_s == (-0.8, 0.05)
+
+
+@pytest.mark.parametrize(
+    ("over", "message"),
+    [
+        ({"n_sources": {1: 0.5, 2: 0.4}}, "sum to"),
+        ({"n_sources": {4: 1.0}}, "less than or equal to 3"),
+        ({"time_shift_s": [0.1, -0.1]}, "min 0.1 > max -0.1"),
+        ({"power_ratio_db": [-3, 10]}, "min >= 0"),
+        ({"snr_db": []}, "at least 1 item"),
+        ({"n_scenes": {"train": 2, "test": 1}}, "n_scenes.val"),
+    ],
+)
+def test_scenes_block_is_checked(tmp_path, over, message):
+    data = scenes_cfg(**over)
+    del data["track"]
+    lines = errors_of(tmp_path, data)
+    assert any(message in line for line in lines), lines
+
+
+def test_scenes_block_is_not_read_by_a_pipeline_stage(tmp_path):
+    (line,) = errors_of(tmp_path, base(scenes=scenes_cfg()["scenes"]))
+    assert "block 'scenes' is not read by stage 4" in line
 
 
 def test_unknown_window_fails(tmp_path):
