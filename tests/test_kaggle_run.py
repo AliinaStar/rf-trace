@@ -156,6 +156,18 @@ def test_dry_run_renders_metadata_runner_and_run_record(tmp_path):
     assert run["kernel"] == f"someone/rftrace-{RUN_ID}" and run["config"] == "configs/trk_test.yaml"
 
 
+def test_kernel_puts_7zz_on_path_on_kaggle_only(tmp_path):
+    kernel_dir = build(tmp_path)
+    tree = ast.parse((kernel_dir / "runner.py").read_text(encoding="utf-8"))
+    assert "ensure_7zz" in {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert runner_constants(kernel_dir)["SEVENZIP_URL"].startswith("https://www.7-zip.org/")
+    (not_dry,) = [
+        n for n in tree.body if isinstance(n, ast.If) and ast.unparse(n.test) == "not DRY"
+    ]
+    calls = {ast.unparse(s.value) for s in not_dry.body if isinstance(s, ast.Expr)}
+    assert calls == {"install()", "ensure_7zz()"}
+
+
 def test_kernel_writes_outputs_and_a_valid_manifest(tmp_path, fake_stage):
     code, out = run_kernel(tmp_path, build(tmp_path), fake_stage)
     assert code == 0
@@ -256,3 +268,25 @@ def test_main_dry_run_does_not_push(repo_state, monkeypatch, tmp_path):
     kaggle_run.main(args)
     assert calls == []
     assert (tmp_path / "build" / RUN_ID / "runner.py").exists()
+
+
+@pytest.fixture
+def no_kaggle_user(monkeypatch, tmp_path):
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path / "no-kaggle"))
+
+
+def test_dry_run_needs_no_kaggle_user(repo_state, monkeypatch, tmp_path, no_kaggle_user):
+    repo, _ = repo_state
+    monkeypatch.setattr(kaggle_run, "ROOT", repo)
+    monkeypatch.setattr(kaggle_run, "BUILD", tmp_path / "build")
+    kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--dry-run"])
+    meta = json.loads((tmp_path / "build" / RUN_ID / "kernel-metadata.json").read_text("utf-8"))
+    assert meta["id"] == f"{kaggle_run.DRY_RUN_USER}/rftrace-{RUN_ID}"
+
+
+def test_push_still_needs_a_kaggle_user(repo_state, monkeypatch, no_kaggle_user):
+    repo, _ = repo_state
+    monkeypatch.setattr(kaggle_run, "ROOT", repo)
+    with pytest.raises(SystemExit, match="no Kaggle user"):
+        kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml"])

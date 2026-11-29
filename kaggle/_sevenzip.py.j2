@@ -1,0 +1,19 @@
+{#- Included by the kernel templates; they import io, os, shutil, sys, tarfile, urllib.request
+    and Path. Kept in one place so both kernels get the same 7-Zip. -#}
+# Kaggle's p7zip `7z` has no RAR codec, so rftrace looks for the official `7zz` first
+# (rftrace.io.fetch.sevenzip).
+SEVENZIP_URL = "https://www.7-zip.org/a/7z2604-linux-x64.tar.xz"
+
+
+def ensure_7zz() -> None:
+    """Put the official `7zz` on PATH (/tmp/bin) unless it is there already; Linux only."""
+    if sys.platform != "linux" or shutil.which("7zz"):
+        return
+    bin_dir = Path("/tmp/bin")
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(SEVENZIP_URL) as r:
+        data = r.read()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as tf:
+        tf.extract("7zz", bin_dir)
+    (bin_dir / "7zz").chmod(0o755)
+    os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"

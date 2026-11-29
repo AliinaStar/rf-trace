@@ -7,7 +7,8 @@
 Validates the config, refuses unless HEAD is pushed and configs/, src/ and pyproject.toml are
 committed (the kernel installs rftrace from HEAD), renders kaggle/stage.py.j2 into
 kaggle/_build/<run_id>/ and pushes it as the private kernel <user>/rftrace-<run_id>. --dry-run
-stops after rendering. Bring the result back with scripts/kaggle_pull.py <run_id>.
+stops after rendering and needs no Kaggle credentials. Bring the result back with
+scripts/kaggle_pull.py <run_id>.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from kaggle_common import BUILD, ROOT, dirty, git, is_pushed, kaggle_user, rende
 from rftrace.config import ConfigError, RunConfig, load_config
 
 REPO_URL = "github.com/AliinaStar/rf-trace"
+DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Kaggle credentials
 NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
 KAGGLE_VERSION = re.compile(r"^v(\d+)$")
@@ -151,7 +153,8 @@ def main(argv: list[str] | None = None) -> None:
         config = config.resolve().relative_to(ROOT)
     config_path = config.as_posix()
     cfg, commit = check(args.stage, config_path)
-    user = args.user or kaggle_user()
+    # A dry run pushes nothing, so it renders without Kaggle credentials (placeholder owner).
+    user = args.user or kaggle_user(default=DRY_RUN_USER if args.dry_run else None)
     try:
         kernel_dir = build(ROOT, config_path, cfg, args.stage, user, commit, BUILD)
     except ValueError as exc:

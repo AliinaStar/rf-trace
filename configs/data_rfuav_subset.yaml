@@ -10,8 +10,9 @@
 # - in_session models (a separate table): one recording cut in time with gaps. H16 has only 4 s,
 #   so its gaps are 0.5 s; `t` gives the part of a slice used, in seconds from its start.
 # - At most 6 slices per pack, the first ones present (a missing slice is skipped).
-# - Storage (D6): the raw slices are not copied into a Kaggle dataset; stage 1 downloads these
-#   files from Hugging Face at `revision`.
+# - Storage (D6, D11): the raw slices are not copied into a Kaggle dataset; stage 1 downloads these
+#   files from Hugging Face at `revision`. Its IQ output (~78 GB) is a cache in /tmp, rebuilt by
+#   every kernel that needs IQ; only raw/*.json is kept.
 source: kitofrank/RFUAV
 revision: d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
 slice_s: 1.0
@@ -19,6 +20,12 @@ max_slices_per_pack: 6
 slices_total: 98
 unpacked_gb: 78.4
 frames: {duration_ms: 10, overlap_ms: 2}   # D4, docs/contracts.md seam 2 -> 3
+# Smoke runs convert only these records (one small archive): the first sorted ids would be
+# DJI AVATA2 and download its whole archive for 3 slices.
+smoke_records:
+  - rfuav-yunzhuo-h16-s00047-pack1-00
+  - rfuav-yunzhuo-h16-s00047-pack2-00
+  - rfuav-yunzhuo-h16-s00047-pack2-01
 models:
   - model: DJI AVATA2
     archive: "DJI AVATA2.rar"

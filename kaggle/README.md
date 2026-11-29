@@ -33,12 +33,14 @@ uv run python scripts/journal.py
 pushed and `configs/`, `src/` and `pyproject.toml` are committed: the kernel installs `rftrace`
 from that SHA with the `GITHUB_TOKEN` secret (above). It renders `kaggle/_build/<run_id>/`
 (`runner.py`, `kernel-metadata.json`, `run.json`) and pushes the private kernel
-`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user.
+`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
+a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
 The run_id must keep the kernel name within 50 characters.
 
 The kernel:
 
-1. installs `rftrace` at the commit and writes `configs/` to `/tmp/repo`;
+1. installs `rftrace` at the commit, puts the official `7zz` on PATH (Kaggle's own `7z` cannot
+   read RAR; stage 1 unpacks RFUAV archives) and writes `configs/` to `/tmp/repo`;
 2. fetches each Kaggle input `[owner/]rftrace-<folder>@v<N>` at exactly version N
    (`kagglehub`, owner defaults to the kernel's user) and links it as `/tmp/data/<folder>`.
    A dataset `rftrace-<folder>` holds the files of `data/<folder>/`. Inputs with another version
