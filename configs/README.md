@@ -40,6 +40,13 @@ the stage does not read is an error, so a config never carries settings that do 
 
 The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
 
+**Tracker `max_df` per data source.** A starting point, not a tuned value; `idf1` on generator
+scenes decides it later.
+
+| data source | `max_df` | measured on | why |
+|---|---|---|---|
+| RFUAV, oracle boxes | about 15 MHz (`15000000`) | 3 YUNZHUO H16 records, `max_gap: 3` (review of #41) | H16 hops 2–14 MHz between bursts, so 2–5 MHz breaks one transmitter into 19–106 tracks; 30 MHz also joins the fixed thin lines at about 2406 and 2460 MHz to the chain. Other models are not checked yet |
+
 **No hidden defaults.** Settings that change results (STFT size, tracker limits, training
 settings) have no default and must be written out: the config is the record of the run, and a
 default changed in code later would change what an old config means. Defaults exist only where
