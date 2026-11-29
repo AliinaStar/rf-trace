@@ -164,20 +164,9 @@ def test_cli_runs_the_oracle_backend(tmp_path, capsys):
     assert "1 records, 1 detections" in capsys.readouterr().out
 
 
-def test_cli_does_not_run_yolo_yet(tmp_path):
-    config = _write_run(tmp_path)
-    cfg = yaml.safe_load(config.read_text(encoding="utf-8"))
-    cfg["detect"] = {
-        "backend": "yolo",
-        "yolo": {
-            "weights": "yolov8n.pt",
-            "epochs": 1,
-            "imgsz": 640,
-            "batch_size": 16,
-            "conf": 0.25,
-            "iou": 0.7,
-        },
-    }
-    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    with pytest.raises(SystemExit, match="not implemented"):
-        main(["--config", str(config), "--data-dir", str(tmp_path)])
+def test_cli_oracle_has_only_the_run_command(tmp_path):
+    _write_record(tmp_path / "d", "rec-a", [_box(0.002, 0.004)])
+    args = ["--config", str(_write_run(tmp_path)), "--data-dir", str(tmp_path / "d")]
+    with pytest.raises(SystemExit, match="no 'train' command"):
+        main(["train", *args])
+    assert main(["run", *args]) == 0

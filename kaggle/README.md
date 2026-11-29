@@ -39,7 +39,8 @@ The run_id must keep the kernel name within 50 characters.
 
 The kernel:
 
-1. installs `rftrace` at the commit, puts the official `7zz` on PATH (Kaggle's own `7z` cannot
+1. installs `rftrace[kaggle]` at the commit (the `kaggle` extra adds ultralytics; torch ships in
+   the image), puts the official `7zz` on PATH (Kaggle's own `7z` cannot
    read RAR; stage 1 unpacks RFUAV archives) and writes `configs/` to `/tmp/repo`;
 2. fetches each Kaggle input `[owner/]rftrace-<folder>@v<N>` at exactly version N
    (`kagglehub`, owner defaults to the kernel's user) and links it as `/tmp/data/<folder>`.
@@ -63,7 +64,9 @@ are not logged: the manifest is pulled and checked, no entry is written.
 - accept `--config <file> --data-dir <dir>`, read `<dir>/<input folder>/`, write
   `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
 - with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
-  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch;
+  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch. A stage that trains and
+  tests applies it per split, so every split is present (stage 3 yolo:
+  `rftrace.detect.yolo_data.pick_records`);
 - if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
 

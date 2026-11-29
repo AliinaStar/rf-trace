@@ -54,7 +54,7 @@ def install() -> None:
     token = UserSecretsClient().get_secret("GITHUB_TOKEN")
     url = f"git+https://x-access-token:{token}@{REPO_URL}@{COMMIT}"
     proc = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", f"rftrace @ {url}"],
+        [sys.executable, "-m", "pip", "install", "-q", f"rftrace[kaggle] @ {url}"],
         capture_output=True,
         text=True,
     )

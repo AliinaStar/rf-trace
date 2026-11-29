@@ -1,0 +1,22 @@
+# Stage 3, P1-4b (#30): YOLOv8n fine-tuned on the oracle boxes, the first detector baseline.
+# Run on Kaggle only: uv run python scripts/kaggle_run.py --stage 3 --config <this file>.
+# Smoke first: det_yolov8n_base_smoke.yaml.
+# Set the input versions to the dataset versions that exist when you run it; raw/ is read for
+# split, boxes and snr_db only (the .json files). Training settings are YOLO defaults, not tuned.
+run_id: 2026-11-30-mh-3-yolov8n-base
+stage: 3
+question: how well does a briefly trained YOLOv8n find the bursts the oracle boxes mark?
+inputs:
+  - rftrace-frames@v1
+  - rftrace-raw@v1
+seed: 0
+smoke: false
+detect:
+  backend: yolo
+  yolo:
+    weights: yolov8n.pt   # COCO-pretrained, downloaded by ultralytics in the kernel
+    epochs: 30            # the issue's short run: at most 30
+    imgsz: 640            # px, long side; frames are wider than tall
+    batch_size: 16
+    conf: 0.25            # kept boxes in detections/
+    iou: 0.7              # NMS
