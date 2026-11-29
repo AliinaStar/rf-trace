@@ -2,9 +2,13 @@
 
 Rendered by scripts/kaggle_run.py from kaggle/stage.py.j2; do not edit by hand.
 Installs rftrace at the commit (GITHUB_TOKEN secret, as kaggle/smoke_install.py), puts the
-official 7zz on PATH (stage 1 unpacks RFUAV .rar), lays configs/ out under /tmp/repo, links the input datasets at their exact versions into /tmp/data/<folder>,
+official 7zz on PATH (stage 1 unpacks RFUAV .rar), lays configs/ out under /tmp/repo, links the
+input datasets at their exact versions into /tmp/data/<folder>,
 runs `python -m {{ module }} --config {{ config }} --data-dir /tmp/data` and leaves in
 /kaggle/working: data/{{ out_folder }}/**, metrics.json, diagnostics/** and manifest.json.
+A stage that reads raw IQ (IQ_STEPS, D11) runs once per archive instead: stage 1 rebuilds that
+archive's data/raw/*.npy and .json in /tmp/data, the stage runs, the .npy is deleted; the output
+also keeps data/raw/*.json and diagnostics/iq_cache.csv (time and disk per archive).
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
 
@@ -16,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.request
 from datetime import UTC, datetime
@@ -33,6 +38,12 @@ OUT_FOLDER = {{ out_folder | py }}  # data/<OUT_FOLDER> is the stage's output, k
 INPUTS = {{ inputs | py }}  # config inputs, `name@version`, written to the manifest as given
 MOUNTS = {{ mounts | py }}  # Kaggle datasets: handle (owner/slug/versions/N), name, data folder
 FILES = {{ files | py }}  # repo-relative path -> text (configs/, pyproject.toml)
+# Raw IQ rebuilt per archive (D11): RAW_CONFIG is the stage 1 config it comes from, IQ_MODULE
+# stage 1's CLI; each step has the archive, its records and its own stage 1 config and subset
+# (files). Empty for a stage that reads no IQ.
+RAW_CONFIG = {{ raw_config | py }}
+IQ_MODULE = {{ iq_module | py }}
+IQ_STEPS = {{ iq_steps | py }}
 
 # Overridable only to try the kernel off Kaggle (tests). DRY: no install (rftrace comes from the
 # environment) and inputs are read from RFTRACE_RUNNER_INPUTS/<name> instead of kagglehub.
@@ -100,14 +111,87 @@ for mount in MOUNTS:
     # Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy.
     link(fetch(mount), DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
 
-t0 = time.time()
-proc = subprocess.run(
-    [sys.executable, "-m", MODULE, "--config", CONFIG, "--data-dir", str(DATA)],
-    cwd=REPO,
-    env={**os.environ, "RFTRACE_RUN_DIR": str(OUT)},
-)
-stage_seconds = round(time.time() - t0, 1)
-print(f"{MODULE} exited {proc.returncode} after {stage_seconds} s")
+def run_cli(module: str, config: str, run_dir: bool) -> tuple[int, float, int]:
+    """`python -m module --config config --data-dir DATA`: exit code, seconds, peak disk growth.
+
+    `run_dir`: the stage's metrics and diagnostics go to OUT. Stage 1 runs without, so nothing
+    it might write there mixes with the stage's own. Disk use of DATA is sampled every second.
+    """
+    env = {**os.environ, "RFTRACE_RUN_DIR": str(OUT)}
+    if not run_dir:
+        env.pop("RFTRACE_RUN_DIR")
+    base = shutil.disk_usage(DATA).used
+    peak = [base]
+    done = threading.Event()
+
+    def sample() -> None:
+        while not done.wait(1.0):
+            peak[0] = max(peak[0], shutil.disk_usage(DATA).used)
+
+    sampler = threading.Thread(target=sample, daemon=True)
+    sampler.start()
+    t0 = time.time()
+    proc = subprocess.run(
+        [sys.executable, "-m", module, "--config", config, "--data-dir", str(DATA)],
+        cwd=REPO,
+        env=env,
+    )
+    seconds = time.time() - t0
+    done.set()
+    sampler.join()
+    peak[0] = max(peak[0], shutil.disk_usage(DATA).used)
+    print(f"{module} --config {config} exited {proc.returncode} after {seconds:.1f} s")
+    return proc.returncode, seconds, peak[0] - base
+
+
+def gb(n: int) -> str:
+    return f"{n / 1e9:.2f}"
+
+
+seconds = {STAGE: 0.0}
+failed = ""  # what failed, for the final message
+if not IQ_STEPS:
+    exit_code, seconds[STAGE], _ = run_cli(MODULE, CONFIG, run_dir=True)
+else:
+    seconds["1"] = 0.0
+    exit_code = 0
+    raw = DATA / "raw"
+    rows = ["archive,records,stage1_s,stage_s,iq_gb,stage1_peak_gb,free_gb"]
+    for n, step in enumerate(IQ_STEPS, start=1):
+        for rel, text in step["files"].items():
+            path = REPO / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        print(f"IQ {n}/{len(IQ_STEPS)}: {step['archive']}, {len(step['records'])} records")
+        code, s1, peak = run_cli(IQ_MODULE, step["config"], run_dir=False)
+        seconds["1"] += s1
+        iq_bytes = sum(p.stat().st_size for p in raw.glob("*.npy"))
+        free = shutil.disk_usage(DATA).free
+        s2 = 0.0
+        if code != 0:
+            failed = f"stage 1 for {step['archive']!r}"
+        else:
+            code, s2, _ = run_cli(MODULE, CONFIG, run_dir=True)
+            seconds[STAGE] += s2
+            if code != 0:
+                failed = f"stage {STAGE} after {step['archive']!r}"
+        for npy in raw.glob("*.npy"):  # the IQ is a cache: free the disk for the next archive
+            npy.unlink()
+        rows.append(
+            f'"{step["archive"]}",{len(step["records"])},{s1:.1f},{s2:.1f},'
+            f"{gb(iq_bytes)},{gb(peak)},{gb(free)}"
+        )
+        if code != 0:
+            exit_code = code
+            break
+    diag_csv = OUT / "diagnostics" / "iq_cache.csv"
+    diag_csv.parent.mkdir(parents=True, exist_ok=True)
+    diag_csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    kept = OUT / "data" / "raw"  # meta and boxes of the rebuilt records, the rftrace-raw dataset
+    kept.mkdir(parents=True, exist_ok=True)
+    for meta in raw.glob("*.json"):
+        shutil.copy2(meta, kept / meta.name)
+seconds = {k: round(v, 1) for k, v in seconds.items()}
 
 produced = DATA / OUT_FOLDER
 if produced.is_dir():
@@ -118,7 +202,6 @@ from rftrace.manifest import Manifest, write_manifest  # noqa: E402
 from rftrace.runtime import DIAGNOSTICS_DIR, METRICS_FILE  # noqa: E402
 
 metrics_file = OUT / METRICS_FILE
-exit_code = proc.returncode
 try:
     metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.exists() else {}
 except ValueError as exc:  # the manifest is still written, without metrics
@@ -131,13 +214,14 @@ fields = dict(
     stage=STAGE,
     commit=COMMIT,
     config=CONFIG,
+    raw_config=RAW_CONFIG,
     inputs=INPUTS,
     seed=SEED,
     smoke=SMOKE,
     outputs=[],  # kernel output, not a dataset version; save one with `kaggle datasets version`
     metrics=metrics,
     diagnostics=diagnostics,
-    seconds={STAGE: stage_seconds},
+    seconds=seconds,
     started_at=started_at,
     ended_at=now(),
 )
@@ -150,4 +234,5 @@ except ValueError as exc:  # pydantic ValidationError: most likely metric names 
 write_manifest(OUT / "manifest.json", manifest)
 print(manifest.model_dump_json(indent=2))
 if exit_code != 0:
-    raise SystemExit(f"stage {STAGE} failed (exit {exit_code}); manifest.json is written")
+    what = failed or f"stage {STAGE}"
+    raise SystemExit(f"{what} failed (exit {exit_code}); manifest.json is written")
