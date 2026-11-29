@@ -11,6 +11,8 @@ from rftrace.contracts import (
     Labels,
     RawMeta,
     read_detections,
+    read_frames_meta,
+    read_raw_meta,
     write_frames_meta,
     write_raw_meta,
 )
@@ -181,3 +183,24 @@ def test_cli_does_not_run_yolo_yet(tmp_path):
     config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     with pytest.raises(SystemExit, match="not implemented"):
         main(["--config", str(config), "--data-dir", str(tmp_path)])
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURE_IDS = sorted(p.stem for p in (FIXTURES / "raw").glob("*.json"))
+
+
+@pytest.mark.skipif(not FIXTURE_IDS, reason="tests/fixtures/ comes with #49 (P1-2)")
+@pytest.mark.parametrize("record_id", FIXTURE_IDS)
+def test_oracle_on_the_fixture_equals_its_detections(record_id):
+    """#9: the oracle reproduces the fixture's detections.csv, which make_fixtures.py computes
+    with its own arithmetic (same seam 3 -> 4 rules, so equal up to float noise)."""
+    got = oracle_detections(
+        read_raw_meta(FIXTURES / "raw" / f"{record_id}.json"),
+        read_frames_meta(FIXTURES / "frames" / record_id / "meta.json"),
+    )
+    want = read_detections(FIXTURES / "detections" / f"{record_id}.csv")
+    assert len(got) == len(want)
+    for g, w in zip(got, want, strict=True):
+        for name, value in w.model_dump().items():
+            expected = pytest.approx(value) if isinstance(value, float) else value
+            assert getattr(g, name) == expected, name
