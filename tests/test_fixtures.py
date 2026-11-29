@@ -1,4 +1,9 @@
-"""Every fixture file loads into its contract model, and the seams agree with each other."""
+"""Every fixture file loads into its contract model, and the seams agree with each other.
+
+The fixture (scripts/make_fixtures.py, preset `small`) is ONE frame of 0.8 ms with 0.16 ms
+overlap, not the contract's 10 / 2 ms, to stay under 1 MB. The overlap between frames is not
+exercised here, and code that hard-codes 10 ms is not caught by these tests.
+"""
 
 from pathlib import Path
 
@@ -45,16 +50,20 @@ def test_every_file_loads(rid):
 
 
 def test_pixels_agree_with_hz_and_seconds(rid):
+    """Pixels are fractional (docs/contracts.md seam 3 -> 4), so they match Hz and s exactly,
+    and no box reaches past what the frame's picture shows."""
     fm = read_frames_meta(FIX / "frames" / rid / "meta.json")
     fs = read_raw_meta(FIX / "raw" / f"{rid}.json").sample_rate
     df = (fm.freq_max - fm.freq_min) / fm.n_fft
     dt = fm.hop_length / fs
+    width = np.asarray(Image.open(frame_path(FIX / "frames", rid, 0))).shape[1]
     for d in read_detections(FIX / "detections" / f"{rid}.csv"):
         t0 = d.frame_idx * (fm.frame_duration - fm.frame_overlap)
-        assert abs(fm.freq_max - d.y * df - d.f_high) <= df
-        assert abs(fm.freq_max - (d.y + d.h) * df - d.f_low) <= df
-        assert abs(t0 + d.x * dt - d.t_start) <= dt
-        assert abs(t0 + (d.x + d.w) * dt - d.t_end) <= dt
+        assert fm.freq_max - d.y * df == pytest.approx(d.f_high)
+        assert fm.freq_max - (d.y + d.h) * df == pytest.approx(d.f_low)
+        assert t0 + d.x * dt == pytest.approx(d.t_start)
+        assert t0 + (d.x + d.w) * dt == pytest.approx(d.t_end)
+        assert d.x + d.w <= width + 1e-9
 
 
 def test_track_and_results_match_detections(rid):

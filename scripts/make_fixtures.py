@@ -4,8 +4,15 @@ Reads data/raw/<SOURCE_ID>.{npy,json} (stage 1 output), cuts the first few ms, a
 raw, frames, detections, tracks and results in the contract layout.
 
 Frames and detections are computed here with simple local code, NOT with stage 2 / the oracle,
-so that "oracle on the fixture == fixture's detections.csv" (#9) checks something.
+so that "oracle on the fixture == fixture's detections.csv" (#9) checks something. The rules are
+the seam 3 -> 4 ones (docs/contracts.md): a box is cut to the time the frame's picture shows
+(`length // hop_length` columns), pixels are fractional, and a piece narrower than one column is
+not on the picture.
 Deterministic: no random numbers, fixed PNG and JSON settings.
+
+The default preset `small` is ONE frame of 0.8 ms with 0.16 ms overlap, not the contract's
+10 / 2 ms: that keeps all fixtures under 1 MB. So the overlap between frames is not exercised
+here, and code that hard-codes 10 ms is not caught by these fixtures.
 
     uv run python scripts/make_fixtures.py --data-dir D:\\rf-data
     uv run python scripts/make_fixtures.py --data-dir D:\\rf-data --preset chain --allow-large
@@ -53,11 +60,6 @@ PRESETS = {
 }
 
 
-def _r(v: float) -> float:
-    """Kill float noise before floor/ceil (872.0000000001 must not become 873)."""
-    return round(v, 6)
-
-
 def cut_boxes(boxes: list[Box], duration: float) -> list[Box]:
     """Boxes of the source recording clipped to [0, duration]; those outside are dropped."""
     out = []
@@ -95,36 +97,36 @@ def boxes_to_detections(
     record_id: str,
     frame_idx: int,
     t0: float,
-    frame_s: float,
     meta: FramesMeta,
     fs: float,
     cols: int,
 ) -> list[Detection]:
-    """Boxes clipped to one frame -> Detection rows (pixels and Hz). Own simple arithmetic."""
-    df = (meta.freq_max - meta.freq_min) / meta.n_fft
+    """Boxes clipped to one frame -> Detection rows (pixels and Hz). Own simple arithmetic.
+
+    The frame shows `cols` columns of `hop_length` samples, so it ends at
+    `t0 + cols * hop_length / fs`, which can be a little before `t0 + frame_duration`.
+    """
+    col_s = meta.hop_length / fs
+    shown_end = t0 + cols * col_s
+    row_hz = (meta.freq_max - meta.freq_min) / meta.n_fft
     out = []
     for b in boxes:
-        ts, te = max(b.t_start, t0), min(b.t_end, t0 + frame_s)
-        if te <= ts and not (b.t_start == b.t_end and t0 <= b.t_start < t0 + frame_s):
-            continue  # box does not touch this frame
-        x = math.floor(_r((ts - t0) * fs / meta.hop_length))
-        right = min(cols, math.ceil(_r((te - t0) * fs / meta.hop_length)))
-        y = math.floor(_r((meta.freq_max - b.f_high) / df))
-        bottom = math.ceil(_r((meta.freq_max - b.f_low) / df))
-        if right <= x or bottom <= y:
-            continue  # narrower than one pixel: invisible
+        ts, te = max(b.t_start, t0), min(b.t_end, shown_end)
+        f_low, f_high = max(b.f_low, meta.freq_min), min(b.f_high, meta.freq_max)
+        if (te - ts) / col_s < 1 or f_high <= f_low:
+            continue  # narrower than one column (or outside the band): not on the picture
         out.append(
             Detection(
                 record_id=record_id,
                 frame_idx=frame_idx,
                 t_start=ts,
                 t_end=te,
-                f_low=b.f_low,
-                f_high=b.f_high,
-                x=x,
-                y=y,
-                w=right - x,
-                h=bottom - y,
+                f_low=f_low,
+                f_high=f_high,
+                x=(ts - t0) / col_s,
+                y=(meta.freq_max - f_high) / row_hz,
+                w=(te - ts) / col_s,
+                h=(f_high - f_low) / row_hz,
                 confidence=1.0,
                 class_id=0,
             )
@@ -161,7 +163,7 @@ def main() -> None:
     meta = RawMeta(
         record_id=rid,
         source="rfuav",
-        receiver="usrp",
+        receiver=src_meta.receiver,
         sample_rate=fs,
         center_freq=src_meta.center_freq,
         duration=duration,
@@ -209,7 +211,7 @@ def main() -> None:
             frame_path(out / "frames", rid, idx), optimize=True, compress_level=9
         )
         t0 = idx * (frame_s - overlap_s)
-        detections += boxes_to_detections(boxes, rid, idx, t0, frame_s, fmeta, fs, cols)
+        detections += boxes_to_detections(boxes, rid, idx, t0, fmeta, fs, cols)
 
     # seam 3 -> 4
     (out / "detections").mkdir(exist_ok=True)
@@ -249,9 +251,9 @@ def main() -> None:
     )
     (out / "results").mkdir(exist_ok=True)
     write_results(out / "results" / f"{rid}.json", [result])
-    for p in sorted(out.rglob("*")):
-        if p.suffix in {".json", ".csv"}:
-            _end_with_newline(p)
+    for path in sorted(out.rglob("*")):
+        if path.suffix in {".json", ".csv"}:
+            _end_with_newline(path)
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"{rid}: {len(windows)} frames, {len(detections)} detections, {total / 1e6:.2f} MB")
     if total > MAX_BYTES and not args.allow_large:
