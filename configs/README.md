@@ -34,11 +34,18 @@ the stage does not read is an error, so a config never carries settings that do 
 | 1 read | `read` | `subset`: path to the subset config (`configs/data_rfuav_subset.yaml`) |
 | 2 STFT | `stft` | `n_fft`, `hop_length` (≤ `n_fft`), `window: hann \| hamming \| blackman` (scipy names), `scale: dB`, `frame_duration` (s, default 0.010), `frame_overlap` (s, default 0.002, shorter than the frame) |
 | 3 detector | `detect` | `backend: oracle \| yolo`; with `yolo` also a `yolo` block: `weights`, `epochs`, `imgsz`, `batch_size`, `conf` (0..1, confidence threshold), `iou` (0..1, NMS IoU threshold) |
-| 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest frequency jump inside a track), `max_gap` (frames a track may miss) |
+| 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest centre distance from a box to the nearest box of a track's last frame), `max_gap` (frames a track may miss) |
 | 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
 | 6 fingerprint | `fingerprint` | `level: model \| device`, default `model` (RFUAV has no device id) |
 
 The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
+
+**Tracker `max_df` per data source.** A starting point, not a tuned value; `idf1` on generator
+scenes decides it later.
+
+| data source | `max_df` | measured on | why |
+|---|---|---|---|
+| RFUAV, oracle boxes | about 15 MHz (`15000000`) | 3 YUNZHUO H16 records, `max_gap: 3` (review of #41) | H16 hops 2–14 MHz between bursts, so 2–5 MHz breaks one transmitter into 19–106 tracks; 30 MHz also joins the fixed thin lines at about 2406 and 2460 MHz to the chain. Other models are not checked yet |
 
 **No hidden defaults.** Settings that change results (STFT size, tracker limits, training
 settings) have no default and must be written out: the config is the record of the run, and a
