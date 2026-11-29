@@ -198,6 +198,8 @@ def chain_not_ready() -> str | None:
 def test_whole_chain_on_fixtures_writes_valid_results(tmp_path, monkeypatch):
     monkeypatch.chdir(ROOT)  # stage 5 reads configs/data_rfuav_subset.yaml
     monkeypatch.setenv("RFTRACE_RUN_DIR", str(tmp_path / "run"))  # weights, metrics: not in runs/
+    # Stage 5 refuses CPU training outside tests; its own CLI tests set the same flag (#43).
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
     data = tmp_path / "data"
     shutil.copytree(FIXTURES / "raw", data / "raw")
 
