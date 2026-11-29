@@ -179,6 +179,17 @@ def test_cli_refuses_a_missing_stage_cli_before_running_anything(tmp_path, monke
     assert "rftrace.no_such_stage" in capsys.readouterr().err
 
 
+def test_cli_refuses_to_run_outside_the_repo_root(tmp_path, monkeypatch, capsys):
+    configs = [str(write_config(tmp_path, "6"))]  # a stage whose CLI is on main
+    ran = []
+    monkeypatch.setattr(pipeline, "_subprocess", lambda argv: ran.append(argv) or 0)
+    monkeypatch.chdir(tmp_path)  # no configs/data_rfuav_subset.yaml here
+    args = ["--data-dir", str(tmp_path)] + [a for c in configs for a in ("--config", c)]
+    assert main(args) == 2
+    assert ran == []
+    assert "repo root" in capsys.readouterr().err
+
+
 def test_cli_reports_a_bad_config(tmp_path, capsys):
     bad = tmp_path / "bad.yaml"
     bad.write_text("stage: 6\n", encoding="utf-8")

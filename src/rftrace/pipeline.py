@@ -47,6 +47,8 @@ STAGES: dict[str, StageCli] = {
 }
 # The stages the pipeline chains, in order; `scenes` is not one of them.
 CHAIN = ("1", "2", "3", "4", "5", "6")
+# Stages read repo-relative paths; the run is refused when this file is not found from the cwd.
+REPO_MARKER = Path("configs/data_rfuav_subset.yaml")
 
 
 class PipelineError(ValueError):
@@ -158,6 +160,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if missing:
         print(f"stage CLIs not installed: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    if not REPO_MARKER.is_file():
+        # Checked before any stage runs, so a wrong folder does not fail halfway through.
+        print(f"{REPO_MARKER} not found: run the pipeline from the repo root", file=sys.stderr)
         return 2
     return run(steps, args.data_dir)
 
