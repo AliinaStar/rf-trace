@@ -99,15 +99,24 @@ def plan(configs: Sequence[tuple[Path, RunConfig]]) -> list[Step]:
 
 
 def missing_modules(steps: Sequence[Step]) -> list[str]:
-    """Stage CLIs that are not installed (`<module>.__main__` cannot be found)."""
+    """Stage CLIs that are not installed (`<module>.__main__` cannot be found).
+
+    Raises PipelineError if a stage package is there but one of its own imports is missing
+    (e.g. torch without the `cpu` extra): that is a missing dependency, not a missing stage.
+    """
     return [s.cli.module for s in steps if not _has_main(s.cli.module)]
 
 
 def _has_main(module: str) -> bool:
     try:
         return importlib.util.find_spec(f"{module}.__main__") is not None
-    except ModuleNotFoundError:
-        return False
+    except ModuleNotFoundError as exc:
+        # find_spec imports the parent packages; only a missing package of the stage itself
+        # means "no CLI", any other missing module is a dependency of an existing stage.
+        name = exc.name or ""
+        if name and (module == name or module.startswith(f"{name}.")):
+            return False
+        raise PipelineError(f"{module} is there but cannot be imported: {exc}") from exc
 
 
 Runner = Callable[[list[str]], int]
@@ -143,10 +152,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         steps = plan([(path, load_config(path)) for path in args.config])
+        missing = missing_modules(steps)
     except (ConfigError, PipelineError) as exc:
         print(exc, file=sys.stderr)
         return 2
-    missing = missing_modules(steps)
     if missing:
         print(f"stage CLIs not installed: {', '.join(missing)}", file=sys.stderr)
         return 2

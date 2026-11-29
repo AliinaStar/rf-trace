@@ -115,6 +115,17 @@ def test_missing_modules_names_stages_without_a_cli(monkeypatch):
     assert missing_modules(plan([as_pair("6")])) == []
 
 
+def test_missing_dependency_of_a_stage_is_not_a_missing_cli(tmp_path, monkeypatch):
+    pkg = tmp_path / "stage_with_bad_dep"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("import no_such_dependency_xyz\n", encoding="utf-8")
+    (pkg / "__main__.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setitem(STAGES, "3", StageCli("stage_with_bad_dep", "detections", gpu=False))
+    with pytest.raises(PipelineError, match="no_such_dependency_xyz"):
+        missing_modules(plan([as_pair("3")]))
+
+
 def test_stage6_stub_kernel_needs_no_gpu():
     assert STAGES["6"].gpu is False
 
@@ -200,7 +211,10 @@ CHAIN = ("2", "3", "4", "5", "6")
 def chain_not_ready() -> str | None:
     if not (FIXTURES / "raw").is_dir():
         return "tests/fixtures/raw/ is not there yet (P1-2, #7)"
-    missing = missing_modules(plan([as_pair(s) for s in CHAIN]))
+    try:
+        missing = missing_modules(plan([as_pair(s) for s in CHAIN]))
+    except PipelineError as exc:  # a stage is there but its dependency is not (e.g. torch)
+        return str(exc)
     if missing:
         return f"stage CLIs not merged yet: {', '.join(missing)}"
     return None
