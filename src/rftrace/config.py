@@ -1,8 +1,8 @@
 """Run config: the YAML that holds every setting of one run (configs/README.md explains fields).
 
 A config has a common block and exactly the stage block(s) its `stage` needs: one block for a
-stage run, all six for `e2e`. A block that the stage does not read is an error, so a config never
-carries settings that silently do nothing.
+stage run (or `scenes` for the scene generator), all six pipeline blocks for `e2e`. A block that the
+stage does not read is an error, so a config never carries settings that silently do nothing.
 
 Stage-specific settings that change results (STFT size, tracker limits, training settings) have
 no defaults: the config file is the record of the run, and a default changed later would change
@@ -152,12 +152,64 @@ class FingerprintSettings(_Schema):
     level: Literal["model", "device"] = "model"
 
 
+# --- Scene generator (not a pipeline stage; stage code `scenes`) ------------------------------
+
+Span = tuple[float, float]
+
+
+class SceneCounts(_Schema):
+    """How many scenes to make per split; every split is written out, 0 included."""
+
+    train: int = Field(ge=0)
+    val: int = Field(ge=0)
+    test: int = Field(ge=0)
+
+
+class ScenesSettings(_Schema):
+    """Scene generator: mix 1-3 raw recordings of one split (docs/contracts.md "Scene generator").
+
+    Ranges are `[min, max]` and drawn uniformly. The run's `seed` seeds every scene.
+    """
+
+    n_scenes: SceneCounts
+    duration_s: float = Field(gt=0, description="s, scene length; at most the shortest source")
+    n_sources: dict[Annotated[int, Field(ge=1, le=3)], Annotated[float, Field(ge=0)]] = Field(
+        description="probability of 1, 2 or 3 drones in a non-empty scene; sums to 1"
+    )
+    empty_share: float = Field(ge=0, le=1, description="probability of a scene with no drone")
+    time_shift_s: Span = Field(description="s; source sample i lands at i + shift * sample_rate")
+    freq_shift_hz: Span = Field(description="Hz; narrowed per source so its boxes stay in band")
+    edge_margin_hz: float = Field(ge=0, description="Hz kept free at each band edge after a shift")
+    power_ratio_db: Span = Field(description="dB below the reference source, for sources 2 and 3")
+    snr_db: list[float] = Field(
+        min_length=1, description="dB; one level drawn per scene, noise vs the reference (D12)"
+    )
+
+    @model_validator(mode="after")
+    def _ranges_are_sane(self) -> Self:
+        for name in ("time_shift_s", "freq_shift_hz", "power_ratio_db"):
+            low, high = getattr(self, name)
+            if low > high:
+                raise ValueError(f"{name}: min {low} > max {high}")
+        if self.power_ratio_db[0] < 0:
+            raise ValueError("power_ratio_db: the reference is the strongest source, so min >= 0")
+        if not self.n_sources:
+            raise ValueError("n_sources is empty")
+        if abs(sum(self.n_sources.values()) - 1) > 1e-6:
+            raise ValueError(f"n_sources probabilities sum to {sum(self.n_sources.values())}")
+        return self
+
+
 # --- The run config ----------------------------------------------------------------------------
 
-ConfigStage = Annotated[Literal["1", "2", "3", "4", "5", "6", "e2e"], BeforeValidator(stage_code)]
-BLOCKS = ("read", "stft", "detect", "track", "classify", "fingerprint")
+ConfigStage = Annotated[
+    Literal["1", "2", "3", "4", "5", "6", "scenes", "e2e"], BeforeValidator(stage_code)
+]
+BLOCKS = ("read", "stft", "detect", "track", "classify", "fingerprint")  # pipeline, in order
+ALL_BLOCKS = (*BLOCKS, "scenes")
 STAGE_BLOCKS: dict[str, tuple[str, ...]] = {
     **{str(i): (name,) for i, name in enumerate(BLOCKS, start=1)},
+    "scenes": ("scenes",),
     "e2e": BLOCKS,
 }
 
@@ -176,6 +228,7 @@ class RunConfig(_Schema):
     track: TrackSettings | None = None
     classify: ClassifySettings | None = None
     fingerprint: FingerprintSettings | None = None
+    scenes: ScenesSettings | None = None
 
     @model_validator(mode="after")
     def _blocks_match_the_stage(self) -> Self:
@@ -183,7 +236,7 @@ class RunConfig(_Schema):
         problems = [f"stage {self.stage} needs a {b!r} block" for b in needed if not self._has(b)]
         problems += [
             f"block {b!r} is not read by stage {self.stage}"
-            for b in BLOCKS
+            for b in ALL_BLOCKS
             if b not in needed and self._has(b)
         ]
         if problems:

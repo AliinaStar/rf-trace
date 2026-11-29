@@ -6,7 +6,8 @@ without a committed config cannot be reproduced and does not count.
 
 Two kinds of files live here:
 
-- **Run configs** for the pipeline stages (`stage` `1`–`6` or `e2e`). Their schema is
+- **Run configs** for the pipeline stages (`stage` `1`–`6` or `e2e`) and the scene generator
+  (`stage: scenes`). Their schema is
   `rftrace.config.RunConfig`; `rftrace.config.load_config(path)` reads one and says what is
   wrong, one line per problem. `example_<stage>.yaml` shows one per stage, and a test loads every
   one of them.
@@ -20,14 +21,15 @@ Common block, in every run config:
 | field | what it is |
 |---|---|
 | `run_id` | `YYYY-MM-DD-<as\|mh>-<slug>`, the same rule as the journal (`docs/experiments/README.md`) |
-| `stage` | `1`–`6` for one stage, `e2e` for the whole chain |
+| `stage` | `1`–`6` for one stage, `scenes` for the scene generator, `e2e` for the whole chain |
 | `inputs` | exact data versions read, `name@version`, at least one: `rftrace-frames@v3`, or `kitofrank/RFUAV@<revision>` for the raw dataset |
-| `seed` | random seed, required (it changes results, so it has no default) |
+| `seed` | random seed, required (it changes results, so it has no default); for `scenes` it seeds every scene and is part of the scene id |
 | `smoke` | `true` for the smoke run (1 epoch, a handful of records) that comes before a full run; default `false`. How many records is `rftrace.runtime.SMOKE_RECORDS`, not a config field |
 | `question` | optional, one line: what this run checks; copied into the journal entry |
 
-Then **exactly** the block of the stage: one block for a stage run, all six for `e2e`. A block
-the stage does not read is an error, so a config never carries settings that do nothing.
+Then **exactly** the block of the stage: one block for a stage run (`scenes` for the generator), all six
+pipeline blocks for `e2e`. A block the stage does not read is an error, so a config never carries
+settings that do nothing.
 
 | stage | block | fields |
 |---|---|---|
@@ -37,6 +39,7 @@ the stage does not read is an error, so a config never carries settings that do 
 | 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest centre distance from a box to the nearest box of a track's last frame), `max_gap` (frames a track may miss) |
 | 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
 | 6 fingerprint | `fingerprint` | `level: model \| device`, default `model` (RFUAV has no device id) |
+| scene generator | `scenes` | `n_scenes` (`train`, `val`, `test`, all three); `duration_s` (s, scene length, at most the shortest source); `n_sources` (probability of 1, 2, 3 drones in a non-empty scene, sums to 1); `empty_share` (probability of a scene with no drone); `time_shift_s`, `freq_shift_hz`, `power_ratio_db` (`[min, max]`, drawn uniformly; `power_ratio_db` ≥ 0, below the reference source); `edge_margin_hz` (Hz kept free at each band edge); `snr_db` (list, one level drawn per scene, **(D12)**) |
 
 The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
 
