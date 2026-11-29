@@ -90,6 +90,14 @@ def test_plan_refuses_an_e2e_config():
         plan([(EXAMPLE_E2E, RunConfig.model_validate(e2e))])
 
 
+def test_plan_refuses_the_generator_it_is_not_a_chain_stage():
+    path = ROOT / "configs" / "example_scenes.yaml"
+    cfg = RunConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    assert cfg.stage == "scenes" and "scenes" in STAGES  # the kernel runs it, the chain does not
+    with pytest.raises(PipelineError, match="one config per stage 1-6"):
+        plan([(path, cfg), as_pair("2")])
+
+
 def test_plan_refuses_mixed_smoke():
     with pytest.raises(PipelineError, match="smoke"):
         plan([as_pair("5", smoke=True), as_pair("6", smoke=False)])
