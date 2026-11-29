@@ -48,7 +48,9 @@ class StageCli:
     out_folder: str  # data/<out_folder> it writes (docs/contracts.md)
     gpu: bool
     # Reads data/raw/*.npy. The IQ is a cache (D11): the kernel rebuilds it with stage 1, one
-    # archive at a time, and runs the stage after each archive (iq_steps).
+    # archive at a time, and runs the stage after each archive (iq_steps). The stage must skip a
+    # done record without its .npy, and its metrics.json is overwritten per call: an evaluating
+    # stage must score all records (done ones included) on every call, so the last one counts.
     needs_iq: bool = False
 
 
@@ -127,6 +129,8 @@ def iq_steps(root: Path, raw_config: str, smoke: bool) -> list[dict]:
     """
     data = yaml.safe_load((root / raw_config).read_text(encoding="utf-8"))
     subset_path = data["read"]["subset"]
+    if not subset_path.startswith("configs/"):  # what check() makes sure is committed
+        raise ValueError(f"{raw_config}: keep read.subset under configs/, got {subset_path}")
     subset = yaml.safe_load((root / subset_path).read_text(encoding="utf-8"))
     dump = {"sort_keys": False, "allow_unicode": True}
     steps = []
@@ -173,7 +177,10 @@ def raw_plan(
             "drop the rftrace-raw input: the kernel rebuilds data/raw/ with stage 1 and keeps "
             "its .json in the output"
         )
-    return iq_steps(root, raw_config, cfg.smoke)
+    steps = iq_steps(root, raw_config, cfg.smoke)
+    if not steps:
+        raise ValueError(f"{raw_config}: its subset selects no records, so there is no IQ to read")
+    return steps
 
 
 def build(

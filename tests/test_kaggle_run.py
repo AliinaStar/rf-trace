@@ -488,12 +488,38 @@ def test_smoke_rebuilds_only_the_archives_of_the_smoke_records(tmp_path, fake_iq
     assert config["smoke"] is True and subset["smoke_records"] == SUBSET["smoke_records"]
 
 
-def test_smoke_without_a_list_takes_the_first_ids_like_stage_1():
-    subset = {k: v for k, v in SUBSET.items() if k != "smoke_records"}
-    assert kaggle_run.chosen_by_archive(subset, smoke=True) == {
-        "A.rar": IDS["A.rar"],
-        "B.rar": IDS["B.rar"][:1],
-    }
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("smoke", [True, False])
+def test_records_are_picked_as_stage_1_picks_them(tmp_path, monkeypatch, smoke, listed):
+    from rftrace.io import rfuav
+
+    subset = SUBSET if listed else {k: v for k, v in SUBSET.items() if k != "smoke_records"}
+    converted: dict[str, list[str]] = {}
+    monkeypatch.setattr(
+        rfuav,
+        "_convert_one",
+        lambda job, src, threshold, data_dir: converted.setdefault(job.archive, []).append(
+            job.record_id
+        ),
+    )
+    rfuav.convert(subset, None, tmp_path, smoke=smoke, fetch=lambda *args: None)
+    assert kaggle_run.chosen_by_archive(subset, smoke) == converted
+    if smoke and not listed:  # the first sorted ids of the whole subset
+        assert converted == {"A.rar": IDS["A.rar"], "B.rar": IDS["B.rar"][:1]}
+
+
+def test_a_subset_outside_configs_or_with_no_records_is_refused(tmp_path, fake_iq_stages):
+    repo = make_iq_repo(tmp_path / "repo")
+    cfg = kaggle_run.load_config(repo / "configs" / "stft_test.yaml")
+    read = repo / "configs" / "read_test.yaml"
+    args = (repo, "configs/stft_test.yaml", cfg, "2", "me", "c0ffee1", tmp_path / "b")
+    read.write_text(READ_CONFIG.replace("configs/subset_test.yaml", "elsewhere/subset.yaml"))
+    with pytest.raises(ValueError, match="keep read.subset under configs/"):
+        kaggle_run.build(*args, "configs/read_test.yaml")
+    read.write_text(READ_CONFIG)
+    (repo / "configs" / "subset_test.yaml").write_text(yaml.safe_dump({**SUBSET, "models": []}))
+    with pytest.raises(ValueError, match="selects no records"):
+        kaggle_run.build(*args, "configs/read_test.yaml")
 
 
 def test_real_subset_and_read_config_plan_every_slice_once():
@@ -542,7 +568,9 @@ def test_failed_stage_1_stops_the_kernel_before_the_stage(tmp_path, fake_iq_stag
     proc, out, events = run_iq_kernel(tmp_path, build_iq(tmp_path), fake_iq_stages, "fail1")
     assert proc.returncode != 0 and "stage 1 for 'B.rar' failed" in proc.stderr
     assert events[-1] == ["fetch", "B.rar"]  # the stage did not run on B
-    assert read_manifest(out / "manifest.json").raw_config == "configs/read_test.yaml"
+    m = read_manifest(out / "manifest.json")
+    assert m.raw_config == "configs/read_test.yaml" and set(m.seconds) == {"1", "2"}
+    assert not (out / "data" / "raw").exists()  # no rftrace-raw from a failed run
 
 
 def test_failed_stage_stops_after_its_archive_and_deletes_the_iq(tmp_path, fake_iq_stages):

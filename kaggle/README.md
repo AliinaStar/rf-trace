@@ -83,22 +83,25 @@ archive of the subset's `smoke_records`). For each archive, in subset order, the
 1. runs stage 1 (`python -m rftrace.io`, unchanged) on that archive's config into
    `/tmp/data/raw/`: download, unpack, `.npy` and `.json` per record;
 2. runs its own stage on `/tmp/data`. It sees the `.json` of every archive so far but the
-   `.npy` of this archive only, so it must skip a done record without opening its `.npy`;
+   `.npy` of this archive only, so it must skip a done record without opening its `.npy`.
+   `metrics.json` is rewritten on every call, so a stage that evaluates must score all records
+   each time (the last call counts);
 3. deletes `raw/*.npy`, then goes on with the next archive. A failure in either step stops the
    kernel (manifest still written).
 
-The output also keeps `data/raw/*.json` (save it as the `rftrace-raw` dataset: meta and boxes
-for the stages that read no IQ) and `diagnostics/iq_cache.csv`: per archive the records, stage 1
-and stage seconds, the IQ written (GB), the peak disk growth during stage 1 (download + unpack +
-IQ) and the free disk after it. `seconds` in the manifest has both `1` and the stage.
+The output also keeps `diagnostics/iq_cache.csv`: per archive the records, stage 1 and stage
+seconds, the IQ written (GB), the peak disk growth during stage 1 (download + unpack + IQ) and the
+free disk after it. On success it keeps `data/raw/*.json` too: save it as the `rftrace-raw`
+dataset (meta and boxes for the stages that read no IQ). `seconds` in the manifest has `1` and
+the stage (the stage only if it ran).
 
 Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
 next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now.
 
 The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
 `data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved
-as `rftrace-scenes`, the stages read it with `--data-dir data/scenes`. Open (D11): a
-`rftrace-raw` of `.json` only has no IQ for it, and a scene mixes recordings of several
+as `rftrace-scenes`, the stages read it with `--data-dir data/scenes`. Not solved yet: a
+`rftrace-raw` of `.json` only (D11) has no IQ for it, and a scene mixes recordings of several
 archives, so the per-archive rebuild above does not fit it as it is.
 
 ## Running a notebook
