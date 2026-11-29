@@ -115,6 +115,10 @@ def test_missing_modules_names_stages_without_a_cli(monkeypatch):
     assert missing_modules(plan([as_pair("6")])) == []
 
 
+def test_stage6_stub_kernel_needs_no_gpu():
+    assert STAGES["6"].gpu is False
+
+
 # --- run ---------------------------------------------------------------------------------------
 
 

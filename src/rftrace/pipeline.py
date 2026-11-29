@@ -39,7 +39,8 @@ STAGES: dict[str, StageCli] = {
     "3": StageCli("rftrace.detect", "detections", gpu=True),
     "4": StageCli("rftrace.track", "tracks", gpu=False),
     "5": StageCli("rftrace.classify", "results", gpu=True),
-    "6": StageCli("rftrace.fingerprint", "results", gpu=True),
+    # The stub runs no model; the real stage 6 (P2-7) may need a GPU again.
+    "6": StageCli("rftrace.fingerprint", "results", gpu=False),
     # The generator reads data/raw and writes a raw-format folder data/scenes/raw. It runs as a
     # kernel of its own (scripts/kaggle_run.py --stage scenes), not as a step of the chain.
     "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
