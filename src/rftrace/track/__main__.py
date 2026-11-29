@@ -2,17 +2,39 @@
 
     python -m rftrace.track --config configs/example_track.yaml --data-dir data
 
-Idempotent per record_id: a record whose tracks file exists is skipped. Each file is written to a
-temporary name and renamed, so a crash never leaves a half-written file that looks done.
+Idempotent per record_id and settings: a record is skipped only if its tracks file exists and
+`data/tracks/settings/<record_id>.json` holds the same `TrackSettings`, so a run with another
+`max_df` or `max_gap` redoes the record instead of keeping tracks of the old settings. The
+settings file sits in a subfolder because stage 5 reads every `tracks/*.json` as tracks. Each file
+is written to a temporary name and renamed, and the settings file is written last, so a crash
+never leaves a record that looks done.
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from rftrace.config import ConfigError, load_config
+from pydantic import ValidationError
+
+from rftrace.config import ConfigError, TrackSettings, load_config
 from rftrace.contracts import read_detections, write_tracks
 from rftrace.track.greedy import track
+
+
+def _write(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def _is_done(out: Path, settings_path: Path, settings: TrackSettings) -> bool:
+    """True if `out` exists and was made with exactly these settings (a stale one is redone)."""
+    if not (out.exists() and settings_path.exists()):
+        return False
+    try:
+        return TrackSettings.model_validate_json(settings_path.read_bytes()) == settings
+    except ValidationError:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,12 +60,15 @@ def main(argv: list[str] | None = None) -> int:
     if not det_dir.is_dir():
         print(f"{det_dir}: no such folder", file=sys.stderr)
         return 1
-    out_dir.mkdir(parents=True, exist_ok=True)
+    settings_dir = out_dir / "settings"
+    settings_dir.mkdir(parents=True, exist_ok=True)
+    settings_json = cfg.track.model_dump_json(indent=2).encode()
 
     written = skipped = 0
     for csv_path in sorted(det_dir.glob("*.csv")):
         out = out_dir / f"{csv_path.stem}.json"
-        if out.exists():
+        settings_path = settings_dir / f"{csv_path.stem}.json"
+        if _is_done(out, settings_path, cfg.track):
             skipped += 1
             continue
         detections = read_detections(csv_path)
@@ -51,11 +76,13 @@ def main(argv: list[str] | None = None) -> int:
             msg = f"{csv_path}: rows with a record_id other than {csv_path.stem!r}"
             print(msg, file=sys.stderr)
             return 1
+        settings_path.unlink(missing_ok=True)  # old settings must not vouch for new tracks
         tmp = out.with_name(out.name + ".tmp")
         write_tracks(tmp, track(detections, cfg.track))
         tmp.replace(out)
+        _write(settings_path, settings_json)  # last: marks the record done
         written += 1
-    print(f"tracks: {written} written, {skipped} skipped (exist) -> {out_dir}")
+    print(f"tracks: {written} written, {skipped} skipped (same settings) -> {out_dir}")
     return 0
 
 

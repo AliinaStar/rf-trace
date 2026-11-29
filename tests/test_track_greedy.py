@@ -149,13 +149,16 @@ def make_data(tmp_path: Path) -> Path:
 def test_cli_writes_one_tracks_file_per_record(tmp_path, capsys):
     data = make_data(tmp_path)
     assert main(["--config", str(CONFIG), "--data-dir", str(data)]) == 0
-    assert sorted(p.name for p in (data / "tracks").iterdir()) == [f"{RID}.json", "rec-empty.json"]
+    tracks = sorted(p.name for p in (data / "tracks").glob("*.json"))
+    assert tracks == [f"{RID}.json", "rec-empty.json"]
+    settings = sorted(p.name for p in (data / "tracks" / "settings").iterdir())
+    assert settings == tracks  # stage 5 globs tracks/*.json, so settings live in a subfolder
     assert len(read_tracks(data / "tracks" / f"{RID}.json")) == 2
     assert read_tracks(data / "tracks" / "rec-empty.json") == []
     assert "2 written, 0 skipped" in capsys.readouterr().out
 
 
-def test_cli_rerun_skips_records_with_output(tmp_path, capsys):
+def test_cli_rerun_skips_records_with_the_same_settings(tmp_path, capsys):
     data = make_data(tmp_path)
     main(["--config", str(CONFIG), "--data-dir", str(data)])
     out = data / "tracks" / f"{RID}.json"
@@ -165,6 +168,35 @@ def test_cli_rerun_skips_records_with_output(tmp_path, capsys):
     assert main(["--config", str(CONFIG), "--data-dir", str(data)]) == 0
     assert out.read_text(encoding="utf-8") == "[]"
     assert (data / "tracks" / "rec-empty.json").exists()
+    assert "1 written, 1 skipped" in capsys.readouterr().out
+
+
+def write_config(tmp_path: Path, max_df: int) -> Path:
+    text = CONFIG.read_text(encoding="utf-8")
+    assert "max_df: 2000000" in text
+    cfg = tmp_path / "track.yaml"
+    cfg.write_text(text.replace("max_df: 2000000", f"max_df: {max_df}"), encoding="utf-8")
+    return cfg
+
+
+def test_cli_redoes_a_record_made_with_other_settings(tmp_path, capsys):
+    data = make_data(tmp_path)
+    main(["--config", str(CONFIG), "--data-dir", str(data)])
+    out = data / "tracks" / f"{RID}.json"
+    out.write_text("[]", encoding="utf-8")  # stands for tracks of the old settings
+    capsys.readouterr()
+    wide = write_config(tmp_path, max_df=100_000_000)  # wide enough to join both signals
+    assert main(["--config", str(wide), "--data-dir", str(data)]) == 0
+    assert len(read_tracks(out)) == 1
+    assert "2 written, 0 skipped" in capsys.readouterr().out
+
+
+def test_cli_redoes_a_record_without_settings_file(tmp_path, capsys):
+    data = make_data(tmp_path)
+    main(["--config", str(CONFIG), "--data-dir", str(data)])
+    (data / "tracks" / "settings" / f"{RID}.json").unlink()  # a crash before it was written
+    capsys.readouterr()
+    assert main(["--config", str(CONFIG), "--data-dir", str(data)]) == 0
     assert "1 written, 1 skipped" in capsys.readouterr().out
 
 

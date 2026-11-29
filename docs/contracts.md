@@ -257,6 +257,11 @@ data/tracks/<record_id>.json
 no detections, if a detection has another `record_id`, if `detections` are not sorted by
 `t_start`, or if `[t_start, t_end]` does not cover every detection.
 
+Next to it, stage 4 writes `data/tracks/settings/<record_id>.json`, the `TrackSettings` the tracks
+were made with. It is stage 4's own record of what is done (a run with other settings redoes the
+record) and is not part of the seam: stage 5 reads only `tracks/*.json`, so the subfolder keeps
+it out of that list.
+
 `gaps` is the number of frames missing inside the track. A track with big gaps may be two
 transmitters glued together, so it is a candidate filter before stage 5.
 
