@@ -130,11 +130,13 @@ def test_only_kaggle_versions_are_mounted_owner_defaults_to_user():
     inputs = ["rftrace-detections@v2", "marta/rftrace-frames@v1", "kitofrank/RFUAV@d9186"]
     assert kaggle_run.mounts(inputs, "me") == [
         {
+            "kind": "dataset",
             "handle": "me/rftrace-detections/versions/2",
             "name": "rftrace-detections",
             "folder": "detections",
         },
         {
+            "kind": "dataset",
             "handle": "marta/rftrace-frames/versions/1",
             "name": "marta/rftrace-frames",
             "folder": "frames",
@@ -741,3 +743,59 @@ def test_kernel_finds_the_folder_inside_a_whole_kernel_output_dataset(tmp_path, 
     assert code == 0
     kept = sorted(p.name for p in (out / "data" / "tracks").iterdir())
     assert kept == ["r1.json", "r2.json", "r3.json"]
+
+
+def test_a_kernel_output_input_is_attached_as_a_kernel_source(tmp_path):
+    inputs = ["me/rftrace-2026-12-01-mh-2-stft@k1", "rftrace-raw@v2"]
+    assert [(m["kind"], m["handle"]) for m in kaggle_run.mounts(inputs, "me")] == [
+        ("dataset", "me/rftrace-raw/versions/2"),  # datasets first
+        ("kernel", "me/rftrace-2026-12-01-mh-2-stft/versions/1"),
+    ]
+    repo = make_repo(tmp_path / "repo")
+    cfg_path = repo / "configs" / "trk_test.yaml"
+    text = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(
+        text.replace("  - marta/rftrace-frames@v1\n", "  - me/rftrace-2026-12-01-mh-2-stft@k1\n"),
+        encoding="utf-8",
+    )
+    cfg = kaggle_run.load_config(cfg_path)
+    kernel_dir = kaggle_run.build(
+        repo, "configs/trk_test.yaml", cfg, "4", "me", "abc1234", tmp_path / "build"
+    )
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["kernel_sources"] == ["me/rftrace-2026-12-01-mh-2-stft"]
+    assert "me/rftrace-2026-12-01-mh-2-stft" not in meta["dataset_sources"]
+
+
+def test_kernel_links_every_folder_of_a_kernel_output_no_dataset_gave(tmp_path, fake_stage):
+    repo = make_repo(tmp_path / "repo")
+    cfg_path = repo / "configs" / "trk_test.yaml"
+    text = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(text.replace("  - rftrace-detections@v2\n", "  - me/stage3-out@k2\n"))
+    cfg = kaggle_run.load_config(cfg_path)
+    kernel_dir = kaggle_run.build(
+        repo, "configs/trk_test.yaml", cfg, "4", "me", "abc1234", tmp_path / "build"
+    )
+    out_dir = tmp_path / "inputs" / "me" / "stage3-out" / "data"
+    for rid in ["r2", "r1"]:
+        (out_dir / "detections").mkdir(parents=True, exist_ok=True)
+        (out_dir / "detections" / f"{rid}.csv").write_text("x\n", encoding="utf-8")
+    (out_dir / "frames").mkdir()  # marta/rftrace-frames@v1 gives data/frames: this one is skipped
+    (tmp_path / "inputs" / "marta" / "rftrace-frames").mkdir(parents=True)
+    (tmp_path / "inputs" / "marta" / "rftrace-frames" / "from-dataset").write_text("")
+    env = {
+        **os.environ,
+        "RFTRACE_RUNNER_DRY": "1",
+        "RFTRACE_RUNNER_REPO": str(tmp_path / "krepo"),
+        "RFTRACE_RUNNER_DATA": str(tmp_path / "kdata"),
+        "RFTRACE_RUNNER_OUT": str(tmp_path / "working"),
+        "RFTRACE_RUNNER_INPUTS": str(tmp_path / "inputs"),
+        "PYTHONPATH": os.pathsep.join([str(fake_stage), os.environ.get("PYTHONPATH", "")]),
+    }
+    proc = subprocess.run(
+        [sys.executable, str(kernel_dir / "runner.py")], env=env, capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    kept = sorted(p.name for p in (tmp_path / "working" / "data" / "tracks").iterdir())
+    assert kept == ["r1.json", "r2.json"]
+    assert (tmp_path / "kdata" / "frames" / "from-dataset").exists()

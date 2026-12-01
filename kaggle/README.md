@@ -107,10 +107,14 @@ the stage (the stage only if it ran).
 
 Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
 next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now. A big output (the
-frames of the whole subset, ~10 GB) is too slow to pull through a laptop (`kaggle kernels output`
-fetches file by file): make a dataset from the kernel's output in the Kaggle UI (Output → New
-Dataset) and name it `rftrace-<folder>-<suffix>`, e.g. `rftrace-frames-full`. It fills
-`data/<folder>`, and the kernel finds the files under `data/<folder>/` inside it.
+frames of the whole subset, ~10 GB, 12 000+ files) is too slow to pull through a laptop
+(`kaggle kernels output` fetches file by file), and the Kaggle UI's "New Dataset" from an output
+offers only its first 500 files. So the next stage reads the kernel's output directly: list it
+in the config's `inputs` as `[owner/]<kernel slug>@k<version>` (e.g.
+`martahr/rftrace-2026-12-01-mh-2-stft-512@k1`). `kaggle_run.py` attaches it as a
+`kernel_sources` entry, and the kernel links every `data/<folder>/` of that output that no
+dataset input already gave (datasets win). A dataset made from a whole output is read too: it is
+named `rftrace-<folder>-<suffix>` and the files are taken from `data/<folder>/` inside it.
 
 The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
 `data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved

@@ -41,7 +41,8 @@ REPO_URL = "github.com/AliinaStar/rf-trace"
 DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Kaggle credentials
 NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
-KAGGLE_VERSION = re.compile(r"^v(\d+)$")
+KAGGLE_VERSION = re.compile(r"^v(\d+)$")  # a dataset version
+KERNEL_VERSION = re.compile(r"^k(\d+)$")  # a kernel output version: `owner/slug@k<N>`
 # data/<folder> names the stages write (plus raw, which stage 1 and the IQ kernels write).
 STAGE_FOLDERS = frozenset({"raw", "frames", "detections", "tracks", "results", "scenes"})
 SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the commit a kernel runs
@@ -76,24 +77,31 @@ def data_folder(slug: str) -> str:
 
 
 def mounts(inputs: list[str], user: str) -> list[dict]:
-    """Kaggle datasets among the inputs: `[owner/]name@v<N>`, owner defaulting to the user.
+    """Kaggle inputs, datasets first: `[owner/]name@v<N>` and kernel outputs `[owner/]slug@k<N>`,
+    owner defaulting to the user.
 
-    Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there. Inputs with
-    another version (e.g. `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
+    Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there. A kernel
+    output (too big to pass through a laptop, e.g. the frames of the whole subset) gives every
+    `data/<folder>/` it has that no dataset gave. Inputs with another version (e.g.
+    `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
     """
-    out = []
+    datasets, kernels = [], []
     for spec in inputs:
         name, version = spec.rsplit("@", 1)
+        owner, _, slug = name.rpartition("/")
+        if match := KERNEL_VERSION.match(version):
+            handle = f"{owner or user}/{slug}/versions/{match[1]}"
+            kernels.append({"kind": "kernel", "handle": handle, "name": name, "folder": None})
+            continue
         match = KAGGLE_VERSION.match(version)
         if not match:
             continue
-        owner, _, slug = name.rpartition("/")
         handle = f"{owner or user}/{slug}/versions/{match[1]}"
         folder = data_folder(slug)
-        if any(m["folder"] == folder for m in out):
+        if any(m["folder"] == folder for m in datasets):
             raise ValueError(f"two inputs for data/{folder}: {spec} and an earlier one")
-        out.append({"handle": handle, "name": name, "folder": folder})
-    return out
+        datasets.append({"kind": "dataset", "handle": handle, "name": name, "folder": folder})
+    return datasets + kernels
 
 
 def dataset_sources(user: str, mount_list: list[dict]) -> list[str]:
@@ -103,8 +111,13 @@ def dataset_sources(user: str, mount_list: list[dict]) -> list[str]:
     non-interactive sessions"), so they go into kernel-metadata.json. Kaggle attaches the latest
     version; `fetch` in the kernel then asks for the exact version of the config.
     """
-    inputs = [m["handle"].split("/versions/")[0] for m in mount_list]
+    inputs = [m["handle"].split("/versions/")[0] for m in mount_list if m["kind"] == "dataset"]
     return [f"{user}/{SRC_DATASET}", *inputs]
+
+
+def kernel_sources(mount_list: list[dict]) -> list[str]:
+    """Kernel outputs to attach (`owner/slug`), for the same reason as `dataset_sources`."""
+    return [m["handle"].split("/versions/")[0] for m in mount_list if m["kind"] == "kernel"]
 
 
 def chosen_by_archive(subset: dict, smoke: bool) -> dict[str, list[str]]:
@@ -240,6 +253,7 @@ def build(
         kernel,
         gpu=kernel_gpu(stage, cfg),
         dataset_sources=dataset_sources(user, kernel_mounts),
+        kernel_sources=kernel_sources(kernel_mounts),
     )
     run = {
         "run_id": cfg.run_id,
