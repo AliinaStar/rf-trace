@@ -1,0 +1,28 @@
+{
+  "record_id": "fixture-h16",
+  "source": "rfuav",
+  "receiver": "usrp",
+  "sample_rate": 100000000.0,
+  "center_freq": 2440000000.0,
+  "duration": 0.0008,
+  "snr_db": 22.0,
+  "session_id": "rfuav-yunzhuo-h16-s00047",
+  "split": "train",
+  "labels": {
+    "model": "YUNZHUO H16",
+    "device": null,
+    "boxes": [
+      {
+        "t_start": 0.00024576000000000003,
+        "t_end": 0.0008,
+        "f_low": 2443320312.5,
+        "f_high": 2452890625.0,
+        "model": "YUNZHUO H16",
+        "source_record": "fixture-h16",
+        "gt_track_id": 0
+      }
+    ],
+    "sources": [],
+    "mix": {}
+  }
+}

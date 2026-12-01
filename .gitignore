@@ -27,3 +27,5 @@ kaggle/_build/
 # Secrets
 .env
 kaggle.json
+
+!tests/fixtures/raw/*.npy
