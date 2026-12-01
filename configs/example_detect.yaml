@@ -5,6 +5,7 @@ stage: 3
 question: does YOLO find the bursts the threshold drew?
 inputs:
   - rftrace-frames@v1
+  - rftrace-raw@v1   # split and oracle boxes (the .json files)
 seed: 0
 smoke: true
 detect:

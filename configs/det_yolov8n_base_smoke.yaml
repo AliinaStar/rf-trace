@@ -1,0 +1,22 @@
+# Stage 3, P1-4b (#30): YOLOv8n fine-tuned on the oracle boxes, the first detector baseline.
+# Run on Kaggle only: uv run python scripts/kaggle_run.py --stage 3 --config <this file>.
+# Smoke run of det_yolov8n_base.yaml: 1 epoch, SMOKE_RECORDS records per split.
+# Set the input versions to the dataset versions that exist when you run it; raw/ is read for
+# split, boxes and snr_db only (the .json files). Training settings are YOLO defaults, not tuned.
+run_id: 2026-11-30-mh-3-yolov8n-base-smoke
+stage: 3
+question: does stage 3 yolo train, predict and evaluate end to end on Kaggle?
+inputs:
+  - rftrace-frames@v1
+  - rftrace-raw@v1
+seed: 0
+smoke: true
+detect:
+  backend: yolo
+  yolo:
+    weights: yolov8n.pt   # COCO-pretrained, downloaded by ultralytics in the kernel
+    epochs: 30            # as the full run; smoke: true trains 1 epoch whatever this says
+    imgsz: 640            # px, long side; frames are wider than tall
+    batch_size: 16
+    conf: 0.25            # kept boxes in detections/
+    iou: 0.7              # NMS

@@ -1,0 +1,352 @@
+"""Stage 3, backend `yolo` (P1-4b, #30): YOLO trained on the oracle boxes. The CLI part.
+
+This module touches disk and runs ultralytics; the box maths is in `yolo_data` (pure).
+ultralytics (and torch) are imported inside the functions that need them, so the stage 3 CLI
+and the oracle backend work without them (CI has no torch).
+
+Inputs: `<data-dir>/frames/<record_id>/` (stage 2) and `<data-dir>/raw/<record_id>.json`
+(split, oracle boxes, snr_db; the `.json` only). Output: `<data-dir>/detections/<record_id>.csv`
+for every record with frames, all splits (stage 4 tracks them all).
+
+- `train`: frames and oracle boxes as a YOLO dataset in a temporary folder (split by
+  recording, as raw/ says), YOLO fine-tuned from `yolo.weights`. The best weights go to
+  `<run dir>/weights/yolo.pt` (Kaggle: `RFTRACE_RUN_DIR`, kept in the kernel output) or
+  `runs/<run_id>/weights/yolo.pt`. Refuses to train without CUDA (training runs on Kaggle).
+  The frequency shift of docs/contracts.md (at least +-20 MHz, train only) is YOLO's
+  `translate`, sized from the band and the frame's shape (`yolo_data.shift_fraction`).
+- `predict`: one `Detection` per kept box (`yolo.conf`, NMS at `yolo.iou`).
+- `evaluate`: `map50` (ultralytics val on one split, test by default) via `write_metrics`;
+  diagnostics `diagnostics/detect_<split>.json`: precision, recall, mAP@0.5:0.95, mAP per
+  class, and the missed and false boxes of the written detections against the oracle boxes,
+  overall and per SNR.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from collections import defaultdict
+from collections.abc import Sequence
+from pathlib import Path
+
+import yaml
+
+from rftrace.config import RunConfig, YoloSettings
+from rftrace.contracts import (
+    Detection,
+    FramesMeta,
+    RawMeta,
+    frame_path,
+    read_detections,
+    read_frames_meta,
+    read_raw_meta,
+    write_detections,
+)
+from rftrace.detect.oracle import oracle_detections
+from rftrace.detect.yolo_data import (
+    CLASS_NAMES,
+    SPLITS,
+    BoxCounts,
+    geometry,
+    label_lines,
+    match_record,
+    pick_records,
+    shift_fraction,
+    to_detections,
+)
+from rftrace.runtime import diagnostics_dir, run_dir, write_metrics
+
+WEIGHTS_FILE = "yolo.pt"
+# Training on the laptop is against the project rules (CLAUDE.md); tests may set it to 1.
+ALLOW_CPU_ENV = "RFTRACE_ALLOW_CPU_TRAINING"
+PREDICT_BATCH = 32  # frames per ultralytics predict call
+
+
+class StageError(Exception):
+    """A stage 3 yolo run that cannot go on; the message is for the person running it."""
+
+
+Inputs = tuple[dict[str, RawMeta], dict[str, FramesMeta]]
+
+
+def yolo_settings(cfg: RunConfig) -> YoloSettings:
+    assert cfg.detect is not None and cfg.detect.yolo is not None  # the config schema
+    return cfg.detect.yolo
+
+
+def default_weights(cfg: RunConfig) -> Path:
+    root = run_dir() or Path("runs") / cfg.run_id
+    return root / "weights" / WEIGHTS_FILE
+
+
+def load_inputs(data_dir: Path) -> Inputs:
+    """Raw meta and frames meta of every record that has frames; raw/<id>.json must exist."""
+    frames_dir = data_dir / "frames"
+    ids = [p.parent.name for p in sorted(frames_dir.glob("*/meta.json"))]
+    if not ids:
+        raise StageError(f"no frames in {frames_dir}: run stage 2 first")
+    metas, frames = {}, {}
+    for rid in ids:
+        raw_path = data_dir / "raw" / f"{rid}.json"
+        if not raw_path.exists():
+            raise StageError(f"{raw_path} not found: stage 3 reads split and boxes from raw/")
+        metas[rid] = read_raw_meta(raw_path)
+        frames[rid] = read_frames_meta(frames_dir / rid / "meta.json")
+    return metas, frames
+
+
+def chosen(metas: dict[str, RawMeta], smoke: bool, split: str | None = None) -> list[str]:
+    ids = pick_records({rid: m.split for rid, m in metas.items()}, smoke)
+    return [rid for rid in ids if split is None or metas[rid].split == split]
+
+
+def frame_files(data_dir: Path, record_id: str, frames: FramesMeta) -> list[Path]:
+    files = [frame_path(data_dir / "frames", record_id, k) for k in range(frames.n_frames)]
+    missing = [p for p in files if not p.exists()]
+    if missing:
+        raise StageError(f"{len(missing)} frames of {record_id} missing, e.g. {missing[0]}")
+    return files
+
+
+def link_or_copy(src: Path, dst: Path) -> None:
+    """A symlink to the frame (no second copy of ~9 GB of frames), a copy where symlinks are not
+    allowed (Windows without developer mode). ultralytics finds the label next to the link."""
+    try:
+        os.symlink(src.resolve(), dst)
+    except OSError:
+        shutil.copyfile(src, dst)
+
+
+def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]) -> Path:
+    """Frames of `ids` with their oracle boxes as a YOLO dataset under `root`; its data.yaml.
+
+    `images/<split>/<record_id>__<frame>.png` and `labels/<split>/<same>.txt`, the split of the
+    recording. A frame without boxes gets an empty label file (a background image). A split with
+    no records points at another one, so ultralytics finds every key; only the splits the caller
+    uses matter.
+    """
+    metas, frames = inputs
+    used = set()
+    for rid in ids:
+        raw, fm = metas[rid], frames[rid]
+        geo = geometry(raw, fm)
+        by_frame: dict[int, list[Detection]] = defaultdict(list)
+        for d in oracle_detections(raw, fm):
+            by_frame[d.frame_idx].append(d)
+        images, labels = root / "images" / raw.split, root / "labels" / raw.split
+        images.mkdir(parents=True, exist_ok=True)
+        labels.mkdir(parents=True, exist_ok=True)
+        for k, src in enumerate(frame_files(data_dir, rid, fm)):
+            name = f"{rid}__{k:06d}"
+            link_or_copy(src, images / f"{name}.png")
+            lines = label_lines(by_frame.get(k, []), geo.width, geo.height)
+            (labels / f"{name}.txt").write_text("".join(f"{x}\n" for x in lines), "utf-8")
+        used.add(raw.split)
+    if not used:
+        raise StageError("no records to build a YOLO dataset from")
+    fallback = next(s for s in SPLITS if s in used)
+    spec = {
+        "path": str(root.resolve()),
+        **{s: f"images/{s if s in used else fallback}" for s in SPLITS},
+        "names": CLASS_NAMES,
+    }
+    data_yaml = root / "data.yaml"
+    data_yaml.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+    return data_yaml
+
+
+def training_device() -> str:
+    """CUDA device 0, or CPU only when ALLOW_CPU_ENV=1 (tests). Never train on the laptop."""
+    import torch
+
+    if torch.cuda.is_available():
+        return "0"
+    if os.environ.get(ALLOW_CPU_ENV) == "1":
+        return "cpu"
+    raise StageError(
+        "refusing to train on CPU: training runs on Kaggle (CLAUDE.md). "
+        f"Tests may set {ALLOW_CPU_ENV}=1."
+    )
+
+
+def inference_device() -> str:
+    import torch
+
+    return "0" if torch.cuda.is_available() else "cpu"
+
+
+# --- commands ------------------------------------------------------------------------------
+
+
+def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
+    from ultralytics import YOLO
+
+    s = yolo_settings(cfg)
+    device = training_device()  # refuse before reading any data
+    inputs = load_inputs(data_dir)
+    metas, frames = inputs
+    ids = chosen(metas, cfg.smoke)
+    splits = {metas[rid].split for rid in ids}
+    if not {"train", "val"} <= splits:
+        raise StageError(f"training needs train and val records, the inputs have {sorted(splits)}")
+    geos = [geometry(metas[rid], frames[rid]) for rid in ids]
+    translate = max(shift_fraction(g.band, g.height, g.width) for g in geos)
+    with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
+        data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids)
+        model = YOLO(s.weights)
+        model.train(
+            data=str(data_yaml),
+            epochs=1 if cfg.smoke else s.epochs,
+            imgsz=s.imgsz,
+            batch=s.batch_size,
+            seed=cfg.seed,
+            deterministic=True,
+            device=device,
+            translate=translate,
+            project=str(Path(tmp) / "train"),
+            name="run",
+            exist_ok=True,
+            plots=False,
+        )
+        save_dir = Path(model.trainer.save_dir)
+        best = save_dir / "weights" / "best.pt"
+        if not best.exists():
+            best = save_dir / "weights" / "last.pt"
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(best, weights)
+        diag = diagnostics_dir()
+        history = save_dir / "results.csv"
+        if diag is not None and history.exists():
+            shutil.copyfile(history, diag / "detect_train_history.csv")
+    print(f"weights -> {weights} (translate {translate:.3f})")
+    return weights
+
+
+def predict_frames(model, files: Sequence[Path], s: YoloSettings, device: str) -> list[tuple]:
+    """(xyxy boxes, confidences) per frame, in order, as plain lists."""
+    out = []
+    for start in range(0, len(files), PREDICT_BATCH):
+        batch = [str(p) for p in files[start : start + PREDICT_BATCH]]
+        for r in model.predict(
+            batch, imgsz=s.imgsz, conf=s.conf, iou=s.iou, device=device, verbose=False
+        ):
+            out.append((r.boxes.xyxy.cpu().tolist(), r.boxes.conf.cpu().tolist()))
+    return out
+
+
+def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> dict[str, int]:
+    from ultralytics import YOLO
+
+    s = yolo_settings(cfg)
+    if not weights.exists():
+        raise StageError(f"{weights} not found; run `train` first or pass --weights")
+    metas, frames = load_inputs(data_dir)
+    model, device = YOLO(str(weights)), inference_device()
+    out_dir = data_dir / "detections"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ids = chosen(metas, cfg.smoke)
+    total = 0
+    for rid in ids:
+        geo = geometry(metas[rid], frames[rid])
+        per_frame = predict_frames(model, frame_files(data_dir, rid, frames[rid]), s, device)
+        detections = [
+            d
+            for k, (boxes, confs) in enumerate(per_frame)
+            for d in to_detections(rid, k, boxes, confs, geo)
+        ]
+        path = out_dir / f"{rid}.csv"
+        tmp = path.with_suffix(".csv.tmp")  # never leave a half-written file behind
+        try:
+            write_detections(tmp, detections)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        total += len(detections)
+    print(f"stage 3 (yolo): {len(ids)} records, {total} detections -> {out_dir}")
+    return {"records": len(ids), "detections": total}
+
+
+def snr_key(snr_db: float) -> int | float:
+    return int(snr_db) if float(snr_db).is_integer() else float(snr_db)
+
+
+def counts_json(c: BoxCounts) -> dict:
+    """Found, missed and false boxes, with precision and recall at the kept boxes."""
+    return {
+        "found": c.found,
+        "missed": c.missed,
+        "false": c.false,
+        "precision": c.found / (c.found + c.false) if c.found + c.false else None,
+        "recall": c.found / (c.found + c.missed) if c.found + c.missed else None,
+    }
+
+
+def box_counts(data_dir: Path, inputs: Inputs, ids: Sequence[str]) -> dict:
+    """Written detections against the oracle boxes, overall and per SNR."""
+    metas, frames = inputs
+    total = BoxCounts(0, 0, 0)
+    by_snr: dict[int | float, BoxCounts] = defaultdict(lambda: BoxCounts(0, 0, 0))
+    for rid in ids:
+        path = data_dir / "detections" / f"{rid}.csv"
+        if not path.exists():
+            raise StageError(f"{path} not found; run `predict` first")
+        c = match_record(read_detections(path), oracle_detections(metas[rid], frames[rid]))
+        total += c
+        if metas[rid].snr_db is not None:
+            by_snr[snr_key(metas[rid].snr_db)] += c
+    return {
+        **counts_json(total),
+        "by_snr": {str(k): counts_json(v) for k, v in sorted(by_snr.items())},
+    }
+
+
+def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
+    """`map50` (also via write_metrics) and the stage 3 diagnostics of one split."""
+    from ultralytics import YOLO
+
+    s = yolo_settings(cfg)
+    if not weights.exists():
+        raise StageError(f"{weights} not found; run `train` first or pass --weights")
+    inputs = load_inputs(data_dir)
+    ids = chosen(inputs[0], cfg.smoke, split)
+    if not ids:
+        raise StageError(f"no records in split {split!r}")
+    counts = box_counts(data_dir, inputs, ids)
+    with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
+        data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids)
+        result = YOLO(str(weights)).val(
+            data=str(data_yaml),
+            split=split,
+            imgsz=s.imgsz,
+            batch=s.batch_size,
+            iou=s.iou,
+            device=inference_device(),
+            project=str(Path(tmp) / "val"),
+            name="run",
+            plots=False,
+        )
+        box = result.box
+        val = {
+            "map50": float(box.map50),
+            "map50_95": float(box.map),
+            "precision": float(box.mp),
+            "recall": float(box.mr),
+            "map_per_class": {
+                CLASS_NAMES[i]: float(v) for i, v in enumerate(box.maps) if i in CLASS_NAMES
+            },
+        }
+    metrics = {"map50": val["map50"]}
+    write_metrics(metrics)
+    report = {
+        "split": split,
+        "n_records": len(ids),
+        "val": val,  # ultralytics val: all boxes above its own low confidence
+        "kept_boxes": {"conf": s.conf, "iou": s.iou, **counts},  # the written detections
+    }
+    print(json.dumps(report, indent=2))
+    diag = diagnostics_dir()
+    if diag is not None:
+        (diag / f"detect_{split}.json").write_text(json.dumps(report, indent=2), "utf-8")
+    return metrics
