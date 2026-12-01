@@ -63,7 +63,9 @@ are not logged: the manifest is pulled and checked, no entry is written.
 - accept `--config <file> --data-dir <dir>`, read `<dir>/<input folder>/`, write
   `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
 - with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
-  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch;
+  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch. A stage that trains and
+  tests applies it per split, so every split is present (stage 5:
+  `rftrace.classify.data.select_records`);
 - if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
 
