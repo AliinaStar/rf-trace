@@ -3,8 +3,9 @@
 `list_jobs` turns the subset config (configs/data_rfuav_subset.yaml) into one job per slice,
 `build_raw_record` is the pure core (IQ + xml settings -> IQ and `RawMeta`, no disk access), and
 `convert` runs the jobs: fetch an archive, write `data/raw/<record_id>.npy` and `.json`, delete the
-extracted source files. A record whose `.json` exists is skipped, so a second run writes nothing;
-the `.json` is written last, so an interrupted run redoes its last record.
+extracted source files. A record whose `.json` and `.npy` both exist is skipped, so a second run
+writes nothing; the `.json` is written last, so an interrupted run redoes its last record, and a
+folder that has only the `.json` (from the `rftrace-raw` dataset, D11) gets its IQ written.
 """
 
 from __future__ import annotations
@@ -153,6 +154,13 @@ def _convert_one(job: SliceJob, src: Path, threshold: ThresholdSettings, data_di
     write_raw_meta(data_dir / "raw" / f"{job.record_id}.json", meta)  # last: marks the record done
 
 
+def _is_done(data_dir: Path, record_id: str) -> bool:
+    """Both files are there. The `.json` alone is not enough: `rftrace-raw` keeps only the
+    `.json` (the IQ is a cache, D11), so a folder filled from it has meta but no IQ to read."""
+    meta = data_dir / "raw" / f"{record_id}.json"
+    return meta.exists() and raw_iq_path(data_dir, record_id).exists()
+
+
 def _chosen(subset: Mapping, job_ids: list[str], smoke: bool) -> set[str]:
     """The records to convert: all, or with `smoke` the `smoke_records` of the subset config.
 
@@ -181,7 +189,7 @@ def convert(
     chosen = _chosen(subset, [j.record_id for j in jobs], smoke)
     jobs = [j for j in jobs if j.record_id in chosen]
     (data_dir / "raw").mkdir(parents=True, exist_ok=True)
-    pending = [j for j in jobs if not (data_dir / "raw" / f"{j.record_id}.json").exists()]
+    pending = [j for j in jobs if not _is_done(data_dir, j.record_id)]
 
     by_archive: dict[str, list[SliceJob]] = defaultdict(list)
     for job in pending:

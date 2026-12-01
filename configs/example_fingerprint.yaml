@@ -2,8 +2,8 @@
 run_id: 2026-10-12-as-6-example-fingerprint
 stage: 6
 question: does the raw-signal model name the drone model of each track?
-inputs:
-  - rftrace-raw@v1
+inputs:   # raw IQ: rebuilt from Hugging Face (D11) once stage 6 reads it (needs_iq)
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
   - rftrace-tracks@v1
 seed: 0
 smoke: true

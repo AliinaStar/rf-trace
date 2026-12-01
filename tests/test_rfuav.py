@@ -214,6 +214,18 @@ def test_an_unfinished_record_is_redone(tmp_path):
     assert (tmp_path / "raw" / f"{first}.json").exists()
 
 
+def test_a_record_with_meta_but_no_iq_is_redone(tmp_path):
+    """A raw/ folder filled from `rftrace-raw` (the .json only, D11) still gets its IQ."""
+    convert(SUBSET, THRESHOLD, tmp_path, smoke=False, fetch=_fake_fetch([]))
+    for npy in (tmp_path / "raw").glob("*.npy"):
+        npy.unlink()
+    calls: list = []
+    counts = convert(SUBSET, THRESHOLD, tmp_path, smoke=False, fetch=_fake_fetch(calls))
+    assert counts == {"records": 4, "written": 4, "skipped": 0}
+    assert len(list((tmp_path / "raw").glob("*.npy"))) == 4
+    assert len(calls) == 2  # one download per archive again
+
+
 def test_smoke_converts_only_a_handful(tmp_path):
     counts = convert(SUBSET, THRESHOLD, tmp_path, smoke=True, fetch=_fake_fetch([]))
     assert 0 < counts["records"] < 4

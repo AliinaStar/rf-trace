@@ -1,0 +1,13 @@
+{
+  "n_fft": 512,
+  "hop_length": 512,
+  "window": "hann",
+  "scale": "dB",
+  "vmin": -56.0,
+  "vmax": 0.0,
+  "freq_min": 2390000000.0,
+  "freq_max": 2490000000.0,
+  "frame_duration": 0.0008,
+  "frame_overlap": 0.00016,
+  "n_frames": 1
+}

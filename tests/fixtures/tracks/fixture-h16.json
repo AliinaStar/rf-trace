@@ -1,0 +1,26 @@
+[
+  {
+    "track_id": 0,
+    "record_id": "fixture-h16",
+    "t_start": 0.00024576000000000003,
+    "t_end": 0.00079872,
+    "n_frames": 1,
+    "gaps": 0,
+    "detections": [
+      {
+        "record_id": "fixture-h16",
+        "frame_idx": 0,
+        "t_start": 0.00024576000000000003,
+        "t_end": 0.00079872,
+        "f_low": 2443320312.5,
+        "f_high": 2452890625.0,
+        "x": 48.00000000000001,
+        "y": 190.0,
+        "w": 108.0,
+        "h": 49.0,
+        "confidence": 1.0,
+        "class_id": 0
+      }
+    ]
+  }
+]
