@@ -86,6 +86,11 @@ class Manifest(BaseModel):
     stage: Stage
     commit: str = Field(pattern=r"^[0-9a-f]{7,40}$", description="git SHA the kernel installed")
     config: str = Field(description="repo path of the run config, e.g. configs/trk_greedy.yaml")
+    raw_config: str | None = Field(
+        default=None,
+        description="repo path of the stage 1 config whose IQ the kernel rebuilt in /tmp (D11); "
+        "null for a stage that reads no IQ",
+    )
     inputs: list[DatasetVersion] = Field(min_length=1)
     seed: int = Field(description="the run config's seed")
     smoke: bool = Field(description="true for a smoke run; its numbers are not journalled")

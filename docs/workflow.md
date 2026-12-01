@@ -98,7 +98,9 @@ break — that is the conversation happening on time. Never change a seam format
 Both laptops have no GPU; Kaggle is the runtime, git is the source of truth.
 
 1. push the branch — the kernel installs `rftrace` from that exact SHA;
-2. render a kernel from `kaggle/*.j2` for one stage + one config, push it via the Kaggle API;
+2. render a kernel from `kaggle/*.j2` for one stage + one config, push it via the Kaggle API.
+   A stage that reads raw IQ also names the stage 1 config that rebuilds it (`--raw-config`):
+   the kernel runs stage 1 and the stage archive by archive, deleting the IQ in between (§2);
 3. wait, pull `manifest.json` into `runs/<run_id>/`. Weights stay on Kaggle as a dataset version;
 4. write `docs/experiments/<run_id>.yaml` (see its README), commit with the config.
 
