@@ -7,9 +7,9 @@ run_id: 2026-12-01-mh-5-frame-cnn-vote
 stage: 5
 question: how often does one box name the drone model, and how much does voting over a track add?
 inputs:
-  - rftrace-tracks@v1
-  - rftrace-frames@v1
-  - rftrace-raw@v1
+  - rftrace-tracks@v2
+  - rftrace-frames@v2
+  - rftrace-raw@v2
 seed: 0
 smoke: false
 classify:

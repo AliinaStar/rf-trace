@@ -4,7 +4,7 @@ run_id: 2026-12-01-mh-4-greedy
 stage: 4
 question: does the greedy tracker write tracks for every record?
 inputs:
-  - rftrace-detections@v1
+  - rftrace-detections@v2
 seed: 0
 smoke: false
 track:
