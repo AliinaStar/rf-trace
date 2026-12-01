@@ -203,7 +203,9 @@ data/frames/<record_id>/meta.json
 
 `meta.json`: `n_fft`, `hop_length`, `window`, `scale` (`dB`), `vmin`, `vmax`, `freq_min`,
 `freq_max` (Hz), `frame_duration` (s), `frame_overlap` (s), `n_frames`.
-
+`freq_min`/`freq_max` are the band edges (`center_freq ∓ sample_rate/2`); row r (0 = top) covers
+`[freq_max − (r+1)·Δf, freq_max − r·Δf)`, `Δf = (freq_max − freq_min) / n_fft`. Column j covers
+`[t0 + j·hop/fs, t0 + (j+1)·hop/fs)`, where `t0 = frame_idx · (frame_duration − frame_overlap)`.
 
 - **A frame** is a slice of `frame_duration` = **10 ms**, and frames overlap by `frame_overlap` =
   **2 ms** (a new frame every 8 ms). 10 ms carries signal in nearly every frame at 2.4 and 5.8 GHz.
