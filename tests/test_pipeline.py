@@ -8,7 +8,15 @@ import yaml
 
 from rftrace import pipeline
 from rftrace.config import RunConfig
-from rftrace.contracts import TrackResult, Vote, read_results, read_tracks, write_results
+from rftrace.contracts import (
+    TrackResult,
+    Vote,
+    read_detections,
+    read_frames_meta,
+    read_results,
+    read_tracks,
+    write_results,
+)
 from rftrace.pipeline import STAGES, PipelineError, StageCli, Step, main, missing_modules, plan, run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,11 +220,22 @@ def test_cli_runs_stage6_for_real(tmp_path, monkeypatch):
     assert (out.device_pred, out.device_conf) == ("DJI MINI3", 0.7)
 
 
-# --- the whole chain on the fixtures (issue #32 acceptance) ------------------------------------
+# --- the chain on the fixtures (issue #32 acceptance, stages 2-4) ------------------------------
 
 # Per D11 the raw IQ is a cache that stage 1 rebuilds from Hugging Face, so the offline chain
-# starts from the fixture's raw/ and runs stages 2-6.
-CHAIN = ("2", "3", "4", "5", "6")
+# starts from the fixture's raw/. It stops at stage 4: the fixture is one 0.8 ms recording with
+# one signal, all in the train split, so stage 5 has one crop to train on and no test split to
+# score (it needs >= 2 training crops and scores the test split). Stages 5-6 on real records are
+# checked by the Kaggle smoke run (#12); their own CLI tests cover them on data built in code.
+CHAIN = ("2", "3", "4")
+
+
+def fixture_frames() -> dict:
+    """Stage 2 settings of the fixture. Its frames are 0.8 / 0.16 ms, not the contract's 10 / 2 ms
+    (scripts/make_fixtures.py keeps all fixtures under 1 MB), so stage 2 cuts it the same way."""
+    meta = read_frames_meta(next((FIXTURES / "frames").glob("*/meta.json")))
+    keys = ("n_fft", "hop_length", "window", "frame_duration", "frame_overlap")
+    return {k: getattr(meta, k) for k in keys}
 
 
 def chain_not_ready() -> str | None:
@@ -224,7 +243,7 @@ def chain_not_ready() -> str | None:
         return "tests/fixtures/raw/ is not there yet (P1-2, #7)"
     try:
         missing = missing_modules(plan([as_pair(s) for s in CHAIN]))
-    except PipelineError as exc:  # a stage is there but its dependency is not (e.g. torch)
+    except PipelineError as exc:  # a stage is there but its dependency is not
         return str(exc)
     if missing:
         return f"stage CLIs not merged yet: {', '.join(missing)}"
@@ -232,30 +251,23 @@ def chain_not_ready() -> str | None:
 
 
 @pytest.mark.skipif(chain_not_ready() is not None, reason=str(chain_not_ready()))
-def test_whole_chain_on_fixtures_writes_valid_results(tmp_path, monkeypatch):
-    monkeypatch.chdir(ROOT)  # stage 5 reads configs/data_rfuav_subset.yaml
-    monkeypatch.setenv("RFTRACE_RUN_DIR", str(tmp_path / "run"))  # weights, metrics: not in runs/
-    # Stage 5 refuses CPU training outside tests; its own CLI tests set the same flag (#43).
-    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+def test_chain_on_fixtures_turns_raw_into_tracks(tmp_path, monkeypatch):
+    monkeypatch.chdir(ROOT)  # stages read repo paths, as in the kernel
     data = tmp_path / "data"
     shutil.copytree(FIXTURES / "raw", data / "raw")
 
     args = ["--data-dir", str(data)]
     for stage in CHAIN:
-        overrides = {}
-        if stage == "5":  # no weight download in a test; one epoch
-            e2e_cnn = yaml.safe_load(EXAMPLE_E2E.read_text(encoding="utf-8"))["classify"]["cnn"]
-            overrides["cnn"] = {**e2e_cnn, "pretrained": False, "epochs": 1}
+        overrides = fixture_frames() if stage == "2" else {}
         args += ["--config", str(write_config(tmp_path, stage, **overrides))]
     assert main(args) == 0
 
-    track_files = sorted((data / "tracks").glob("*.json"))
-    assert track_files, "stage 4 wrote no tracks"
-    for path in track_files:
-        tracks = read_tracks(path)
-        results = read_results(data / "results" / path.name)
-        assert [r.track_id for r in results] == [t.track_id for t in tracks]
-        for t, r in zip(tracks, results, strict=True):
-            assert len(r.votes) == len(t.detections)
-            assert r.fingerprint_level == "model"
-            assert (r.device_pred, r.device_conf) == (r.type_pred, r.type_conf)
+    ids = sorted(p.stem for p in (FIXTURES / "raw").glob("*.json"))
+    assert sorted(p.stem for p in (data / "tracks").glob("*.json")) == ids
+    for rid in ids:
+        made = read_frames_meta(data / "frames" / rid / "meta.json")
+        assert made.n_frames == read_frames_meta(FIXTURES / "frames" / rid / "meta.json").n_frames
+        detections = read_detections(data / "detections" / f"{rid}.csv")
+        assert len(detections) == len(read_detections(FIXTURES / "detections" / f"{rid}.csv"))
+        tracks = read_tracks(data / "tracks" / f"{rid}.json")
+        assert sum(len(t.detections) for t in tracks) == len(detections)
