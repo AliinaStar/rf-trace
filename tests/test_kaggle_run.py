@@ -619,3 +619,84 @@ def test_check_also_needs_the_raw_config_committed(repo_state, monkeypatch):
     monkeypatch.setattr(kaggle_run, "dirty", lambda paths, root: seen.extend(paths) or "")
     kaggle_run.check("4", "configs/trk_test.yaml", root=repo, raw_config="elsewhere/read.yaml")
     assert "elsewhere/read.yaml" in seen
+
+
+# --- rftrace without a GitHub token: the wheel dataset and the attached inputs -----------------
+
+
+def test_kernel_attaches_the_wheel_dataset_and_every_input(tmp_path):
+    kernel_dir = build(tmp_path)
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    # A batch kernel cannot attach datasets itself, so they are in the metadata: the wheel of
+    # the commit first, then the Kaggle inputs (owner defaults to the user), no Hugging Face.
+    assert meta["dataset_sources"] == [
+        "someone/rftrace-src",
+        "someone/rftrace-detections",
+        "marta/rftrace-frames",
+    ]
+    assert runner_constants(kernel_dir)["SRC_DATASET"] == "someone/rftrace-src"
+
+
+def test_kernel_installs_from_the_wheel_not_with_a_token(tmp_path):
+    script = (build(tmp_path) / "runner.py").read_text(encoding="utf-8")
+    assert "kaggle_secrets" not in script and "GITHUB_TOKEN" not in script
+    assert "kagglehub.dataset_download(SRC_DATASET)" in script
+    assert 'f"{wheel}[kaggle]"' in script
+
+
+class FakeKaggle:
+    """Stands in for `kaggle_run.kaggle`: records the calls, says whether the dataset exists."""
+
+    def __init__(self, exists: bool):
+        self.exists, self.calls = exists, []
+
+    def __call__(self, *args, cwd):
+        self.calls.append(args)
+        if args[:2] == ("datasets", "status"):
+            ok = self.exists or any(c[1] in ("create", "version") for c in self.calls)
+            return subprocess.CompletedProcess(args, 0 if ok else 1, "ready\n" if ok else "", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+
+@pytest.mark.parametrize(("exists", "command"), [(False, "create"), (True, "version")])
+def test_publish_src_uploads_the_wheel_of_the_commit(tmp_path, monkeypatch, exists, command):
+    fake = FakeKaggle(exists)
+    seen = {}
+
+    def fake_build_wheel(root, commit, out):
+        (out / "rftrace-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+        (out / "COMMIT").write_text(commit, encoding="utf-8")
+        seen["meta"] = out / "dataset-metadata.json"
+        return out / "rftrace-0.1.0-py3-none-any.whl"
+
+    monkeypatch.setattr(kaggle_run, "kaggle", fake)
+    monkeypatch.setattr(kaggle_run, "build_wheel", fake_build_wheel)
+    kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
+    uploads = [c for c in fake.calls if c[:2] in (("datasets", "create"), ("datasets", "version"))]
+    assert [c[1] for c in uploads] == [command]
+    assert uploads[0][2:4] == ("-p", ".")  # relative: the CLI mangles absolute paths on Windows
+    if command == "version":
+        assert uploads[0][-1] == "abc1234def56"
+    assert fake.calls[-1][:2] == ("datasets", "status")  # waited until ready
+
+
+def test_publish_src_stops_on_a_failed_upload(tmp_path, monkeypatch):
+    def failing(*args, cwd):
+        code = 1 if args[1] in ("status", "create") else 0
+        return subprocess.CompletedProcess(args, code, "", "quota exceeded")
+
+    monkeypatch.setattr(kaggle_run, "kaggle", failing)
+    monkeypatch.setattr(kaggle_run, "build_wheel", lambda root, commit, out: out / "x.whl")
+    with pytest.raises(SystemExit, match="quota exceeded"):
+        kaggle_run.publish_src(tmp_path, "abc1234", "me")
+
+
+def test_push_publishes_the_wheel_before_the_kernel(repo_state, monkeypatch, tmp_path):
+    repo, _ = repo_state
+    monkeypatch.setattr(kaggle_run, "ROOT", repo)
+    monkeypatch.setattr(kaggle_run, "BUILD", tmp_path / "build")
+    order = []
+    monkeypatch.setattr(kaggle_run, "publish_src", lambda root, commit, user: order.append("src"))
+    monkeypatch.setattr(kaggle_run.subprocess, "run", lambda *a, **k: order.append(a[0][:3]))
+    kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me"])
+    assert order == ["src", ["kaggle", "kernels", "push"]]
