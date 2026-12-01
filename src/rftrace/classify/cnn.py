@@ -4,7 +4,6 @@ Imports torch, so only the CLI imports this module (CI has no torch). Core funct
 return arrays and modules; saving the weights is the CLI's job.
 """
 
-import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -12,9 +11,11 @@ import torch
 from torch import nn
 from torchvision.models import ResNet18_Weights, resnet18
 
+from rftrace import runtime
+
 # Training on the laptop is against the project rules (CLAUDE.md); tests set this to train a
 # tiny model on CPU.
-ALLOW_CPU_ENV = "RFTRACE_ALLOW_CPU_TRAINING"
+ALLOW_CPU_ENV = runtime.ALLOW_CPU_TRAINING_ENV
 # Crops are grey; pretrained ResNet18 expects ImageNet-normalised RGB, so the grey channel is
 # repeated three times and normalised with the ImageNet statistics.
 _MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
@@ -36,15 +37,8 @@ def to_input(crops: np.ndarray) -> torch.Tensor:
 
 
 def training_device() -> torch.device:
-    """CUDA, or CPU only when ALLOW_CPU_ENV=1 (tests). Never train on the laptop."""
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    if os.environ.get(ALLOW_CPU_ENV) == "1":
-        return torch.device("cpu")
-    raise SystemExit(
-        "refusing to train on CPU: training runs on Kaggle (CLAUDE.md). "
-        f"Tests may set {ALLOW_CPU_ENV}=1."
-    )
+    """CUDA, or CPU only when the tests allow it (`runtime.train_on_cuda`)."""
+    return torch.device("cuda" if runtime.train_on_cuda(torch.cuda.is_available()) else "cpu")
 
 
 def inference_device() -> torch.device:

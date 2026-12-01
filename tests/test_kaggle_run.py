@@ -619,3 +619,24 @@ def test_check_also_needs_the_raw_config_committed(repo_state, monkeypatch):
     monkeypatch.setattr(kaggle_run, "dirty", lambda paths, root: seen.extend(paths) or "")
     kaggle_run.check("4", "configs/trk_test.yaml", root=repo, raw_config="elsewhere/read.yaml")
     assert "elsewhere/read.yaml" in seen
+
+
+def _detect_config(backend: str) -> kaggle_run.RunConfig:
+    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16, "conf": 0.25,
+            "iou": 0.7}  # fmt: skip
+    detect = {"backend": backend, **({"yolo": yolo} if backend == "yolo" else {})}
+    return kaggle_run.RunConfig.model_validate(
+        {
+            "run_id": "2026-12-01-mh-3-gpu-test",
+            "stage": 3,
+            "inputs": ["rftrace-frames@v1"],
+            "seed": 0,
+            "detect": detect,
+        }  # fmt: skip
+    )
+
+
+def test_stage_3_asks_for_a_gpu_only_for_yolo():
+    assert kaggle_run.kernel_gpu("3", _detect_config("oracle")) is False
+    assert kaggle_run.kernel_gpu("3", _detect_config("yolo")) is True
+    assert kaggle_run.kernel_gpu("5", _detect_config("oracle")) is kaggle_run.STAGES["5"].gpu
