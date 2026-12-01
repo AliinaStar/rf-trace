@@ -69,6 +69,13 @@ main number says *whether* a run is better, the diagnostics say *why*, and the p
 | e2e | accuracy lost at each stage (oracle vs model, stage by stage) |
 | all | each of the above per SNR level, where SNR is known |
 
+`python -m rftrace.evaluate --stage 3|4|5 --data-dir <dir> [--split test]` (P2-4) computes them
+from a stage's output and the labelled boxes in `raw/`: each detection is matched to a true box
+(IoU ≥ 0.5 per frame), which gives every track its true model and transmitter (D10). It writes
+the journal metrics (`idf1`; `acc_frame`, `acc_vote`, `gain_pp`), the diagnostics with their
+per-SNR split, and a plot over SNR. Not yet: adding noise where a dataset has no SNR level, and
+the e2e "accuracy lost at each stage".
+
 | name | stage | the question it answers | how it is computed | good is |
 |---|---|---|---|---|
 | `map50` | 3 detector | does the detector find the signals and draw the boxes in the right place? | standard YOLO score; a box counts as found if it overlaps the true box by ≥ 50% | close to 1 |
