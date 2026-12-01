@@ -92,8 +92,13 @@ def runner_constants(kernel_dir: Path) -> dict:
     }
 
 
-def run_kernel(tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = "") -> tuple[int, Path]:
+def run_kernel(
+    tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = "", nested: bool = False
+) -> tuple[int, Path]:
     inputs = tmp_path / "inputs" / "rftrace-detections"
+    if nested:  # a dataset made from a whole kernel output in the Kaggle UI
+        (inputs / "diagnostics").mkdir(parents=True)
+        inputs = inputs / "data" / "detections"
     inputs.mkdir(parents=True)
     for rid in ["r4", "r1", "r3", "r2"]:
         (inputs / f"{rid}.csv").write_text("x\n", encoding="utf-8")
@@ -721,3 +726,18 @@ def test_stage_3_asks_for_a_gpu_only_for_yolo():
     assert kaggle_run.kernel_gpu("3", _detect_config("oracle")) is False
     assert kaggle_run.kernel_gpu("3", _detect_config("yolo")) is True
     assert kaggle_run.kernel_gpu("5", _detect_config("oracle")) is kaggle_run.STAGES["5"].gpu
+
+
+def test_a_dataset_named_after_its_folder_with_a_suffix_fills_that_folder():
+    assert kaggle_run.data_folder("rftrace-frames") == "frames"
+    assert kaggle_run.data_folder("rftrace-frames-full") == "frames"
+    assert kaggle_run.data_folder("rftrace-src") == "src"  # not a stage folder: unchanged
+    (m,) = kaggle_run.mounts(["rftrace-frames-full@v1"], "me")
+    assert (m["folder"], m["handle"]) == ("frames", "me/rftrace-frames-full/versions/1")
+
+
+def test_kernel_finds_the_folder_inside_a_whole_kernel_output_dataset(tmp_path, fake_stage):
+    code, out = run_kernel(tmp_path, build(tmp_path), fake_stage, nested=True)
+    assert code == 0
+    kept = sorted(p.name for p in (out / "data" / "tracks").iterdir())
+    assert kept == ["r1.json", "r2.json", "r3.json"]

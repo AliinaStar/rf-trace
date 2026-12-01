@@ -4,7 +4,7 @@ run_id: 2026-12-01-mh-3-oracle
 stage: 3
 question: does the oracle write detections for every record with frames?
 inputs:
-  - rftrace-frames@v2
+  - rftrace-frames-full@v1   # made from the stage 2 kernel output in the Kaggle UI
   - rftrace-raw@v2
 seed: 0
 smoke: false
