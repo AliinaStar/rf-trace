@@ -345,5 +345,5 @@ def test_training_refuses_cpu(monkeypatch):
     torch = pytest.importorskip("torch")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.delenv(yolo.ALLOW_CPU_ENV, raising=False)
-    with pytest.raises(yolo.StageError, match="refusing to train on CPU"):
+    with pytest.raises(SystemExit, match="refusing to train on CPU"):
         yolo.training_device()

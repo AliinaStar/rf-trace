@@ -14,7 +14,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv python install 3.13
-      # dev only: CI never needs torch, tests run on tests/fixtures.
+      # dev only: tests run on tests/fixtures; the tests that need torch run in the `torch` job.
       - run: uv sync --extra dev
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -23,3 +23,20 @@ jobs:
         run: |
           uv run python scripts/journal.py
           git diff --exit-code docs/experiments.md
+
+  torch:
+    # The tests that need torch (stage 5 training, seeding, predict; the CPU guard) skip in
+    # `check`; here they run on CPU torch, and a skip in them fails the job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+      - run: uv python install 3.13
+      - run: uv sync --extra cpu --extra dev
+      - run: uv run pytest
+      - name: torch tests ran, none skipped
+        run: |
+          uv run pytest tests/test_classify_cli.py tests/test_yolo_cli.py -rs | tee torch.log
+          ! grep -q "SKIPPED" torch.log

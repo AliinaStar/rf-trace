@@ -47,6 +47,14 @@ SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
 
 
+def kernel_gpu(stage: str, cfg: RunConfig) -> bool:
+    """Whether the stage kernel asks Kaggle for a GPU. Stage 3 with the `oracle` backend runs no
+    model, so only `yolo` gets one; otherwise the stage's `StageCli.gpu`."""
+    if stage == "3" and cfg.detect is not None and cfg.detect.backend == "oracle":
+        return False
+    return STAGES[stage].gpu
+
+
 def kernel_slug(run_id: str) -> str:
     slug = f"rftrace-{run_id}"
     if len(slug) > MAX_SLUG:
@@ -217,7 +225,7 @@ def build(
         out / cfg.run_id,
         script,
         kernel,
-        gpu=cli.gpu,
+        gpu=kernel_gpu(stage, cfg),
         dataset_sources=dataset_sources(user, kernel_mounts),
     )
     run = {
