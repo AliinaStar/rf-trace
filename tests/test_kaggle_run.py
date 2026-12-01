@@ -92,8 +92,13 @@ def runner_constants(kernel_dir: Path) -> dict:
     }
 
 
-def run_kernel(tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = "") -> tuple[int, Path]:
+def run_kernel(
+    tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = "", nested: bool = False
+) -> tuple[int, Path]:
     inputs = tmp_path / "inputs" / "rftrace-detections"
+    if nested:  # a dataset made from a whole kernel output in the Kaggle UI
+        (inputs / "diagnostics").mkdir(parents=True)
+        inputs = inputs / "data" / "detections"
     inputs.mkdir(parents=True)
     for rid in ["r4", "r1", "r3", "r2"]:
         (inputs / f"{rid}.csv").write_text("x\n", encoding="utf-8")
@@ -700,3 +705,18 @@ def test_push_publishes_the_wheel_before_the_kernel(repo_state, monkeypatch, tmp
     monkeypatch.setattr(kaggle_run.subprocess, "run", lambda *a, **k: order.append(a[0][:3]))
     kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me"])
     assert order == ["src", ["kaggle", "kernels", "push"]]
+
+
+def test_a_dataset_named_after_its_folder_with_a_suffix_fills_that_folder():
+    assert kaggle_run.data_folder("rftrace-frames") == "frames"
+    assert kaggle_run.data_folder("rftrace-frames-full") == "frames"
+    assert kaggle_run.data_folder("rftrace-src") == "src"  # not a stage folder: unchanged
+    (m,) = kaggle_run.mounts(["rftrace-frames-full@v1"], "me")
+    assert (m["folder"], m["handle"]) == ("frames", "me/rftrace-frames-full/versions/1")
+
+
+def test_kernel_finds_the_folder_inside_a_whole_kernel_output_dataset(tmp_path, fake_stage):
+    code, out = run_kernel(tmp_path, build(tmp_path), fake_stage, nested=True)
+    assert code == 0
+    kept = sorted(p.name for p in (out / "data" / "tracks").iterdir())
+    assert kept == ["r1.json", "r2.json", "r3.json"]

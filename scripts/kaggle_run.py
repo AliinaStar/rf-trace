@@ -42,6 +42,8 @@ DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Ka
 NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
 KAGGLE_VERSION = re.compile(r"^v(\d+)$")
+# data/<folder> names the stages write (plus raw, which stage 1 and the IQ kernels write).
+STAGE_FOLDERS = frozenset({"raw", "frames", "detections", "tracks", "results", "scenes"})
 SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the commit a kernel runs
 SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
@@ -52,6 +54,17 @@ def kernel_slug(run_id: str) -> str:
     if len(slug) > MAX_SLUG:
         raise ValueError(f"kernel slug {slug!r} is over {MAX_SLUG} characters; shorten the run_id")
     return slug
+
+
+def data_folder(slug: str) -> str:
+    """data/<folder> a dataset `rftrace-<folder>` fills. `rftrace-<folder>-<suffix>` (e.g.
+    `rftrace-frames-full`, made from a kernel's output in the Kaggle UI) fills the same folder,
+    when <folder> is one a stage writes."""
+    name = slug.removeprefix("rftrace-")
+    head = name.split("-", 1)[0]
+    if name not in STAGE_FOLDERS and head in STAGE_FOLDERS:
+        return head
+    return name
 
 
 def mounts(inputs: list[str], user: str) -> list[dict]:
@@ -68,7 +81,7 @@ def mounts(inputs: list[str], user: str) -> list[dict]:
             continue
         owner, _, slug = name.rpartition("/")
         handle = f"{owner or user}/{slug}/versions/{match[1]}"
-        folder = slug.removeprefix("rftrace-")
+        folder = data_folder(slug)
         if any(m["folder"] == folder for m in out):
             raise ValueError(f"two inputs for data/{folder}: {spec} and an earlier one")
         out.append({"handle": handle, "name": name, "folder": folder})

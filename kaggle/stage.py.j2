@@ -82,6 +82,13 @@ def fetch(mount: dict) -> Path:
     return Path(kagglehub.dataset_download(mount["handle"]))
 
 
+def folder_in(dataset: Path, folder: str) -> Path:
+    """The files of data/<folder> in a dataset: its root, or `data/<folder>/` inside it when the
+    dataset was made from a whole kernel output in the Kaggle UI."""
+    nested = dataset / "data" / folder
+    return nested if nested.is_dir() else dataset
+
+
 def link(src: Path, dst: Path, writable: bool) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not writable:
@@ -106,7 +113,8 @@ if not DRY:  # DRY (tests): no install and no download; 7-Zip is not needed off 
     ensure_7zz()
 for mount in MOUNTS:
     # Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy.
-    link(fetch(mount), DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
+    src = folder_in(fetch(mount), mount["folder"])
+    link(src, DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
 
 def run_cli(module: str, config: str, run_dir: bool) -> tuple[int, float, int]:
     """`python -m module --config config --data-dir DATA`: exit code, seconds, peak disk growth.

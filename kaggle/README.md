@@ -106,7 +106,11 @@ dataset (meta and boxes for the stages that read no IQ). `seconds` in the manife
 the stage (the stage only if it ran).
 
 Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
-next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now.
+next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now. A big output (the
+frames of the whole subset, ~10 GB) is too slow to pull through a laptop (`kaggle kernels output`
+fetches file by file): make a dataset from the kernel's output in the Kaggle UI (Output → New
+Dataset) and name it `rftrace-<folder>-<suffix>`, e.g. `rftrace-frames-full`. It fills
+`data/<folder>`, and the kernel finds the files under `data/<folder>/` inside it.
 
 The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
 `data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved
