@@ -24,6 +24,9 @@ import json
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -39,6 +42,8 @@ DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Ka
 NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
 KAGGLE_VERSION = re.compile(r"^v(\d+)$")
+SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the commit a kernel runs
+SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
 
 
@@ -68,6 +73,17 @@ def mounts(inputs: list[str], user: str) -> list[dict]:
             raise ValueError(f"two inputs for data/{folder}: {spec} and an earlier one")
         out.append({"handle": handle, "name": name, "folder": folder})
     return out
+
+
+def dataset_sources(user: str, mount_list: list[dict]) -> list[str]:
+    """Datasets to attach to the kernel (`owner/slug`): rftrace-src and every input.
+
+    A batch kernel cannot attach a dataset itself ("New Datasets cannot be attached in
+    non-interactive sessions"), so they go into kernel-metadata.json. Kaggle attaches the latest
+    version; `fetch` in the kernel then asks for the exact version of the config.
+    """
+    inputs = [m["handle"].split("/versions/")[0] for m in mount_list]
+    return [f"{user}/{SRC_DATASET}", *inputs]
 
 
 def chosen_by_archive(subset: dict, smoke: bool) -> dict[str, list[str]]:
@@ -176,6 +192,7 @@ def build(
     }
     files["pyproject.toml"] = (root / "pyproject.toml").read_text(encoding="utf-8")
     slug = kernel_slug(cfg.run_id)
+    kernel_mounts = mounts(cfg.inputs, user)
     script = render(
         "stage.py.j2",
         run_id=cfg.run_id,
@@ -188,14 +205,21 @@ def build(
         repo_url=REPO_URL,
         out_folder=cli.out_folder,
         inputs=list(cfg.inputs),
-        mounts=mounts(cfg.inputs, user),
+        mounts=kernel_mounts,
         files=files,
+        src_dataset=f"{user}/{SRC_DATASET}",
         raw_config=raw_config,
         iq_module=STAGES["1"].module,
         iq_steps=steps,
     )
     kernel = f"{user}/{slug}"
-    kernel_dir = write_kernel(out / cfg.run_id, script, kernel, gpu=cli.gpu)
+    kernel_dir = write_kernel(
+        out / cfg.run_id,
+        script,
+        kernel,
+        gpu=cli.gpu,
+        dataset_sources=dataset_sources(user, kernel_mounts),
+    )
     run = {
         "run_id": cfg.run_id,
         "stage": stage,
@@ -232,6 +256,60 @@ def check(
     return cfg, commit
 
 
+def kaggle(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+    """The kaggle CLI in `cwd`, with `-p .`-style relative paths: on Windows it mangles an
+    absolute upload path into its cache folder name."""
+    return subprocess.run(["kaggle", *args], cwd=cwd, capture_output=True, text=True)
+
+
+def build_wheel(root: Path, commit: str, out: Path) -> Path:
+    """The rftrace wheel of `commit` (from `git archive`, not the working tree) in `out`, next
+    to a `COMMIT` file the kernel checks."""
+    with tempfile.TemporaryDirectory(prefix="rftrace-src-") as tmp:
+        archive = Path(tmp) / "src.tar"
+        subprocess.run(
+            ["git", "archive", "--format=tar", "-o", str(archive), commit], cwd=root, check=True
+        )
+        tree = Path(tmp) / "tree"
+        with tarfile.open(archive) as tar:
+            tar.extractall(tree, filter="data")
+        out.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", str(out.resolve())], cwd=tree, check=True
+        )
+    wheels = sorted(out.glob("rftrace-*.whl"))
+    if len(wheels) != 1:
+        raise SystemExit(f"expected one rftrace wheel in {out}, found {wheels}")
+    (out / "COMMIT").write_text(f"{commit}\n", encoding="utf-8")
+    return wheels[0]
+
+
+def publish_src(root: Path, commit: str, user: str) -> None:
+    """Upload the wheel of `commit` as a new version of the private dataset <user>/rftrace-src
+    and wait until it is ready, so the kernel pushed next attaches it (no GitHub token)."""
+    handle = f"{user}/{SRC_DATASET}"
+    with tempfile.TemporaryDirectory(prefix="rftrace-src-ds-") as tmp:
+        folder = Path(tmp)
+        build_wheel(root, commit, folder)
+        meta = {"title": SRC_DATASET, "id": handle, "licenses": [{"name": "other"}]}
+        (folder / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+        exists = kaggle("datasets", "status", handle, cwd=folder).returncode == 0
+        if exists:
+            proc = kaggle("datasets", "version", "-p", ".", "-m", commit[:12], cwd=folder)
+        else:
+            proc = kaggle("datasets", "create", "-p", ".", cwd=folder)
+        if proc.returncode != 0:
+            raise SystemExit(f"uploading {handle} failed:\n{proc.stdout}{proc.stderr}")
+    deadline = time.time() + SRC_WAIT_S
+    while time.time() < deadline:
+        status = kaggle("datasets", "status", handle, cwd=root).stdout.strip().splitlines()
+        if status and status[-1] == "ready":
+            print(f"{handle}: wheel of {commit[:7]} is ready")
+            return
+        time.sleep(10)
+    raise SystemExit(f"{handle} is not ready after {SRC_WAIT_S} s; push the kernel again later")
+
+
 def repo_path(arg: str) -> str:
     """A repo-relative POSIX path; an absolute path inside the repo is made relative."""
     path = Path(arg)
@@ -264,6 +342,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"built {kernel_dir} for {user}/{kernel_slug(cfg.run_id)}")
     if args.dry_run:
         return
+    publish_src(ROOT, commit, user)
     subprocess.run(["kaggle", "kernels", "push", "-p", str(kernel_dir)], check=True)
     print(f"then: uv run python scripts/kaggle_pull.py {cfg.run_id}")
 

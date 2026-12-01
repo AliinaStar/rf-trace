@@ -8,16 +8,23 @@ Kaggle is a runtime, not an editor — see `docs/workflow.md`.
 
 ## Installing rftrace in a kernel
 
-The repo is private, so the install needs a GitHub token. A fine-grained token can only reach repos
-of its owner, so both accounts use one token created by the repo owner:
+A stage kernel needs **no GitHub token**. Kaggle gives no secrets to a kernel pushed through the
+API (`get_secret` fails with HTTP 400), and a batch kernel cannot attach a dataset itself
+("New Datasets cannot be attached in non-interactive sessions"). So `kaggle_run.py`, before it
+pushes the kernel:
 
-1. Owner: GitHub → Settings → Developer settings → Fine-grained tokens: repo `AliinaStar/rf-trace`
-   only, Contents = read-only, expiry ≥ 3 months. Share it once via a one-time link (e.g.
-   Bitwarden Send, max 1 access); never via chat or git. On expiry or leak: revoke, reissue, reshare.
-2. Each account: Kaggle notebook → Add-ons → Secrets → add it as `GITHUB_TOKEN`, attach it to the
-   notebook (Kaggle secrets are per account).
-3. Run [`smoke_install.py`](smoke_install.py) with `SHA` set to the commit: it installs `rftrace`
-   with the token masked in the output and prints `rftrace 0.1.0` and `cuda True`.
+1. builds the rftrace wheel of the commit (`git archive <commit>` + `uv build --wheel`, so the
+   working tree does not leak in) and writes a `COMMIT` file next to it;
+2. uploads both as a new version of the private dataset `<user>/rftrace-src` (created on first
+   use) and waits until it is ready;
+3. lists `<user>/rftrace-src` and every Kaggle input in `dataset_sources` of
+   `kernel-metadata.json`, so Kaggle attaches them to the kernel.
+
+The kernel installs `rftrace[kaggle]` from that wheel and stops unless its `COMMIT` is the
+kernel's commit. The git SHA stays the source of truth: HEAD must still be pushed.
+
+[`smoke_install.py`](smoke_install.py) still installs from GitHub with a `GITHUB_TOKEN` secret
+(Add-ons → Secrets, attached to the notebook); it is for an interactive notebook only.
 
 ## Running a pipeline stage
 
@@ -34,9 +41,9 @@ A stage that reads raw IQ (stage 2) also names the stage 1 config that rebuilds 
 
 `kaggle_run.py` validates the config (`rftrace.config.load_config`) and refuses unless HEAD is
 pushed and `configs/`, `src/` and `pyproject.toml` are committed: the kernel installs `rftrace`
-from that SHA with the `GITHUB_TOKEN` secret (above). It renders `kaggle/_build/<run_id>/`
-(`runner.py`, `kernel-metadata.json`, `run.json`) and pushes the private kernel
-`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
+from that SHA (the wheel in `<user>/rftrace-src`, above). It renders `kaggle/_build/<run_id>/`
+(`runner.py`, `kernel-metadata.json`, `run.json`), publishes the wheel and pushes the private
+kernel `<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
 a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
 The run_id must keep the kernel name within 50 characters.
 
