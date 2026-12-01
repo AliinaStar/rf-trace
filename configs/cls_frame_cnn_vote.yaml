@@ -8,7 +8,7 @@ stage: 5
 question: how often does one box name the drone model, and how much does voting over a track add?
 inputs:
   - rftrace-tracks@v2
-  - rftrace-frames-full@v1   # made from the stage 2 kernel output in the Kaggle UI
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
   - rftrace-raw@v2
 seed: 0
 smoke: false
