@@ -303,7 +303,7 @@ inputs:
   - kitofrank/RFUAV@{REVISION}
 seed: 0
 smoke: SMOKE
-stft: {{n_fft: 64, hop_length: 64, window: hann}}
+stft: {{n_fft: 64, hop_length: 64, window: hann, vmin: -100.0, vmax: -40.0}}
 """
 READ_CONFIG = f"""run_id: 2026-11-29-as-1-iq-read
 stage: 1
