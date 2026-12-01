@@ -49,8 +49,8 @@ The kernel:
    A dataset `rftrace-<folder>` holds the files of `data/<folder>/`. Inputs with another version
    (`kitofrank/RFUAV@<revision>`) are read by the stage itself;
 3. runs `python -m <module> --config <config> --data-dir /tmp/data`, module per stage from
-   `STAGES` in `scripts/kaggle_run.py`; a stage that reads raw IQ runs once per archive instead
-   (below);
+   `STAGES` in `src/rftrace/pipeline.py` (the local pipeline runs the same commands); a stage that
+   reads raw IQ runs once per archive instead (below);
 4. leaves in the output `data/<output folder>/**`, `metrics.json`, `diagnostics/**` and
    `manifest.json` (`rftrace.manifest.Manifest`: commit, config, inputs, metrics, diagnostics,
    seconds). A failed stage still writes the manifest and fails the kernel.

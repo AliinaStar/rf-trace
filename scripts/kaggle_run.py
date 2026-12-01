@@ -24,7 +24,6 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -32,6 +31,7 @@ import yaml
 from kaggle_common import BUILD, ROOT, dirty, git, is_pushed, kaggle_user, render, write_kernel
 from rftrace.config import ConfigError, RunConfig, load_config
 from rftrace.io.rfuav import list_jobs
+from rftrace.pipeline import STAGES, StageCli  # noqa: F401 (StageCli: tests build fakes)
 from rftrace.runtime import smoke_records
 
 REPO_URL = "github.com/AliinaStar/rf-trace"
@@ -40,33 +40,6 @@ NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
 KAGGLE_VERSION = re.compile(r"^v(\d+)$")
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
-
-
-@dataclass(frozen=True)
-class StageCli:
-    module: str  # python -m <module> --config <file> --data-dir <dir>
-    out_folder: str  # data/<out_folder> it writes (docs/contracts.md)
-    gpu: bool
-    # Reads data/raw/*.npy. The IQ is a cache (D11): the kernel rebuilds it with stage 1, one
-    # archive at a time, and runs the stage after each archive (iq_steps). The stage must skip a
-    # done record without its .npy, and its metrics.json is overwritten per call: an evaluating
-    # stage must score all records (done ones included) on every call, so the last one counts.
-    needs_iq: bool = False
-
-
-# Stage code -> its CLI. Stage 1 (Marta, #8) reads Hugging Face itself; stage 6 updates results.
-# The real stage 6 (P2-7) and the generator read IQ too (D11); they get needs_iq once their CLI
-# fits it: the stage 6 stub reads no IQ, the generator mixes archives (kaggle/README.md).
-STAGES: dict[str, StageCli] = {
-    "1": StageCli("rftrace.io", "raw", gpu=False),
-    "2": StageCli("rftrace.spectrogram", "frames", gpu=False, needs_iq=True),
-    "3": StageCli("rftrace.detect", "detections", gpu=True),
-    "4": StageCli("rftrace.track", "tracks", gpu=False),
-    "5": StageCli("rftrace.classify", "results", gpu=True),
-    "6": StageCli("rftrace.fingerprint", "results", gpu=True),
-    # The generator reads data/raw and writes a raw-format folder data/scenes/raw.
-    "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
-}
 
 
 def kernel_slug(run_id: str) -> str:
