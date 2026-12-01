@@ -30,12 +30,20 @@ class StageCli:
     module: str  # python -m <module> --config <file> --data-dir <dir>
     out_folder: str  # data/<out_folder> it writes (docs/contracts.md)
     gpu: bool  # whether its Kaggle kernel asks for a GPU
+    # Reads data/raw/*.npy. The IQ is a cache (D11): the Kaggle kernel rebuilds it with stage 1,
+    # one archive at a time, and runs the stage after each archive (scripts/kaggle_run.py,
+    # iq_steps). The stage must skip a done record without its .npy, and its metrics.json is
+    # overwritten per call: an evaluating stage must score all records (done ones included) on
+    # every call, so the last one counts. The local pipeline ignores it: there raw/ is whole.
+    needs_iq: bool = False
 
 
 # Stage code -> its CLI. Stage 1 reads Hugging Face itself; stage 6 updates results/ in place.
+# The real stage 6 (P2-7) and the generator read IQ too (D11); they get needs_iq once their CLI
+# fits it: the stage 6 stub reads no IQ, the generator mixes archives (kaggle/README.md).
 STAGES: dict[str, StageCli] = {
     "1": StageCli("rftrace.io", "raw", gpu=False),
-    "2": StageCli("rftrace.spectrogram", "frames", gpu=False),
+    "2": StageCli("rftrace.spectrogram", "frames", gpu=False, needs_iq=True),
     "3": StageCli("rftrace.detect", "detections", gpu=True),
     "4": StageCli("rftrace.track", "tracks", gpu=False),
     "5": StageCli("rftrace.classify", "results", gpu=True),

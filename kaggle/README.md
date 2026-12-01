@@ -29,6 +29,9 @@ uv run python scripts/kaggle_pull.py <run_id>
 uv run python scripts/journal.py
 ```
 
+A stage that reads raw IQ (stage 2) also names the stage 1 config that rebuilds it:
+`--stage 2 --config configs/<stft>.yaml --raw-config configs/<read>.yaml` (see "Raw IQ" below).
+
 `kaggle_run.py` validates the config (`rftrace.config.load_config`) and refuses unless HEAD is
 pushed and `configs/`, `src/` and `pyproject.toml` are committed: the kernel installs `rftrace`
 from that SHA with the `GITHUB_TOKEN` secret (above). It renders `kaggle/_build/<run_id>/`
@@ -46,7 +49,8 @@ The kernel:
    A dataset `rftrace-<folder>` holds the files of `data/<folder>/`. Inputs with another version
    (`kitofrank/RFUAV@<revision>`) are read by the stage itself;
 3. runs `python -m <module> --config <config> --data-dir /tmp/data`, module per stage from
-   `STAGES` in `src/rftrace/pipeline.py` (the local pipeline runs the same commands);
+   `STAGES` in `src/rftrace/pipeline.py` (the local pipeline runs the same commands); a stage that
+   reads raw IQ runs once per archive instead (below);
 4. leaves in the output `data/<output folder>/**`, `metrics.json`, `diagnostics/**` and
    `manifest.json` (`rftrace.manifest.Manifest`: commit, config, inputs, metrics, diagnostics,
    seconds). A failed stage still writes the manifest and fails the kernel.
@@ -63,16 +67,44 @@ are not logged: the manifest is pulled and checked, no entry is written.
 - accept `--config <file> --data-dir <dir>`, read `<dir>/<input folder>/`, write
   `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
 - with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
-  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch;
+  (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch. A stage that trains and
+  tests applies it per split, so every split is present (stage 5:
+  `rftrace.classify.data.select_records`);
 - if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
+
+**Raw IQ** ([roadmap D11](../docs/roadmap.md#decisions-waiting-on-data)). `raw/*.npy` (about
+78 GB for the subset) is in no dataset, so a stage whose `StageCli` has `needs_iq` (stage 2 now;
+the real stage 6 later) rebuilds it in the kernel. `--raw-config` names the stage 1 config whose
+subset and `read.threshold` to use; its inputs (`kitofrank/RFUAV@<revision>`) must be in the run
+config's inputs, `rftrace-raw` must not (the kernel writes `data/raw/` itself), and the manifest
+and the journal entry record it as `raw_config`. `kaggle_run.py` splits the subset by archive:
+one stage 1 config and subset per archive, with the run's `smoke` (a smoke run rebuilds only the
+archive of the subset's `smoke_records`). For each archive, in subset order, the kernel:
+
+1. runs stage 1 (`python -m rftrace.io`, unchanged) on that archive's config into
+   `/tmp/data/raw/`: download, unpack, `.npy` and `.json` per record;
+2. runs its own stage on `/tmp/data`. It sees the `.json` of every archive so far but the
+   `.npy` of this archive only, so it must skip a done record without opening its `.npy`.
+   `metrics.json` is rewritten on every call, so a stage that evaluates must score all records
+   each time (the last call counts);
+3. deletes `raw/*.npy`, then goes on with the next archive. A failure in either step stops the
+   kernel (manifest still written).
+
+The output also keeps `diagnostics/iq_cache.csv`: per archive the records, stage 1 and stage
+seconds, the IQ written (GB), the peak disk growth during stage 1 (download + unpack + IQ) and the
+free disk after it. On success it keeps `data/raw/*.json` too: save it as the `rftrace-raw`
+dataset (meta and boxes for the stages that read no IQ). `seconds` in the manifest has `1` and
+the stage (the stage only if it ran).
 
 Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
 next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now.
 
 The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
 `data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved
-as `rftrace-scenes`, the stages read it with `--data-dir data/scenes`.
+as `rftrace-scenes`, the stages read it with `--data-dir data/scenes`. Not solved yet: a
+`rftrace-raw` of `.json` only (D11) has no IQ for it, and a scene mixes recordings of several
+archives, so the per-archive rebuild above does not fit it as it is.
 
 ## Running a notebook
 

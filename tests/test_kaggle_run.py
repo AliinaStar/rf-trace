@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 import kaggle_run
 from rftrace.manifest import read_manifest
@@ -290,3 +291,331 @@ def test_push_still_needs_a_kaggle_user(repo_state, monkeypatch, no_kaggle_user)
     monkeypatch.setattr(kaggle_run, "ROOT", repo)
     with pytest.raises(SystemExit, match="no Kaggle user"):
         kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml"])
+
+
+# --- Stages that read raw IQ (D11): stage 1 per archive, then the stage, then delete the IQ ---
+
+REVISION = "abc123"
+STFT_ID = "2026-11-29-as-2-iq-test"
+STFT_CONFIG = f"""run_id: {STFT_ID}
+stage: 2
+inputs:
+  - kitofrank/RFUAV@{REVISION}
+seed: 0
+smoke: SMOKE
+stft: {{n_fft: 64, hop_length: 64, window: hann, vmin: -100.0, vmax: -40.0}}
+"""
+READ_CONFIG = f"""run_id: 2026-11-29-as-1-iq-read
+stage: 1
+inputs:
+  - kitofrank/RFUAV@{REVISION}
+seed: 0
+smoke: false
+read:
+  subset: configs/subset_test.yaml
+  threshold: {{nfft: 64, pool_rows: 4, noise_percentile: 20, margin_db: 8.0,
+              min_area_cells: 2, closing: 1, edge_mhz: 0.0}}
+"""
+SUBSET = {
+    "source": "kitofrank/RFUAV",
+    "revision": REVISION,
+    "slice_s": 1.0,
+    "smoke_records": ["rfuav-b-s2-pack1-01", "rfuav-b-s2-pack1-02"],
+    "models": [
+        {
+            "model": "A",
+            "archive": "A.rar",
+            "sessions": [
+                {
+                    "session_id": "rfuav-a-s1",
+                    "pack": "A/pack1",
+                    "xml": "A/pack1.xml",
+                    "slices": [{"start": 0, "split": "train"}, {"start": 1, "split": "test"}],
+                }
+            ],
+        },
+        {
+            "model": "B",
+            "archive": "B.rar",
+            "sessions": [
+                {
+                    "session_id": "rfuav-b-s2",
+                    "pack": "B/pack1",
+                    "xml": "B/pack1.xml",
+                    "slices": [{"start": s, "split": "train"} for s in (0, 1, 2)],
+                }
+            ],
+        },
+    ],
+}
+IDS = {
+    "A.rar": ["rfuav-a-s1-pack1-00", "rfuav-a-s1-pack1-01"],
+    "B.rar": ["rfuav-b-s2-pack1-00", "rfuav-b-s2-pack1-01", "rfuav-b-s2-pack1-02"],
+}
+
+# Stands in for `python -m rftrace.io`: the real stage 1 CLI with a fake download (small noise
+# slices), so the per-archive configs the runner writes are read by stage 1's own code.
+# FAKE_MODE=fail1 fails the download of B.rar.
+FAKE_READ = """import json, os
+import numpy as np
+from rftrace.io.__main__ import main
+
+XML = "<S><SampleRate>2000</SampleRate><CenterFrequency>1e9</CenterFrequency></S>"
+
+
+def fetch(source, revision, archive, members, dest):
+    with open(os.environ["FAKE_LOG"], "a") as log:
+        log.write(json.dumps(["fetch", archive]) + "\\n")
+    if os.environ.get("FAKE_MODE") == "fail1" and archive == "B.rar":
+        raise SystemExit(4)
+    rng = np.random.default_rng(0)
+    for m in members:
+        path = dest / m
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if m.endswith(".xml"):
+            path.write_text(XML)
+        else:
+            iq = rng.standard_normal(2000) + 1j * rng.standard_normal(2000)
+            iq.astype(np.complex64).tofile(path)
+
+
+raise SystemExit(main(fetch=fetch))
+"""
+
+# Stands in for `python -m rftrace.spectrogram`: logs which IQ is on disk, writes frames/<id>/
+# for every raw .json without them and skips done records without opening their .npy.
+# FAKE_MODE=fail2 exits 5 after the first archive.
+FAKE_STFT = """import argparse, json, os, sys
+from pathlib import Path
+
+p = argparse.ArgumentParser()
+p.add_argument("--config", type=Path, required=True)
+p.add_argument("--data-dir", type=Path, required=True)
+a = p.parse_args()
+raw = a.data_dir / "raw"
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["stage", sorted(f.stem for f in raw.glob("*.npy"))]) + "\\n")
+for meta in sorted(raw.glob("*.json")):
+    done = a.data_dir / "frames" / meta.stem / "meta.json"
+    if done.exists():
+        continue
+    assert (raw / f"{meta.stem}.npy").exists(), meta.stem
+    done.parent.mkdir(parents=True, exist_ok=True)
+    done.write_text("{}")
+if os.environ.get("FAKE_MODE") == "fail2":
+    sys.exit(5)
+"""
+
+
+def make_iq_repo(root: Path, smoke: bool = False) -> Path:
+    (root / "configs").mkdir(parents=True)
+    stft = STFT_CONFIG.replace("SMOKE", str(smoke).lower())
+    (root / "configs" / "stft_test.yaml").write_text(stft, encoding="utf-8")
+    (root / "configs" / "read_test.yaml").write_text(READ_CONFIG, encoding="utf-8")
+    (root / "configs" / "subset_test.yaml").write_text(yaml.safe_dump(SUBSET), encoding="utf-8")
+    (root / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def fake_iq_stages(tmp_path, monkeypatch):
+    pkgs = tmp_path / "pkgs"
+    for name, main in [("fakeread", FAKE_READ), ("fakestft", FAKE_STFT)]:
+        (pkgs / name).mkdir(parents=True)
+        (pkgs / name / "__init__.py").write_text("", encoding="utf-8")
+        (pkgs / name / "__main__.py").write_text(main, encoding="utf-8")
+    monkeypatch.setitem(kaggle_run.STAGES, "1", kaggle_run.StageCli("fakeread", "raw", False))
+    fake = kaggle_run.StageCli("fakestft", "frames", False, needs_iq=True)
+    monkeypatch.setitem(kaggle_run.STAGES, "2", fake)
+    return pkgs
+
+
+def build_iq(tmp_path: Path, smoke: bool = False) -> Path:
+    repo = make_iq_repo(tmp_path / "repo", smoke)
+    cfg = kaggle_run.load_config(repo / "configs" / "stft_test.yaml")
+    return kaggle_run.build(
+        repo, "configs/stft_test.yaml", cfg, "2", "me", "abc1234", tmp_path / "build",
+        raw_config="configs/read_test.yaml",
+    )  # fmt: skip
+
+
+def run_iq_kernel(tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = ""):
+    (tmp_path / "inputs").mkdir(exist_ok=True)
+    log = tmp_path / "fake.log"
+    env = {
+        **os.environ,
+        "RFTRACE_RUNNER_DRY": "1",
+        "RFTRACE_RUNNER_REPO": str(tmp_path / "krepo"),
+        "RFTRACE_RUNNER_DATA": str(tmp_path / "kdata"),
+        "RFTRACE_RUNNER_OUT": str(tmp_path / "working"),
+        "RFTRACE_RUNNER_INPUTS": str(tmp_path / "inputs"),
+        "PYTHONPATH": os.pathsep.join([str(pkgs), os.environ.get("PYTHONPATH", "")]),
+        "FAKE_MODE": mode,
+        "FAKE_LOG": str(log),
+    }
+    proc = subprocess.run(
+        [sys.executable, str(kernel_dir / "runner.py")], env=env, capture_output=True, text=True
+    )
+    lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return proc, tmp_path / "working", [json.loads(line) for line in lines]
+
+
+def step_files(step: dict) -> tuple[dict, dict]:
+    """The stage 1 config of a step and the subset it points at, parsed."""
+    files = {rel: yaml.safe_load(text) for rel, text in step["files"].items()}
+    config = files[step["config"]]
+    return config, files[config["read"]["subset"]]
+
+
+def test_iq_steps_split_the_subset_by_archive_into_stage_1_configs(tmp_path, fake_iq_stages):
+    const = runner_constants(build_iq(tmp_path))
+    steps = const["IQ_STEPS"]
+    assert [(s["archive"], s["records"]) for s in steps] == list(IDS.items())
+    assert const["RAW_CONFIG"] == "configs/read_test.yaml" and const["IQ_MODULE"] == "fakeread"
+    for step, archive in zip(steps, IDS, strict=True):
+        config, subset = step_files(step)
+        assert config["smoke"] is False and config["read"]["threshold"]["nfft"] == 64
+        assert [m["archive"] for m in subset["models"]] == [archive]
+        assert "smoke_records" not in subset and subset["revision"] == REVISION
+    run = json.loads((tmp_path / "build" / STFT_ID / "run.json").read_text(encoding="utf-8"))
+    assert run["raw_config"] == "configs/read_test.yaml"
+
+
+def test_smoke_rebuilds_only_the_archives_of_the_smoke_records(tmp_path, fake_iq_stages):
+    (step,) = runner_constants(build_iq(tmp_path, smoke=True))["IQ_STEPS"]
+    assert step["archive"] == "B.rar" and step["records"] == SUBSET["smoke_records"]
+    config, subset = step_files(step)
+    assert config["smoke"] is True and subset["smoke_records"] == SUBSET["smoke_records"]
+
+
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("smoke", [True, False])
+def test_records_are_picked_as_stage_1_picks_them(tmp_path, monkeypatch, smoke, listed):
+    from rftrace.io import rfuav
+
+    subset = SUBSET if listed else {k: v for k, v in SUBSET.items() if k != "smoke_records"}
+    converted: dict[str, list[str]] = {}
+    monkeypatch.setattr(
+        rfuav,
+        "_convert_one",
+        lambda job, src, threshold, data_dir: converted.setdefault(job.archive, []).append(
+            job.record_id
+        ),
+    )
+    rfuav.convert(subset, None, tmp_path, smoke=smoke, fetch=lambda *args: None)
+    assert kaggle_run.chosen_by_archive(subset, smoke) == converted
+    if smoke and not listed:  # the first sorted ids of the whole subset
+        assert converted == {"A.rar": IDS["A.rar"], "B.rar": IDS["B.rar"][:1]}
+
+
+def test_a_subset_outside_configs_or_with_no_records_is_refused(tmp_path, fake_iq_stages):
+    repo = make_iq_repo(tmp_path / "repo")
+    cfg = kaggle_run.load_config(repo / "configs" / "stft_test.yaml")
+    read = repo / "configs" / "read_test.yaml"
+    args = (repo, "configs/stft_test.yaml", cfg, "2", "me", "c0ffee1", tmp_path / "b")
+    read.write_text(READ_CONFIG.replace("configs/subset_test.yaml", "elsewhere/subset.yaml"))
+    with pytest.raises(ValueError, match="keep read.subset under configs/"):
+        kaggle_run.build(*args, "configs/read_test.yaml")
+    read.write_text(READ_CONFIG)
+    (repo / "configs" / "subset_test.yaml").write_text(yaml.safe_dump({**SUBSET, "models": []}))
+    with pytest.raises(ValueError, match="selects no records"):
+        kaggle_run.build(*args, "configs/read_test.yaml")
+
+
+def test_real_subset_and_read_config_plan_every_slice_once():
+    root = kaggle_run.ROOT
+    steps = kaggle_run.iq_steps(root, "configs/example_read.yaml", smoke=False)
+    subset = yaml.safe_load((root / "configs" / "data_rfuav_subset.yaml").read_text("utf-8"))
+    records = [r for s in steps for r in s["records"]]
+    assert len(records) == len(set(records)) == subset["slices_total"]
+    assert len(steps) == len(subset["models"])
+    (smoke,) = kaggle_run.iq_steps(root, "configs/example_read.yaml", smoke=True)
+    assert smoke["archive"] == "YUNZHUO H16.rar" and smoke["records"] == subset["smoke_records"]
+
+
+def test_kernel_interleaves_stage_1_and_the_stage_and_keeps_no_iq(tmp_path, fake_iq_stages):
+    proc, out, events = run_iq_kernel(tmp_path, build_iq(tmp_path), fake_iq_stages)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    # One archive at a time: while the stage runs, only that archive's IQ is on disk.
+    assert events == [
+        ["fetch", "A.rar"],
+        ["stage", IDS["A.rar"]],
+        ["fetch", "B.rar"],
+        ["stage", IDS["B.rar"]],
+    ]
+    every = sorted(IDS["A.rar"] + IDS["B.rar"])
+    assert not list((tmp_path / "kdata" / "raw").glob("*.npy"))
+    assert sorted(p.name for p in (out / "data" / "raw").iterdir()) == [f"{r}.json" for r in every]
+    assert sorted(p.name for p in (out / "data" / "frames").iterdir()) == every
+    m = read_manifest(out / "manifest.json")
+    assert m.raw_config == "configs/read_test.yaml" and set(m.seconds) == {"1", "2"}
+    assert m.diagnostics == ["diagnostics/iq_cache.csv"]
+    rows = (out / "diagnostics" / "iq_cache.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0].startswith("archive,records,")
+    assert [r.split(",")[:2] for r in rows[1:]] == [['"A.rar"', "2"], ['"B.rar"', "3"]]
+
+
+def test_smoke_kernel_converts_and_keeps_only_the_smoke_records(tmp_path, fake_iq_stages):
+    proc, out, events = run_iq_kernel(tmp_path, build_iq(tmp_path, smoke=True), fake_iq_stages)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert events == [["fetch", "B.rar"], ["stage", SUBSET["smoke_records"]]]
+    kept = sorted(p.stem for p in (out / "data" / "raw").iterdir())
+    assert kept == SUBSET["smoke_records"]
+    assert read_manifest(out / "manifest.json").smoke
+
+
+def test_failed_stage_1_stops_the_kernel_before_the_stage(tmp_path, fake_iq_stages):
+    proc, out, events = run_iq_kernel(tmp_path, build_iq(tmp_path), fake_iq_stages, "fail1")
+    assert proc.returncode != 0 and "stage 1 for 'B.rar' failed" in proc.stderr
+    assert events[-1] == ["fetch", "B.rar"]  # the stage did not run on B
+    m = read_manifest(out / "manifest.json")
+    assert m.raw_config == "configs/read_test.yaml" and set(m.seconds) == {"1", "2"}
+    assert not (out / "data" / "raw").exists()  # no rftrace-raw from a failed run
+
+
+def test_failed_stage_stops_after_its_archive_and_deletes_the_iq(tmp_path, fake_iq_stages):
+    proc, out, events = run_iq_kernel(tmp_path, build_iq(tmp_path), fake_iq_stages, "fail2")
+    assert proc.returncode != 0 and "stage 2 after 'A.rar' failed" in proc.stderr
+    assert events == [["fetch", "A.rar"], ["stage", IDS["A.rar"]]]
+    assert not list((tmp_path / "kdata" / "raw").glob("*.npy"))
+    assert (out / "manifest.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("raw_config", "edit", "message"),
+    [
+        (None, None, "pass --raw-config"),
+        ("configs/stft_test.yaml", None, "stage 2, not 1"),
+        ("configs/read_test.yaml", ("read_test", "  - other/HF@x\n"), "must list"),
+        ("configs/read_test.yaml", ("stft_test", "  - rftrace-raw@v1\n"), "drop the rftrace-raw"),
+    ],
+)
+def test_a_stage_that_reads_iq_refuses_what_cannot_rebuild_it(
+    tmp_path, fake_iq_stages, raw_config, edit, message
+):
+    repo = make_iq_repo(tmp_path / "repo")
+    if edit:  # add an input to one of the two configs
+        path = repo / "configs" / f"{edit[0]}.yaml"
+        path.write_text(path.read_text().replace("inputs:\n", "inputs:\n" + edit[1]))
+    cfg = kaggle_run.load_config(repo / "configs" / "stft_test.yaml")
+    with pytest.raises(ValueError, match=message):
+        kaggle_run.build(
+            repo, "configs/stft_test.yaml", cfg, "2", "me", "c0ffee1", tmp_path / "b", raw_config
+        )
+
+
+def test_a_stage_that_reads_no_iq_refuses_a_raw_config(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    cfg = kaggle_run.load_config(repo / "configs" / "trk_test.yaml")
+    with pytest.raises(ValueError, match="reads no raw IQ"):
+        kaggle_run.build(
+            repo, "configs/trk_test.yaml", cfg, "4", "me", "c0ffee1", tmp_path / "b", "configs/x"
+        )
+
+
+def test_check_also_needs_the_raw_config_committed(repo_state, monkeypatch):
+    repo, _ = repo_state
+    seen = []
+    monkeypatch.setattr(kaggle_run, "dirty", lambda paths, root: seen.extend(paths) or "")
+    kaggle_run.check("4", "configs/trk_test.yaml", root=repo, raw_config="elsewhere/read.yaml")
+    assert "elsewhere/read.yaml" in seen

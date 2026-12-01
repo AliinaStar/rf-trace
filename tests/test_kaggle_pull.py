@@ -75,6 +75,16 @@ def test_no_manifest_is_failed_and_filled_from_run_json():
     assert valid(entry) == []
 
 
+def test_a_run_that_rebuilt_iq_names_its_stage_1_config_after_config():
+    raw = "configs/example_read.yaml"
+    entry = kaggle_pull.journal_entry(RUN, manifest(raw_config=raw), True, None)
+    keys = list(entry)
+    assert entry["raw_config"] == raw and keys[keys.index("config") + 1] == "raw_config"
+    assert valid(entry) == []
+    without_manifest = kaggle_pull.journal_entry({**RUN, "raw_config": raw}, None, True, None)
+    assert without_manifest["raw_config"] == raw
+
+
 def test_written_entry_reads_back_and_is_never_overwritten(tmp_path):
     entry = kaggle_pull.journal_entry(RUN, manifest(), True, "q")
     path = kaggle_pull.write_entry(entry, tmp_path)

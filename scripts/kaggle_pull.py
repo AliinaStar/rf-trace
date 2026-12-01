@@ -39,8 +39,10 @@ HEADER = (
 def journal_entry(run: dict, manifest: Manifest | None, finished: bool, question: str | None):
     """The journal entry for a stage run, keys in _template.yaml order.
 
-    `run` is kaggle/_build/<run_id>/run.json (run_id, stage, config, commit, inputs, kernel); the
-    manifest, when there is one, wins over it. `finished`: the kernel ended without an error.
+    `run` is kaggle/_build/<run_id>/run.json (run_id, stage, config, raw_config, commit, inputs,
+    kernel); the manifest, when there is one, wins over it. `finished`: the kernel ended without
+    an error. `raw_config` (the stage 1 config a kernel rebuilt the IQ with, D11) is written only
+    when there is one.
     """
     run_id = run["run_id"]
     stage = manifest.stage if manifest else str(run["stage"])
@@ -52,6 +54,7 @@ def journal_entry(run: dict, manifest: Manifest | None, finished: bool, question
     else:
         metrics = None
     started = manifest.started_at.date() if manifest else date.fromisoformat(run_id[:10])
+    raw_config = manifest.raw_config if manifest else run.get("raw_config")
     return {
         "run_id": run_id,
         "date": started,
@@ -60,6 +63,7 @@ def journal_entry(run: dict, manifest: Manifest | None, finished: bool, question
         "question": question,
         "commit": manifest.commit if manifest else run["commit"],
         "config": manifest.config if manifest else run["config"],
+        **({"raw_config": raw_config} if raw_config else {}),
         "inputs": list(manifest.inputs if manifest else run["inputs"]),
         "metrics": metrics or None,
         "baseline": None,

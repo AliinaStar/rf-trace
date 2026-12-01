@@ -203,7 +203,9 @@ data/frames/<record_id>/meta.json
 
 `meta.json`: `n_fft`, `hop_length`, `window`, `scale` (`dB`), `vmin`, `vmax`, `freq_min`,
 `freq_max` (Hz), `frame_duration` (s), `frame_overlap` (s), `n_frames`.
-
+`freq_min`/`freq_max` are the band edges (`center_freq ∓ sample_rate/2`); row r (0 = top) covers
+`[freq_max − (r+1)·Δf, freq_max − r·Δf)`, `Δf = (freq_max − freq_min) / n_fft`. Column j covers
+`[t0 + j·hop/fs, t0 + (j+1)·hop/fs)`, where `t0 = frame_idx · (frame_duration − frame_overlap)`.
 
 - **A frame** is a slice of `frame_duration` = **10 ms**, and frames overlap by `frame_overlap` =
   **2 ms** (a new frame every 8 ms). 10 ms carries signal in nearly every frame at 2.4 and 5.8 GHz.
@@ -236,9 +238,12 @@ record_id, frame_idx, t_start, t_end, f_low, f_high, x, y, w, h, confidence, cla
 |---|---|
 | `t_start`, `t_end` | seconds from recording start; `t_end ≥ t_start` (a one-instant box is allowed) |
 | `f_low`, `f_high` | Hz, absolute; `f_low > 0`, `f_high > f_low` (strict) |
-| `x, y, w, h` | pixels on the frame, for drawing and crops only; `x, y` is the **top-left corner** of the box, `w, h > 0` |
+| `x, y, w, h` | pixels on the frame, for drawing and crops only; `x, y` is the **top-left corner** of the box, `w, h > 0`. Fractional, not rounded |
 | `confidence` | 0..1; the `oracle` backend writes 1.0 |
 | `class_id` | detector class; 0 = "a signal". The detector has one class now; the field stays so that naming the type later needs no format change |
+
+A box is cut to the time the frame's picture shows: `length // hop_length` columns, which can be a
+little less than `frame_duration` (10 ms at 100 MS/s is 1953.125 columns; the picture shows 1953).
 
 Both pixel and physical coordinates are stored. The tracker works in Hz and seconds, while
 drawing works in pixels. A YOLO backend that predicts box centres converts to the top-left

@@ -1,11 +1,13 @@
 # Example stage 5 config (track classifier). Fields: configs/README.md.
-# Training settings are placeholders, not tuned.
+# Training settings are placeholders, not tuned. backend lstm is Phase 2: the stage 5 CLI
+# refuses it in P1; configs/cls_frame_cnn_vote.yaml is the vote run.
 run_id: 2026-10-12-as-5-example-classify
 stage: 5
 question: does the LSTM over a track beat voting?
 inputs:
   - rftrace-tracks@v1
   - rftrace-frames@v1
+  - rftrace-raw@v1   # split, labels.model, snr_db of each record
 seed: 0
 smoke: true
 classify:
