@@ -1,0 +1,13 @@
+# Stage 4 for P1-7 (#12): greedy tracker on the oracle detections. max_df and max_gap are the
+# RFUAV starting point of configs/README.md (review of #41), not tuned.
+run_id: 2026-12-01-mh-4-greedy
+stage: 4
+question: does the greedy tracker write tracks for every record?
+inputs:
+  - rftrace-detections@v1
+seed: 0
+smoke: false
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames

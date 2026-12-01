@@ -3,7 +3,7 @@
 # Smoke first: cls_frame_cnn_vote_smoke.yaml. Set the input versions to the dataset versions
 # that exist when you run it; raw/ is read for split, labels.model and snr_db only.
 # Training settings are a first guess, not tuned.
-run_id: 2026-11-15-as-5-frame-cnn-vote
+run_id: 2026-12-01-mh-5-frame-cnn-vote
 stage: 5
 question: how often does one box name the drone model, and how much does voting over a track add?
 inputs:
