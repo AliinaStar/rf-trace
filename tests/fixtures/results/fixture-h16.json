@@ -1,0 +1,18 @@
+[
+  {
+    "track_id": 0,
+    "type_pred": "YUNZHUO H16",
+    "type_conf": 1.0,
+    "votes": [
+      {
+        "det_idx": 0,
+        "frame_idx": 0,
+        "type_pred": "YUNZHUO H16",
+        "type_conf": 1.0
+      }
+    ],
+    "fingerprint_level": "model",
+    "device_pred": "YUNZHUO H16",
+    "device_conf": 1.0
+  }
+]
