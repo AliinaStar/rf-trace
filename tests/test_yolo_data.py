@@ -135,11 +135,23 @@ def test_smoke_picks_a_handful_of_every_split():
 
 
 def test_shift_covers_20_mhz_of_the_band():
-    assert shift_fraction(100e6) == pytest.approx(0.2)
-    assert shift_fraction(400e6) == pytest.approx(0.1)  # never below YOLO's default
-    assert shift_fraction(20e6) == 0.5
+    # a square frame: the band fills the canvas height
+    assert shift_fraction(50e6, 512, 512) == pytest.approx(0.4)
+    assert shift_fraction(400e6, 512, 512) == pytest.approx(0.1)  # never below YOLO's default
+    assert shift_fraction(20e6, 512, 512) == 0.5
+    assert shift_fraction(50e6, 512, 256) == pytest.approx(0.4)  # taller than wide: band fills it
     with pytest.raises(ValueError):
-        shift_fraction(0)
+        shift_fraction(0, 512, 512)
+    with pytest.raises(ValueError):
+        shift_fraction(100e6, 0, 512)
+
+
+def test_shift_is_a_fraction_of_the_canvas_not_of_the_frame():
+    """A 10 ms frame at 100 MS/s is 512 x 1953 px; loaded long side first, the 100 MHz band
+    fills 512 / 1953 of the canvas, so 20 MHz is about 5% of it and YOLO's default 0.1 (about
+    +-38 MHz) already covers it."""
+    assert shift_fraction(100e6, 512, 1953) == pytest.approx(0.1)
+    assert shift_fraction(25e6, 512, 1024) == pytest.approx(0.4)  # 20/25 of half the canvas
 
 
 def test_iou():

@@ -120,12 +120,22 @@ def pick_records(splits: Mapping[str, str], smoke: bool) -> list[str]:
     return sorted(picked)
 
 
-def shift_fraction(band_hz: float, min_shift_hz: float = MIN_SHIFT_HZ) -> float:
-    """YOLO's `translate` (a fraction of the image, both axes) that shifts the frequency axis by
-    up to at least `min_shift_hz`; at least YOLO's default 0.1, at most 0.5."""
+def shift_fraction(
+    band_hz: float, height: int, width: int, min_shift_hz: float = MIN_SHIFT_HZ
+) -> float:
+    """YOLO's `translate` that shifts the frequency axis by up to at least `min_shift_hz`; at
+    least YOLO's default 0.1, at most 0.5.
+
+    `translate` is a fraction of YOLO's square `imgsz` canvas, not of the frame: a frame is
+    loaded with its long side at `imgsz`, so a wide frame (`height` rows < `width` columns) fills
+    only `height / width` of the canvas height, and the band is that many canvas pixels.
+    """
     if band_hz <= 0:
         raise ValueError(f"band {band_hz} Hz")
-    return min(0.5, max(0.1, min_shift_hz / band_hz))
+    if height <= 0 or width <= 0:
+        raise ValueError(f"frame {height}x{width} px")
+    band_share = min(1.0, height / width)  # canvas height taken by the band
+    return min(0.5, max(0.1, min_shift_hz / band_hz * band_share))
 
 
 def iou(a: Detection, b: Detection) -> float:

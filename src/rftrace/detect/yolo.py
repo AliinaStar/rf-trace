@@ -13,7 +13,7 @@ for every record with frames, all splits (stage 4 tracks them all).
   `<run dir>/weights/yolo.pt` (Kaggle: `RFTRACE_RUN_DIR`, kept in the kernel output) or
   `runs/<run_id>/weights/yolo.pt`. Refuses to train without CUDA (training runs on Kaggle).
   The frequency shift of docs/contracts.md (at least +-20 MHz, train only) is YOLO's
-  `translate`, sized from the band (`yolo_data.shift_fraction`).
+  `translate`, sized from the band and the frame's shape (`yolo_data.shift_fraction`).
 - `predict`: one `Detection` per kept box (`yolo.conf`, NMS at `yolo.iou`).
 - `evaluate`: `map50` (ultralytics val on one split, test by default) via `write_metrics`;
   diagnostics `diagnostics/detect_<split>.json`: precision, recall, mAP@0.5:0.95, mAP per
@@ -110,6 +110,15 @@ def frame_files(data_dir: Path, record_id: str, frames: FramesMeta) -> list[Path
     return files
 
 
+def link_or_copy(src: Path, dst: Path) -> None:
+    """A symlink to the frame (no second copy of ~9 GB of frames), a copy where symlinks are not
+    allowed (Windows without developer mode). ultralytics finds the label next to the link."""
+    try:
+        os.symlink(src.resolve(), dst)
+    except OSError:
+        shutil.copyfile(src, dst)
+
+
 def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]) -> Path:
     """Frames of `ids` with their oracle boxes as a YOLO dataset under `root`; its data.yaml.
 
@@ -131,7 +140,7 @@ def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]
         labels.mkdir(parents=True, exist_ok=True)
         for k, src in enumerate(frame_files(data_dir, rid, fm)):
             name = f"{rid}__{k:06d}"
-            shutil.copyfile(src, images / f"{name}.png")
+            link_or_copy(src, images / f"{name}.png")
             lines = label_lines(by_frame.get(k, []), geo.width, geo.height)
             (labels / f"{name}.txt").write_text("".join(f"{x}\n" for x in lines), "utf-8")
         used.add(raw.split)
@@ -182,7 +191,8 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
     splits = {metas[rid].split for rid in ids}
     if not {"train", "val"} <= splits:
         raise StageError(f"training needs train and val records, the inputs have {sorted(splits)}")
-    translate = shift_fraction(min(f.freq_max - f.freq_min for f in frames.values()))
+    geos = [geometry(metas[rid], frames[rid]) for rid in ids]
+    translate = max(shift_fraction(g.band, g.height, g.width) for g in geos)
     with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
         data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids)
         model = YOLO(s.weights)

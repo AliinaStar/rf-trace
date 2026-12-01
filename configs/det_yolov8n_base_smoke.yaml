@@ -15,7 +15,7 @@ detect:
   backend: yolo
   yolo:
     weights: yolov8n.pt   # COCO-pretrained, downloaded by ultralytics in the kernel
-    epochs: 30            # the issue's short run: at most 30
+    epochs: 30            # as the full run; smoke: true trains 1 epoch whatever this says
     imgsz: 640            # px, long side; frames are wider than tall
     batch_size: 16
     conf: 0.25            # kept boxes in detections/
