@@ -74,12 +74,28 @@ def install() -> None:
 
 
 def fetch(mount: dict) -> Path:
-    """The dataset at its exact version; never the latest one, so the manifest stays true."""
+    """The input at its exact version; never the latest one, so the manifest stays true."""
     if DRY:
         return Path(os.environ["RFTRACE_RUNNER_INPUTS"]) / mount["name"]
     import kagglehub
 
+    if mount["kind"] == "kernel":
+        return kernel_output(mount)
     return Path(kagglehub.dataset_download(mount["handle"]))
+
+
+def kernel_output(mount: dict) -> Path:
+    """The output of another kernel, attached through kernel_sources in kernel-metadata.json."""
+    import kagglehub
+
+    try:
+        return Path(kagglehub.notebook_output_download(mount["handle"]))
+    except Exception as exc:  # older kagglehub, or another mount layout: find it under input/
+        slug = mount["handle"].split("/")[1]
+        hits = sorted(p for p in Path("/kaggle/input").rglob(slug) if p.is_dir())
+        if hits:
+            return hits[0]
+        raise SystemExit(f"kernel output {mount['handle']} is not attached: {exc}") from exc
 
 
 def folder_in(dataset: Path, folder: str) -> Path:
@@ -111,8 +127,14 @@ DATA.mkdir(parents=True, exist_ok=True)
 if not DRY:  # DRY (tests): no install and no download; 7-Zip is not needed off Kaggle
     install()
     ensure_7zz()
-for mount in MOUNTS:
+for mount in MOUNTS:  # datasets first, so a folder a dataset gives wins over a kernel output's
     # Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy.
+    if mount["kind"] == "kernel":
+        data = fetch(mount) / "data"
+        for sub in sorted(data.iterdir()) if data.is_dir() else []:
+            if sub.is_dir() and not (DATA / sub.name).exists():
+                link(sub, DATA / sub.name, writable=sub.name == OUT_FOLDER)
+        continue
     src = folder_in(fetch(mount), mount["folder"])
     link(src, DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
 
