@@ -778,3 +778,201 @@ def test_kernel_links_every_folder_of_a_kernel_output_no_dataset_gave(tmp_path, 
     kept = sorted(p.name for p in (tmp_path / "working" / "data" / "tracks").iterdir())
     assert kept == ["r1.json", "r2.json"]
     assert (tmp_path / "kdata" / "frames" / "from-dataset").exists()
+
+
+# --- The scene generator: plans from rftrace-raw's .json, IQ rebuilt per archive (D11) ---------
+
+SCENES_ID = "2026-12-02-as-scenes-iq-test"
+SCENES_CONFIG = f"""run_id: {SCENES_ID}
+stage: scenes
+inputs:
+  - rftrace-raw@v1
+  - kitofrank/RFUAV@{REVISION}
+seed: 3
+smoke: SMOKE
+scenes:
+  n_scenes: {{train: 4, val: 0, test: 1}}
+  duration_s: 0.015
+  n_sources: {{1: 0.2, 2: 0.8}}
+  empty_share: 0.2
+  time_shift_s: [-0.005, 0.002]
+  freq_shift_hz: [-100000, 100000]
+  edge_margin_hz: 50000
+  power_ratio_db: [0, 10]
+  snr_db: [0, 10]
+"""
+SCENE_SOURCES = {  # record_id -> (tone offset Hz, split, session), the records of SUBSET
+    "rfuav-a-s1-pack1-00": (-200e3, "train", "rfuav-a-s1"),
+    "rfuav-a-s1-pack1-01": (-200e3, "test", "rfuav-a-s1"),
+    "rfuav-b-s2-pack1-00": (100e3, "train", "rfuav-b-s2"),
+    "rfuav-b-s2-pack1-01": (100e3, "train", "rfuav-b-s2"),
+    "rfuav-b-s2-pack1-02": (100e3, "train", "rfuav-b-s2"),
+}
+
+# Stands in for `python -m rftrace.io` in the scenes kernel: for the records of its config's
+# subset (stage 1's own pick) it writes the tone the rftrace-raw .json describes, and logs which
+# archive it rebuilt and which windows the generator holds in its cache then.
+FAKE_SCENES_READ = """import argparse, json, os
+from pathlib import Path
+import numpy as np, yaml
+from rftrace.contracts import read_raw_meta, write_raw_iq, write_raw_meta
+from rftrace.io.rfuav import _chosen, list_jobs
+
+p = argparse.ArgumentParser()
+p.add_argument("--config", type=Path, required=True)
+p.add_argument("--data-dir", type=Path, required=True)
+a = p.parse_args()
+cfg = yaml.safe_load(a.config.read_text())
+subset = yaml.safe_load(Path(cfg["read"]["subset"]).read_text())
+jobs = list_jobs(subset)
+raw = a.data_dir / "raw"
+cache = a.data_dir / "_scenes_cache"
+held = sorted(f.name for f in cache.glob("*.npy")) if cache.is_dir() else []
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["fetch", sorted({j.archive for j in jobs}), held]) + "\\n")
+for rid in sorted(_chosen(subset, [j.record_id for j in jobs], cfg["smoke"])):
+    meta = read_raw_meta(raw / f"{rid}.json")
+    box = meta.labels.boxes[0]
+    offset = (box.f_low + box.f_high) / 2 - meta.center_freq
+    t = np.arange(round(meta.duration * meta.sample_rate)) / meta.sample_rate
+    write_raw_iq(raw / f"{rid}.npy", np.exp(2j * np.pi * offset * t).astype(np.complex64))
+    write_raw_meta(raw / f"{rid}.json", meta)
+"""
+
+
+def scene_metas() -> dict:
+    from test_scenes import source
+
+    return {
+        rid: source(rid, offset, split=split, session=session)
+        for rid, (offset, split, session) in SCENE_SOURCES.items()
+    }
+
+
+def scene_inputs(tmp_path: Path) -> Path:
+    """inputs/rftrace-raw: the .json of every SUBSET record, as the rftrace-raw dataset."""
+    from rftrace.contracts import write_raw_meta
+
+    raw = tmp_path / "inputs" / "rftrace-raw"
+    raw.mkdir(parents=True)
+    for rid, meta in scene_metas().items():
+        write_raw_meta(raw / f"{rid}.json", meta)
+    return raw
+
+
+@pytest.fixture
+def fake_scene_read(tmp_path, monkeypatch):
+    pkgs = tmp_path / "pkgs"
+    (pkgs / "fakesceneread").mkdir(parents=True)
+    (pkgs / "fakesceneread" / "__init__.py").write_text("", encoding="utf-8")
+    (pkgs / "fakesceneread" / "__main__.py").write_text(FAKE_SCENES_READ, encoding="utf-8")
+    monkeypatch.setitem(kaggle_run.STAGES, "1", kaggle_run.StageCli("fakesceneread", "raw", False))
+    return pkgs
+
+
+def write_scenes_config(repo: Path, smoke: bool = False, extra: str = "", drop: str = "") -> None:
+    config = SCENES_CONFIG.replace("SMOKE", str(smoke).lower()).replace(drop, "") + extra
+    (repo / "configs" / "scenes_test.yaml").write_text(config, encoding="utf-8")
+
+
+def build_scenes(tmp_path: Path, smoke: bool = False, extra: str = "") -> Path:
+    repo = make_iq_repo(tmp_path / "repo")
+    write_scenes_config(repo, smoke, extra)
+    cfg = kaggle_run.load_config(repo / "configs" / "scenes_test.yaml")
+    return kaggle_run.build(
+        repo, "configs/scenes_test.yaml", cfg, "scenes", "me", "abc1234", tmp_path / "build",
+        raw_config="configs/read_test.yaml",
+    )  # fmt: skip
+
+
+def test_scenes_stage_reads_iq_and_plans_from_the_raw_input():
+    cli = kaggle_run.STAGES["scenes"]
+    assert cli.needs_iq and cli.plans_from_meta and not cli.gpu
+    assert not kaggle_run.STAGES["2"].plans_from_meta
+
+
+def test_scenes_kernel_rebuilds_each_archive_once_and_writes_every_scene(tmp_path, fake_scene_read):
+    scene_inputs(tmp_path)
+    kernel_dir = build_scenes(tmp_path)
+    const = runner_constants(kernel_dir)
+    assert [s["archive"] for s in const["IQ_STEPS"]] == ["A.rar", "B.rar"]
+    assert const["KEEP_RAW_META"] is False and const["IQ_MORE_ENV"] == "RFTRACE_IQ_MORE"
+
+    proc, out, events = run_iq_kernel(tmp_path, kernel_dir, fake_scene_read)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    # one archive at a time; while B is rebuilt only the windows of A's train record are kept
+    assert [e[1] for e in events] == [["A.rar"], ["B.rar"]]
+    assert events[0][2] == [] and events[1][2] == ["rfuav-a-s1-pack1-00.npy"]
+    kdata = tmp_path / "kdata"
+    assert not list((kdata / "raw").glob("*.npy")) and not (kdata / "_scenes_cache").exists()
+    assert not (out / "data" / "raw").exists()  # the .json came from rftrace-raw
+
+    scenes = out / "data" / "scenes" / "raw"
+    m = read_manifest(out / "manifest.json")
+    assert m.metrics["scenes_train"] == 4 and m.metrics["scenes_test"] == 1
+    assert len(list(scenes.glob("*.json"))) == len(list(scenes.glob("*.npy"))) == 5
+    assert m.raw_config == "configs/read_test.yaml" and set(m.seconds) == {"1", "scenes"}
+    rows = (out / "diagnostics" / "iq_cache.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0] == (
+        "archive,records,stage1_s,stage_s,iq_gb,stage1_peak_gb,stage_peak_gb,used_gb,free_gb"
+    )
+    assert len(rows) == 3
+
+    # the same scenes, bit for bit, as one local call on the whole raw/
+    from rftrace.contracts import write_raw_iq, write_raw_meta
+    from rftrace.scenes.__main__ import main as scenes_main
+    from test_scenes import tone
+
+    whole = tmp_path / "whole"
+    (whole / "raw").mkdir(parents=True)
+    for rid, meta in scene_metas().items():
+        write_raw_meta(whole / "raw" / f"{rid}.json", meta)
+        write_raw_iq(whole / "raw" / f"{rid}.npy", tone(SCENE_SOURCES[rid][0]))
+    config = tmp_path / "repo" / "configs" / "scenes_test.yaml"
+    assert scenes_main(["--config", str(config), "--data-dir", str(whole)]) == 0
+    local = whole / "scenes" / "raw"
+    assert sorted(p.name for p in local.iterdir()) == sorted(p.name for p in scenes.iterdir())
+    for p in local.iterdir():
+        assert p.read_bytes() == (scenes / p.name).read_bytes(), p.name
+
+
+def test_scenes_smoke_rebuilds_only_the_archives_of_its_smoke_records(tmp_path, fake_scene_read):
+    extra = "  smoke_records: [rfuav-b-s2-pack1-00, rfuav-b-s2-pack1-02]\n"
+    (step,) = runner_constants(build_scenes(tmp_path, smoke=True, extra=extra))["IQ_STEPS"]
+    assert step["archive"] == "B.rar"
+    assert step["records"] == ["rfuav-b-s2-pack1-00", "rfuav-b-s2-pack1-02"]
+    config, subset = step_files(step)
+    assert config["smoke"] is True and subset["smoke_records"] == step["records"]
+
+
+def test_scenes_kernel_needs_the_raw_input(tmp_path, fake_scene_read):
+    repo = make_iq_repo(tmp_path / "repo")
+    write_scenes_config(repo, drop="  - rftrace-raw@v1\n")
+    cfg = kaggle_run.load_config(repo / "configs" / "scenes_test.yaml")
+    with pytest.raises(ValueError, match="add the rftrace-raw input"):
+        kaggle_run.build(
+            repo, "configs/scenes_test.yaml", cfg, "scenes", "me", "c0ffee1", tmp_path / "b",
+            "configs/read_test.yaml",
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("config", "archives"),
+    [
+        ("configs/scenes_v0.yaml", None),
+        ("configs/scenes_v0_smoke.yaml", ["Herelink Hx4.rar", "YUNZHUO H16.rar"]),
+    ],
+)
+def test_real_scenes_configs_render(tmp_path, config, archives):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    kernel_dir = kaggle_run.build(
+        root, config, cfg, "scenes", "me", "c0ffee1", tmp_path, "configs/read_rfuav_subset.yaml"
+    )
+    steps = runner_constants(kernel_dir)["IQ_STEPS"]
+    subset = yaml.safe_load((root / "configs" / "data_rfuav_subset.yaml").read_text("utf-8"))
+    if archives is None:
+        assert len(steps) == len(subset["models"])
+    else:
+        assert sorted(s["archive"] for s in steps) == archives
+        assert sorted(r for s in steps for r in s["records"]) == sorted(cfg.scenes.smoke_records)

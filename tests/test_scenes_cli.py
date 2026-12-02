@@ -1,17 +1,12 @@
-"""`python -m rftrace.scenes` on a tiny synthetic raw/ folder, and through the stage kernel."""
+"""`python -m rftrace.scenes` on a tiny synthetic raw/ folder (the kernel: test_kaggle_run.py)."""
 
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
 
-import kaggle_run
 from rftrace.contracts import RawMeta, read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
-from rftrace.manifest import read_manifest
 from rftrace.runtime import IQ_MORE_ENV
 from rftrace.scenes.__main__ import CACHE_FOLDER, OUT_FOLDER, main
 from test_scenes import source, tone
@@ -201,37 +196,3 @@ def test_missing_split_and_wrong_stage_fail(tmp_path, data, capsys):
     del wrong["scenes"]
     cfg = write_config(tmp_path / "wrong.yaml", wrong)
     assert main(["--config", str(cfg), "--data-dir", str(data)]) == 2
-
-
-def test_stage_kernel_runs_the_generator(tmp_path):
-    """kaggle_run's `scenes` row: the rendered kernel runs rftrace.scenes and keeps its output."""
-    repo = tmp_path / "repo"
-    (repo / "configs").mkdir(parents=True)
-    write_config(repo / "configs" / "scenes_test.yaml", config() | {"smoke": True})
-    (repo / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
-    cfg = kaggle_run.load_config(repo / "configs" / "scenes_test.yaml")
-    kernel_dir = kaggle_run.build(
-        repo, "configs/scenes_test.yaml", cfg, "scenes", "me", "abc1234", tmp_path / "build"
-    )
-    make_raw(tmp_path / "inputs" / "rftrace-raw-src")
-    (tmp_path / "inputs" / "rftrace-raw-src" / "raw").rename(tmp_path / "inputs" / "rftrace-raw")
-    out = tmp_path / "working"
-    env = {
-        **os.environ,
-        "RFTRACE_RUNNER_DRY": "1",
-        "RFTRACE_RUNNER_REPO": str(tmp_path / "krepo"),
-        "RFTRACE_RUNNER_DATA": str(tmp_path / "kdata"),
-        "RFTRACE_RUNNER_OUT": str(out),
-        "RFTRACE_RUNNER_INPUTS": str(tmp_path / "inputs"),
-    }
-    proc = subprocess.run(
-        [sys.executable, str(kernel_dir / "runner.py")], env=env, capture_output=True, text=True
-    )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    manifest = read_manifest(out / "manifest.json")
-    assert manifest.stage == "scenes"
-    assert manifest.metrics["scenes_train"] == 3
-    kept = sorted(p.name for p in (out / "data" / "scenes" / "raw").glob("*.json"))
-    assert len(kept) == 3
-    iq = np.load(out / "data" / "scenes" / "raw" / kept[0].replace(".json", ".npy"))
-    assert iq.shape == (15_000,)  # duration_s 0.015 at 1 MS/s
