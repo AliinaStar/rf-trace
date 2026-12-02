@@ -17,10 +17,9 @@ from pathlib import Path
 from rftrace.config import ConfigError, load_config
 from rftrace.contracts import read_frames_meta, read_raw_meta, write_detections
 from rftrace.detect.oracle import oracle_detections
-from rftrace.runtime import smoke_records
+from rftrace.runtime import SPLITS, smoke_records
 
 COMMANDS = ("run", "train", "predict", "evaluate")
-SPLITS = ("train", "val", "test")
 
 
 def run_oracle(data_dir: Path, *, smoke: bool) -> dict[str, int]:

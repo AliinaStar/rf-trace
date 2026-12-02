@@ -15,7 +15,6 @@ from rftrace import runtime
 
 # Training on the laptop is against the project rules (CLAUDE.md); tests set this to train a
 # tiny model on CPU.
-ALLOW_CPU_ENV = runtime.ALLOW_CPU_TRAINING_ENV
 # Crops are grey; pretrained ResNet18 expects ImageNet-normalised RGB, so the grey channel is
 # repeated three times and normalised with the ImageNet statistics.
 _MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)

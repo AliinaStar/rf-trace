@@ -21,7 +21,7 @@ import yaml
 from PIL import Image
 
 from rftrace.classify.crops import cut_crop
-from rftrace.classify.data import SPLITS, model_classes, records_of, select_records
+from rftrace.classify.data import model_classes, records_of, select_records
 from rftrace.classify.metrics import ScoredTrack, diagnostics, main_metrics
 from rftrace.classify.vote import vote_track, votes_from_probs
 from rftrace.config import ConfigError, RunConfig, load_config
@@ -35,7 +35,7 @@ from rftrace.contracts import (
     read_tracks,
     write_results,
 )
-from rftrace.runtime import diagnostics_dir, run_dir, write_metrics
+from rftrace.runtime import SPLITS, diagnostics_dir, run_dir, write_metrics
 
 COMMANDS = ("run", "train", "predict", "evaluate")
 DEFAULT_SUBSET = "configs/data_rfuav_subset.yaml"

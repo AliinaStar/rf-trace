@@ -17,7 +17,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from rftrace.contracts import Detection, FramesMeta, RawMeta
-from rftrace.runtime import SPLITS  # noqa: F401 (re-exported for yolo.py)
 from rftrace.spectrogram.frames import frame_samples
 
 CLASS_NAMES = {0: "signal"}  # one detector class (docs/contracts.md, `class_id`)

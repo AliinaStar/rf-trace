@@ -39,4 +39,4 @@ jobs:
       - name: torch tests ran, none skipped
         run: |
           uv run pytest tests/test_classify_cli.py tests/test_yolo_cli.py -rs | tee torch.log
-          ! grep -q "SKIPPED" torch.log
+          if grep -q "SKIPPED" torch.log; then echo "torch tests were skipped"; exit 1; fi

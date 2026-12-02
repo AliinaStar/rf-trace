@@ -47,7 +47,6 @@ from rftrace.contracts import (
 from rftrace.detect.oracle import oracle_detections
 from rftrace.detect.yolo_data import (
     CLASS_NAMES,
-    SPLITS,
     BoxCounts,
     geometry,
     label_lines,
@@ -56,7 +55,7 @@ from rftrace.detect.yolo_data import (
     to_detections,
 )
 from rftrace.runtime import (
-    ALLOW_CPU_TRAINING_ENV,
+    SPLITS,
     diagnostics_dir,
     run_dir,
     smoke_per_split,
@@ -65,7 +64,6 @@ from rftrace.runtime import (
 )
 
 WEIGHTS_FILE = "yolo.pt"
-ALLOW_CPU_ENV = ALLOW_CPU_TRAINING_ENV
 PREDICT_BATCH = 32  # frames per ultralytics predict call
 
 
