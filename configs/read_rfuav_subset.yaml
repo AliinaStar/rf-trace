@@ -1,0 +1,20 @@
+# Stage 1 for P1-7 (#12): the subset read from Hugging Face. Not run on its own: kernels of stages
+# that read IQ name it with --raw-config (D11), and it rebuilds the IQ per archive in /tmp.
+# The threshold is configs/chk_rfuav_threshold_boxes.yaml (measurement). smoke comes from the run.
+run_id: 2026-12-01-mh-1-rfuav-subset
+stage: 1
+question: are the subset slices read into the seam 1 -> 2 format?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: false
+read:
+  subset: configs/data_rfuav_subset.yaml
+  threshold:
+    nfft: 512
+    pool_rows: 8
+    noise_percentile: 20
+    margin_db: 8.0
+    min_area_cells: 6
+    closing: 3
+    edge_mhz: 3.0

@@ -1,0 +1,10 @@
+# Stage 6 for P1-7 (#12): the stub (device_* = type_*), no model and no IQ.
+run_id: 2026-12-01-mh-6-stub-smoke
+stage: 6
+question: does the stage 6 stub fill every stage 5 result?
+inputs:
+  - rftrace-results@v1
+seed: 0
+smoke: true
+fingerprint:
+  level: model
