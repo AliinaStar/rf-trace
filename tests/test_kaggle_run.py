@@ -92,8 +92,13 @@ def runner_constants(kernel_dir: Path) -> dict:
     }
 
 
-def run_kernel(tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = "") -> tuple[int, Path]:
+def run_kernel(
+    tmp_path: Path, kernel_dir: Path, pkgs: Path, mode: str = "", nested: bool = False
+) -> tuple[int, Path]:
     inputs = tmp_path / "inputs" / "rftrace-detections"
+    if nested:  # a dataset made from a whole kernel output in the Kaggle UI
+        (inputs / "diagnostics").mkdir(parents=True)
+        inputs = inputs / "data" / "detections"
     inputs.mkdir(parents=True)
     for rid in ["r4", "r1", "r3", "r2"]:
         (inputs / f"{rid}.csv").write_text("x\n", encoding="utf-8")
@@ -125,11 +130,13 @@ def test_only_kaggle_versions_are_mounted_owner_defaults_to_user():
     inputs = ["rftrace-detections@v2", "marta/rftrace-frames@v1", "kitofrank/RFUAV@d9186"]
     assert kaggle_run.mounts(inputs, "me") == [
         {
+            "kind": "dataset",
             "handle": "me/rftrace-detections/versions/2",
             "name": "rftrace-detections",
             "folder": "detections",
         },
         {
+            "kind": "dataset",
             "handle": "marta/rftrace-frames/versions/1",
             "name": "marta/rftrace-frames",
             "folder": "frames",
@@ -619,3 +626,155 @@ def test_check_also_needs_the_raw_config_committed(repo_state, monkeypatch):
     monkeypatch.setattr(kaggle_run, "dirty", lambda paths, root: seen.extend(paths) or "")
     kaggle_run.check("4", "configs/trk_test.yaml", root=repo, raw_config="elsewhere/read.yaml")
     assert "elsewhere/read.yaml" in seen
+
+
+# --- rftrace without a GitHub token: the wheel dataset and the attached inputs -----------------
+
+
+def test_kernel_attaches_the_wheel_dataset_and_every_input(tmp_path):
+    kernel_dir = build(tmp_path)
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    # A batch kernel cannot attach datasets itself, so they are in the metadata: the wheel of
+    # the commit first, then the Kaggle inputs (owner defaults to the user), no Hugging Face.
+    assert meta["dataset_sources"] == [
+        "someone/rftrace-src",
+        "someone/rftrace-detections",
+        "marta/rftrace-frames",
+    ]
+    assert runner_constants(kernel_dir)["SRC_DATASET"] == "someone/rftrace-src"
+
+
+def test_kernel_installs_from_the_wheel_not_with_a_token(tmp_path):
+    script = (build(tmp_path) / "runner.py").read_text(encoding="utf-8")
+    assert "kaggle_secrets" not in script and "GITHUB_TOKEN" not in script
+    assert "kagglehub.dataset_download(SRC_DATASET)" in script
+    assert 'f"{wheel}[kaggle]"' in script
+
+
+class FakeKaggle:
+    """Stands in for `kaggle_run.kaggle`: records the calls, says whether the dataset exists."""
+
+    def __init__(self, exists: bool):
+        self.exists, self.calls = exists, []
+
+    def __call__(self, *args, cwd):
+        self.calls.append(args)
+        if args[:2] == ("datasets", "status"):
+            ok = self.exists or any(c[1] in ("create", "version") for c in self.calls)
+            return subprocess.CompletedProcess(args, 0 if ok else 1, "ready\n" if ok else "", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+
+@pytest.mark.parametrize(("exists", "command"), [(False, "create"), (True, "version")])
+def test_publish_src_uploads_the_wheel_of_the_commit(tmp_path, monkeypatch, exists, command):
+    fake = FakeKaggle(exists)
+    seen = {}
+
+    def fake_build_wheel(root, commit, out):
+        (out / "rftrace-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+        (out / "COMMIT").write_text(commit, encoding="utf-8")
+        seen["meta"] = out / "dataset-metadata.json"
+        return out / "rftrace-0.1.0-py3-none-any.whl"
+
+    monkeypatch.setattr(kaggle_run, "kaggle", fake)
+    monkeypatch.setattr(kaggle_run, "build_wheel", fake_build_wheel)
+    kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
+    uploads = [c for c in fake.calls if c[:2] in (("datasets", "create"), ("datasets", "version"))]
+    assert [c[1] for c in uploads] == [command]
+    assert uploads[0][2:4] == ("-p", ".")  # relative: the CLI mangles absolute paths on Windows
+    if command == "version":
+        assert uploads[0][-1] == "abc1234def56"
+    assert fake.calls[-1][:2] == ("datasets", "status")  # waited until ready
+
+
+def test_publish_src_stops_on_a_failed_upload(tmp_path, monkeypatch):
+    def failing(*args, cwd):
+        code = 1 if args[1] in ("status", "create") else 0
+        return subprocess.CompletedProcess(args, code, "", "quota exceeded")
+
+    monkeypatch.setattr(kaggle_run, "kaggle", failing)
+    monkeypatch.setattr(kaggle_run, "build_wheel", lambda root, commit, out: out / "x.whl")
+    with pytest.raises(SystemExit, match="quota exceeded"):
+        kaggle_run.publish_src(tmp_path, "abc1234", "me")
+
+
+def test_push_publishes_the_wheel_before_the_kernel(repo_state, monkeypatch, tmp_path):
+    repo, _ = repo_state
+    monkeypatch.setattr(kaggle_run, "ROOT", repo)
+    monkeypatch.setattr(kaggle_run, "BUILD", tmp_path / "build")
+    order = []
+    monkeypatch.setattr(kaggle_run, "publish_src", lambda root, commit, user: order.append("src"))
+    monkeypatch.setattr(kaggle_run.subprocess, "run", lambda *a, **k: order.append(a[0][:3]))
+    kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me"])
+    assert order == ["src", ["kaggle", "kernels", "push"]]
+
+
+def test_a_dataset_named_after_its_folder_with_a_suffix_fills_that_folder():
+    assert kaggle_run.data_folder("rftrace-frames") == "frames"
+    assert kaggle_run.data_folder("rftrace-frames-full") == "frames"
+    assert kaggle_run.data_folder("rftrace-src") == "src"  # not a stage folder: unchanged
+    (m,) = kaggle_run.mounts(["rftrace-frames-full@v1"], "me")
+    assert (m["folder"], m["handle"]) == ("frames", "me/rftrace-frames-full/versions/1")
+
+
+def test_kernel_finds_the_folder_inside_a_whole_kernel_output_dataset(tmp_path, fake_stage):
+    code, out = run_kernel(tmp_path, build(tmp_path), fake_stage, nested=True)
+    assert code == 0
+    kept = sorted(p.name for p in (out / "data" / "tracks").iterdir())
+    assert kept == ["r1.json", "r2.json", "r3.json"]
+
+
+def test_a_kernel_output_input_is_attached_as_a_kernel_source(tmp_path):
+    inputs = ["me/rftrace-2026-12-01-mh-2-stft@k1", "rftrace-raw@v2"]
+    assert [(m["kind"], m["handle"]) for m in kaggle_run.mounts(inputs, "me")] == [
+        ("dataset", "me/rftrace-raw/versions/2"),  # datasets first
+        ("kernel", "me/rftrace-2026-12-01-mh-2-stft/versions/1"),
+    ]
+    repo = make_repo(tmp_path / "repo")
+    cfg_path = repo / "configs" / "trk_test.yaml"
+    text = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(
+        text.replace("  - marta/rftrace-frames@v1\n", "  - me/rftrace-2026-12-01-mh-2-stft@k1\n"),
+        encoding="utf-8",
+    )
+    cfg = kaggle_run.load_config(cfg_path)
+    kernel_dir = kaggle_run.build(
+        repo, "configs/trk_test.yaml", cfg, "4", "me", "abc1234", tmp_path / "build"
+    )
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["kernel_sources"] == ["me/rftrace-2026-12-01-mh-2-stft"]
+    assert "me/rftrace-2026-12-01-mh-2-stft" not in meta["dataset_sources"]
+
+
+def test_kernel_links_every_folder_of_a_kernel_output_no_dataset_gave(tmp_path, fake_stage):
+    repo = make_repo(tmp_path / "repo")
+    cfg_path = repo / "configs" / "trk_test.yaml"
+    text = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(text.replace("  - rftrace-detections@v2\n", "  - me/stage3-out@k2\n"))
+    cfg = kaggle_run.load_config(cfg_path)
+    kernel_dir = kaggle_run.build(
+        repo, "configs/trk_test.yaml", cfg, "4", "me", "abc1234", tmp_path / "build"
+    )
+    out_dir = tmp_path / "inputs" / "me" / "stage3-out" / "data"
+    for rid in ["r2", "r1"]:
+        (out_dir / "detections").mkdir(parents=True, exist_ok=True)
+        (out_dir / "detections" / f"{rid}.csv").write_text("x\n", encoding="utf-8")
+    (out_dir / "frames").mkdir()  # marta/rftrace-frames@v1 gives data/frames: this one is skipped
+    (tmp_path / "inputs" / "marta" / "rftrace-frames").mkdir(parents=True)
+    (tmp_path / "inputs" / "marta" / "rftrace-frames" / "from-dataset").write_text("")
+    env = {
+        **os.environ,
+        "RFTRACE_RUNNER_DRY": "1",
+        "RFTRACE_RUNNER_REPO": str(tmp_path / "krepo"),
+        "RFTRACE_RUNNER_DATA": str(tmp_path / "kdata"),
+        "RFTRACE_RUNNER_OUT": str(tmp_path / "working"),
+        "RFTRACE_RUNNER_INPUTS": str(tmp_path / "inputs"),
+        "PYTHONPATH": os.pathsep.join([str(fake_stage), os.environ.get("PYTHONPATH", "")]),
+    }
+    proc = subprocess.run(
+        [sys.executable, str(kernel_dir / "runner.py")], env=env, capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    kept = sorted(p.name for p in (tmp_path / "working" / "data" / "tracks").iterdir())
+    assert kept == ["r1.json", "r2.json"]
+    assert (tmp_path / "kdata" / "frames" / "from-dataset").exists()
