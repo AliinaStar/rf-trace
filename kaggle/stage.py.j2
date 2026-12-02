@@ -138,15 +138,22 @@ for mount in MOUNTS:  # datasets first, so a folder a dataset gives wins over a 
     src = folder_in(fetch(mount), mount["folder"])
     link(src, DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
 
-def run_cli(module: str, config: str, run_dir: bool) -> tuple[int, float, int]:
+def run_cli(
+    module: str, config: str, run_dir: bool, iq_pending: int | None = None
+) -> tuple[int, float, int]:
     """`python -m module --config config --data-dir DATA`: exit code, seconds, peak disk growth.
 
     `run_dir`: the stage's metrics and diagnostics go to OUT. Stage 1 runs without, so nothing
     it might write there mixes with the stage's own. Disk use of DATA is sampled every second.
+    `iq_pending`: for a stage run after an archive, the archives still to come
+    (RFTRACE_IQ_PENDING, rftrace.runtime.iq_pending).
     """
     env = {**os.environ, "RFTRACE_RUN_DIR": str(OUT)}
     if not run_dir:
         env.pop("RFTRACE_RUN_DIR")
+    env.pop("RFTRACE_IQ_PENDING", None)
+    if iq_pending is not None:
+        env["RFTRACE_IQ_PENDING"] = str(iq_pending)
     base = shutil.disk_usage(DATA).used
     peak = [base]
     done = threading.Event()
@@ -198,7 +205,7 @@ else:
         if code != 0:
             failed = f"stage 1 for {step['archive']!r}"
         else:
-            code, s2, _ = run_cli(MODULE, CONFIG, run_dir=True)
+            code, s2, _ = run_cli(MODULE, CONFIG, run_dir=True, iq_pending=len(IQ_STEPS) - n)
             seconds[STAGE] = seconds.get(STAGE, 0.0) + s2
             if code != 0:
                 failed = f"stage {STAGE} after {step['archive']!r}"

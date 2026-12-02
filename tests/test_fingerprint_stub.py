@@ -7,7 +7,7 @@ import yaml
 
 from rftrace.config import FingerprintSettings
 from rftrace.contracts import TrackResult, Vote, read_results, write_results
-from rftrace.fingerprint.__main__ import main
+from rftrace.fingerprint.cli import main
 from rftrace.fingerprint.stub import fingerprint
 
 MODEL = FingerprintSettings(backend="stub", level="model")

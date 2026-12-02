@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from rftrace import runtime
 
 
@@ -28,3 +30,20 @@ def test_in_a_kernel_metrics_and_diagnostics_go_to_the_run_dir(monkeypatch, tmp_
     assert json.loads(path.read_text(encoding="utf-8")) == {"idf1": 0.9}
     assert runtime.diagnostics_dir() == tmp_path / "run" / "diagnostics"
     assert (tmp_path / "run" / "diagnostics").is_dir()
+
+
+def test_iq_pending_is_zero_off_kaggle(monkeypatch):
+    monkeypatch.delenv(runtime.IQ_PENDING_ENV, raising=False)
+    assert runtime.iq_pending() == 0
+
+
+def test_iq_pending_reads_the_kernel_count(monkeypatch):
+    monkeypatch.setenv(runtime.IQ_PENDING_ENV, "3")
+    assert runtime.iq_pending() == 3
+
+
+@pytest.mark.parametrize("value", ["x", "-1"])
+def test_iq_pending_refuses_a_bad_count(monkeypatch, value):
+    monkeypatch.setenv(runtime.IQ_PENDING_ENV, value)
+    with pytest.raises(ValueError, match=runtime.IQ_PENDING_ENV):
+        runtime.iq_pending()

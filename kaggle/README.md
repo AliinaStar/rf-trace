@@ -36,7 +36,8 @@ uv run python scripts/kaggle_pull.py <run_id>
 uv run python scripts/journal.py
 ```
 
-A stage that reads raw IQ (stage 2) also names the stage 1 config that rebuilds it:
+A stage that reads raw IQ (stage 2, stage 6 with `fingerprint.backend: cnn1d`) also names the
+stage 1 config that rebuilds it:
 `--stage 2 --config configs/<stft>.yaml --raw-config configs/<read>.yaml` (see "Raw IQ" below).
 
 `kaggle_run.py` validates the config (`rftrace.config.load_config`) and refuses unless HEAD is
@@ -82,8 +83,8 @@ are not logged: the manifest is pulled and checked, no entry is written.
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
 
 **Raw IQ** ([roadmap D11](../docs/roadmap.md#decisions-waiting-on-data)). `raw/*.npy` (about
-78 GB for the subset) is in no dataset, so a stage whose `StageCli` has `needs_iq` (stage 2 now;
-the real stage 6 later) rebuilds it in the kernel. `--raw-config` names the stage 1 config whose
+78 GB for the subset) is in no dataset, so a stage whose `StageCli` has `needs_iq` (stage 2;
+stage 6 with the `cnn1d` backend, `rftrace.pipeline.stage_cli`) rebuilds it in the kernel. `--raw-config` names the stage 1 config whose
 subset and `read.threshold` to use; its inputs (`kitofrank/RFUAV@<revision>`) must be in the run
 config's inputs, `rftrace-raw` must not (the kernel writes `data/raw/` itself), and the manifest
 and the journal entry record it as `raw_config`. `kaggle_run.py` splits the subset by archive:
@@ -95,7 +96,10 @@ archive of the subset's `smoke_records`). For each archive, in subset order, the
 2. runs its own stage on `/tmp/data`. It sees the `.json` of every archive so far but the
    `.npy` of this archive only, so it must skip a done record without opening its `.npy`.
    `metrics.json` is rewritten on every call, so a stage that evaluates must score all records
-   each time (the last call counts);
+   each time (the last call counts). The kernel sets `RFTRACE_IQ_PENDING` to the number of
+   archives still to come (`rftrace.runtime.iq_pending()`, 0 after the last one): stage 6
+   `cnn1d` caches its IQ pieces in `data/fp_pieces/` on every call and trains, predicts and
+   scores only when it is 0;
 3. deletes `raw/*.npy`, then goes on with the next archive. A failure in either step stops the
    kernel (manifest still written).
 

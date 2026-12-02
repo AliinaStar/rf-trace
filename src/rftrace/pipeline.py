@@ -39,24 +39,34 @@ class StageCli:
 
 
 # Stage code -> its CLI. Stage 1 reads Hugging Face itself; stage 6 updates results/ in place.
-# The real stage 6 (P2-7) and the generator read IQ too (D11); they get needs_iq once their CLI
-# fits it: the stage 6 stub reads no IQ, the generator mixes archives (kaggle/README.md).
+# The generator reads IQ too (D11) but mixes archives, so it has no needs_iq yet
+# (kaggle/README.md). A stage whose kernel depends on its backend: `stage_cli`.
 STAGES: dict[str, StageCli] = {
     "1": StageCli("rftrace.io", "raw", gpu=False),
     "2": StageCli("rftrace.spectrogram", "frames", gpu=False, needs_iq=True),
     "3": StageCli("rftrace.detect", "detections", gpu=True),
     "4": StageCli("rftrace.track", "tracks", gpu=False),
     "5": StageCli("rftrace.classify", "results", gpu=True),
-    # The stub runs no model; the real stage 6 (P2-7) may need a GPU again.
-    "6": StageCli("rftrace.fingerprint", "results", gpu=False),
+    # Backend cnn1d: trains a 1D CNN on IQ pieces. The stub: see STUB_6 and stage_cli.
+    "6": StageCli("rftrace.fingerprint", "results", gpu=True, needs_iq=True),
     # The generator reads data/raw and writes a raw-format folder data/scenes/raw. It runs as a
     # kernel of its own (scripts/kaggle_run.py --stage scenes), not as a step of the chain.
     "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
 }
+# Stage 6 with `fingerprint.backend: stub` copies stage 5's answer: no model, no IQ.
+STUB_6 = StageCli("rftrace.fingerprint", "results", gpu=False)
 # The stages the pipeline chains, in order; `scenes` is not one of them.
 CHAIN = ("1", "2", "3", "4", "5", "6")
 # Stages read repo-relative paths; the run is refused when this file is not found from the cwd.
 REPO_MARKER = Path("configs/data_rfuav_subset.yaml")
+
+
+def stage_cli(stage: str, cfg: RunConfig | None = None) -> StageCli:
+    """The CLI of `stage` as the run config `cfg` drives it: `STAGES[stage]`, except stage 6
+    with the stub backend, whose kernel needs neither a GPU nor the raw IQ."""
+    if stage == "6" and cfg is not None and cfg.fingerprint and cfg.fingerprint.backend == "stub":
+        return STUB_6
+    return STAGES[stage]
 
 
 class PipelineError(ValueError):
