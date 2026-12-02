@@ -263,3 +263,22 @@ def test_cli_in_a_kernel_writes_the_journal_metrics(tmp_path, monkeypatch):
 def test_cli_reports_missing_inputs(tmp_path, capsys):
     assert main(["--stage", "4", "--data-dir", str(tmp_path)]) == 1
     assert "no records" in capsys.readouterr().err
+
+
+def test_plot_keeps_a_negative_mota_on_the_chart(tmp_path, monkeypatch):
+    pytest.importorskip("matplotlib")
+    from matplotlib.figure import Figure
+
+    from rftrace.evaluate.__main__ import plot
+
+    seen = {}
+    save = Figure.savefig
+
+    def spy(fig, *args, **kwargs):
+        seen["ylim"] = fig.axes[0].get_ylim()
+        return save(fig, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", spy)
+    points = {"mota": {"0": -0.4, "10": 0.6}, "idf1": {"0": 0.3, "10": 0.9}}
+    assert plot(points, "t", tmp_path / "p.png").exists()
+    assert seen["ylim"][0] < -0.4 and seen["ylim"][1] >= 1.0

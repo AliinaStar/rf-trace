@@ -124,7 +124,8 @@ def plot(points: dict[str, dict[str, float]], title: str, path: Path) -> Path | 
         xs = sorted(pts, key=float)
         ax.plot([float(x) for x in xs], [pts[x] for x in xs], marker="o", label=name)
     ax.set_xlabel("SNR (dB)")
-    ax.set_ylim(0, 1.02)
+    lowest = min(v for pts in points.values() for v in pts.values())
+    ax.set_ylim(min(0.0, lowest) - 0.02, 1.02)  # MOTA drops below 0 on a noisy run
     ax.set_title(title)
     ax.grid(alpha=0.3)
     ax.legend()

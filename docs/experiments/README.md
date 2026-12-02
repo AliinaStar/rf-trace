@@ -70,7 +70,8 @@ main number says *whether* a run is better, the diagnostics say *why*, and the p
 | all | each of the above per SNR level, where SNR is known |
 
 `python -m rftrace.evaluate --stage 3|4|5 --data-dir <dir> [--split test]` (P2-4) computes them
-from a stage's output and the labelled boxes in `raw/`: each detection is matched to a true box
+(for stage 3 only precision, recall and the missed and false boxes at the written boxes;
+`mAP@0.5:0.95` and mAP per class still come from the stage 3 yolo run) from a stage's output and the labelled boxes in `raw/`: each detection is matched to a true box
 (IoU ≥ 0.5 per frame), which gives every track its true model and transmitter (D10). It writes
 the journal metrics (`idf1`; `acc_frame`, `acc_vote`, `gain_pp`), the diagnostics with their
 per-SNR split, and a plot over SNR. Not yet: adding noise where a dataset has no SNR level, and
