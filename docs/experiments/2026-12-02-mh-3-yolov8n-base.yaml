@@ -1,0 +1,27 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-02-mh-3-yolov8n-base
+date: 2026-12-02
+who: mh
+stage: 3
+question: how well does a briefly trained YOLOv8n find the bursts the oracle boxes
+  mark?
+commit: dbc089163fad80b8e99d4224d842021c60767bbc
+config: configs/det_yolov8n_base.yaml
+inputs:
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- rftrace-raw@v2
+metrics:
+  map50: 0.5176802597141443
+baseline: null
+artifacts: kaggle:martahr/rftrace-2026-12-02-mh-3-yolov8n-base@v1
+status: done
+conclusion: >-
+  First detector number (P1-4b baseline, #30): map50 0.52 on test (37 records), mAP@0.5:0.95
+  0.33, precision 0.74 and recall 0.50 at ultralytics' val threshold. The written detections
+  (conf 0.25): 30 189 of 61 276 true pieces found, 31 087 missed, 11 159 false boxes. Val map50
+  plateaus near 0.60 from epoch 4 (best 0.63 at epoch 12 of 30), so more epochs alone will not
+  help. Recall per SNR level runs from 0.11 to 0.99; each level is one or two packs of one
+  model, so this reads per model, not as a noise curve. imgsz 640 puts a 512 x 1953 frame on a
+  640 x 168 strip (about 74 % padding), squeezing short bursts 3x in time: the first thing to
+  try in P2-3. 50 min on a Kaggle GPU; frames from the P1-7 stage 2 kernel output.
