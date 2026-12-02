@@ -282,3 +282,65 @@ def test_plot_keeps_a_negative_mota_on_the_chart(tmp_path, monkeypatch):
     points = {"mota": {"0": -0.4, "10": 0.6}, "idf1": {"0": 0.3, "10": 0.9}}
     assert plot(points, "t", tmp_path / "p.png").exists()
     assert seen["ylim"][0] < -0.4 and seen["ylim"][1] >= 1.0
+
+
+# --- e2e ---------------------------------------------------------------------------------------
+
+
+def test_e2e_counts_each_true_drone_once_by_its_assigned_track():
+    from rftrace.evaluate.scores import E2ECounts, e2e_counts
+
+    pieces = _pieces()
+    a = _by_tx(pieces, 0)
+    # A is split in two tracks: the one with more of A's detections is A's (here both have one,
+    # the assignment picks one); B's track says "A", so B is wrong
+    tracks = [_track(0, a[:1]), _track(2, a[1:]), _track(1, _by_tx(pieces, 1))]
+    results = [_result(0, 1, "A"), _result(2, 1, "A"), _result(1, 2, "A")]
+    assert e2e_counts(tracks, results, pieces) == E2ECounts(n_true=2, correct=1, missed=0)
+
+
+def test_e2e_a_drone_no_track_found_is_missed():
+    from rftrace.evaluate.scores import E2ECounts, e2e_counts
+
+    pieces = _pieces()
+    tracks = [_track(0, _by_tx(pieces, 0))]
+    assert e2e_counts(tracks, [_result(0, 2, "A")], pieces) == E2ECounts(2, 1, 1)
+
+
+def test_evaluate_e2e_sums_records_and_splits_by_snr():
+    from rftrace.evaluate.scores import evaluate_e2e
+
+    pieces = _pieces()
+    tracks = [_track(0, _by_tx(pieces, 0)), _track(1, _by_tx(pieces, 1))]
+    good = [_result(0, 2, "A"), _result(1, 2, "B")]
+    bad = [_result(0, 2, "B"), _result(1, 2, "B")]
+    records = {"hi": RecordTruth("hi", 20.0, pieces), "lo": RecordTruth("lo", 0.0, pieces)}
+    metrics, report = evaluate_e2e({"hi": tracks, "lo": tracks}, {"hi": good, "lo": bad}, records)
+    assert metrics == {"acc_e2e": 0.75, "acc_e2e_by_snr": {0: 0.5, 20: 1.0}}
+    assert (report["n_true"], report["correct"]) == (4, 3)
+
+
+def test_stage_losses_are_reference_minus_model():
+    from rftrace.evaluate.scores import stage_losses
+
+    out = stage_losses({"idf1": 0.5, "acc_e2e": None}, {"idf1": 0.75, "acc_e2e": 0.9})
+    assert out["idf1"] == {"model": 0.5, "reference": 0.75, "lost": 0.25}
+    assert out["acc_e2e"]["lost"] is None
+
+
+def test_cli_e2e_with_a_reference_writes_the_stage_losses(tmp_path, monkeypatch):
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    args = ["--stage", "e2e", "--data-dir", str(FIXTURES), "--split", "all"]
+    args += ["--reference-dir", str(FIXTURES), "--out", str(tmp_path)]
+    assert main(args) == 0
+    metrics = json.loads((tmp_path / "metrics_e2e_all.json").read_text("utf-8"))
+    report = json.loads((tmp_path / "evaluate_e2e_all.json").read_text("utf-8"))
+    assert metrics["acc_e2e"] == 1.0
+    assert set(report["stage_losses"]) == {
+        "stage3_recall",
+        "stage3_precision",
+        "stage4_idf1",
+        "stage5_acc_vote",
+        "acc_e2e",
+    }
+    assert all(v["lost"] == 0.0 for v in report["stage_losses"].values())
