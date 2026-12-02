@@ -1,0 +1,29 @@
+# Stage 6, P2-7 (#19): 1D CNN on one IQ piece per detection; the pieces of a track vote into
+# device_pred at fingerprint_level: model. A model-level fingerprint baseline, not a device
+# fingerprint (D2: RFUAV has no device ids). Smoke first: fp_cnn1d_smoke.yaml.
+# Run on Kaggle only; the IQ is rebuilt per archive in the kernel (D11):
+#   uv run python scripts/kaggle_run.py --stage 6 --config configs/fp_cnn1d.yaml \
+#       --raw-config configs/read_rfuav_subset.yaml
+# read_rfuav_subset.yaml comes with the P1-7 full run (#12, branch 12-full-run). No rftrace-raw
+# input: the kernel writes raw/ itself. Versions are placeholders: P1-7 saves the stage 4 and 5
+# outputs as rftrace-tracks@v2 and rftrace-results@v2; set the exact versions before running.
+# Settings are a first guess, not tuned.
+run_id: 2026-12-02-as-6-fp-cnn1d
+stage: 6
+question: "model-level fingerprint baseline: how often does a 1D CNN on IQ pieces name the drone model of a track?"
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+  - rftrace-tracks@v1
+  - rftrace-results@v1
+seed: 0
+smoke: false
+fingerprint:
+  backend: cnn1d
+  level: model
+  cnn1d:
+    piece_len: 1024    # samples at fs_out: 41 us from the box start
+    fs_out: 25000000   # Hz; a box wider than 25 MHz is cut to its central 25 MHz
+    width: 32          # conv channels 32, 64, 64, 128
+    epochs: 20
+    batch_size: 256
+    lr: 0.001
