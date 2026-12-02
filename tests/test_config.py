@@ -80,7 +80,7 @@ def test_missing_stage_block(tmp_path):
 
 
 def test_stray_block_is_an_error(tmp_path):
-    (line,) = errors_of(tmp_path, base(fingerprint={"level": "model"}))
+    (line,) = errors_of(tmp_path, base(fingerprint={"backend": "stub", "level": "model"}))
     assert "block 'fingerprint' is not read by stage 4" in line
 
 
@@ -249,3 +249,35 @@ def test_unknown_window_fails(tmp_path):
     del data["track"]
     (line,) = errors_of(tmp_path, data)
     assert ": stft.window: " in line
+
+
+# --- stage 6 backends --------------------------------------------------------------------------
+
+CNN1D = {"piece_len": 64, "fs_out": 25e6, "width": 4, "epochs": 1, "batch_size": 4, "lr": 1e-3}
+
+
+def stage6(**fingerprint):
+    return base(stage=6, inputs=["rftrace-results@v1"], track=None, fingerprint=fingerprint)
+
+
+def test_stage6_backend_is_required(tmp_path):
+    (line,) = errors_of(tmp_path, stage6(level="model"))
+    assert ": fingerprint.backend: Field required" in line
+
+
+def test_stage6_cnn1d_needs_its_block_and_stub_refuses_it(tmp_path):
+    (line,) = errors_of(tmp_path, stage6(backend="cnn1d"))
+    assert "backend cnn1d needs a cnn1d block" in line
+    (line,) = errors_of(tmp_path, stage6(backend="stub", cnn1d=CNN1D))
+    assert "backend is stub" in line
+
+
+def test_stage6_cnn1d_names_models_only(tmp_path):
+    (line,) = errors_of(tmp_path, stage6(backend="cnn1d", level="device", cnn1d=CNN1D))
+    assert "level must be model" in line
+
+
+def test_stage6_cnn1d_loads(tmp_path):
+    cfg = load_config(write(tmp_path, stage6(backend="cnn1d", cnn1d=CNN1D)))
+    assert cfg.fingerprint is not None and cfg.fingerprint.level == "model"
+    assert cfg.fingerprint.cnn1d is not None and cfg.fingerprint.cnn1d.piece_len == 64

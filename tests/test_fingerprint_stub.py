@@ -10,7 +10,7 @@ from rftrace.contracts import TrackResult, Vote, read_results, write_results
 from rftrace.fingerprint.__main__ import main
 from rftrace.fingerprint.stub import fingerprint
 
-MODEL = FingerprintSettings(level="model")
+MODEL = FingerprintSettings(backend="stub", level="model")
 
 
 def result(track_id: int, pred: str = "DJI MINI3", conf: float = 0.8) -> TrackResult:
@@ -18,14 +18,16 @@ def result(track_id: int, pred: str = "DJI MINI3", conf: float = 0.8) -> TrackRe
     return TrackResult(track_id=track_id, type_pred=pred, type_conf=conf, votes=votes)
 
 
-def stage6_config(tmp_path: Path, *, level: str = "model", smoke: bool = False) -> Path:
+def stage6_config(
+    tmp_path: Path, *, level: str = "model", smoke: bool = False, backend: str = "stub"
+) -> Path:
     cfg = {
         "run_id": "2026-11-22-as-6-test",
         "stage": 6,
         "inputs": ["rftrace-results@v1"],
         "seed": 0,
         "smoke": smoke,
-        "fingerprint": {"level": level},
+        "fingerprint": {"backend": backend, "level": level},
     }
     path = tmp_path / "fp.yaml"
     path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
@@ -54,7 +56,7 @@ def test_stub_on_no_tracks_gives_no_results():
 
 def test_stub_refuses_device_level():
     with pytest.raises(ValueError, match="'model'"):
-        fingerprint([result(0)], FingerprintSettings(level="device"))
+        fingerprint([result(0)], FingerprintSettings(backend="stub", level="device"))
 
 
 def test_stub_is_idempotent():

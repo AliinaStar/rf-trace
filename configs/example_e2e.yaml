@@ -42,4 +42,5 @@ classify:
     batch_size: 64
     lr: 0.001
 fingerprint:
+  backend: stub     # device_* = type_*; the cnn1d backend needs IQ: example_fingerprint.yaml
   level: model

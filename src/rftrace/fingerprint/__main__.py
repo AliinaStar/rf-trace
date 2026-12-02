@@ -34,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.config}: stage is {cfg.stage}, this CLI runs stage 6", file=sys.stderr)
         return 2
     assert cfg.fingerprint is not None  # the config schema guarantees it for stage 6
+    if cfg.fingerprint.backend != "stub":
+        print(f"{args.config}: fingerprint.backend {cfg.fingerprint.backend!r}", file=sys.stderr)
+        return 2
     if cfg.fingerprint.level != "model":
         msg = f"{args.config}: fingerprint.level {cfg.fingerprint.level!r} is not in the stub"
         print(f"{msg}; RFUAV has no device id, use level: model", file=sys.stderr)
