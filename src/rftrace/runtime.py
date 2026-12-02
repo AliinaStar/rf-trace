@@ -54,3 +54,15 @@ def write_metrics(metrics: Mapping[str, object]) -> Path | None:
     path = root / METRICS_FILE
     path.write_text(json.dumps(dict(metrics), indent=2), encoding="utf-8")
     return path
+
+
+# Raw IQ arrives in parts on Kaggle (D11): the kernel rebuilds it one archive at a time and runs
+# the stage after each. It sets this variable on every call but the last, so a stage that needs
+# IQ of several archives together (the scene generator) knows that more is coming. Unset (the
+# last call, or a local run on a whole raw/), IQ that is still missing is an error.
+IQ_MORE_ENV = "RFTRACE_IQ_MORE"
+
+
+def iq_more() -> bool:
+    """Whether a later call of this stage gets more raw IQ (see IQ_MORE_ENV)."""
+    return os.environ.get(IQ_MORE_ENV) == "1"

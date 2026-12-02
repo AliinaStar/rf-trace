@@ -12,7 +12,8 @@ import yaml
 import kaggle_run
 from rftrace.contracts import RawMeta, read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
 from rftrace.manifest import read_manifest
-from rftrace.scenes.__main__ import OUT_FOLDER, main
+from rftrace.runtime import IQ_MORE_ENV
+from rftrace.scenes.__main__ import CACHE_FOLDER, OUT_FOLDER, main
 from test_scenes import source, tone
 
 RECORDS = [  # record_id, offset Hz, split, session
@@ -51,13 +52,20 @@ def write_config(path: Path, data: dict) -> Path:
     return path
 
 
-def make_raw(data_dir: Path) -> Path:
+def make_raw(data_dir: Path, iq: set[str] | None = None) -> Path:
+    """raw/ with the .json of every record and the .npy of those in `iq` (default: all)."""
     raw = data_dir / "raw"
-    raw.mkdir(parents=True)
+    raw.mkdir(parents=True, exist_ok=True)
     for rid, offset, split, session in RECORDS:
         write_raw_meta(raw / f"{rid}.json", source(rid, offset, split=split, session=session))
-        write_raw_iq(raw / f"{rid}.npy", tone(offset))
+        if iq is None or rid in iq:
+            write_raw_iq(raw / f"{rid}.npy", tone(offset))
     return data_dir
+
+
+# Two "archives", as the Kaggle kernel rebuilds them one after the other (D11).
+ARCHIVE_A = {"rec-a1", "rec-a2", "rec-d1"}
+ARCHIVE_B = {"rec-b1", "rec-c1"}
 
 
 def scene_files(data_dir: Path) -> dict[str, bytes]:
@@ -120,6 +128,68 @@ def test_smoke_uses_the_first_records_only(tmp_path, data):
     assert len(metas) == 3  # smoke records rec-a1, rec-a2, rec-b1: train only, 3 scenes
     used = {s for m in metas for s in m.labels.sources}
     assert used <= {"rec-a1", "rec-a2", "rec-b1"}
+
+
+def test_smoke_records_pick_the_sources(tmp_path, data, capsys):
+    listed = ["rec-b1", "rec-c1", "rec-d1"]
+    cfg = write_config(tmp_path / "cfg.yaml", config(smoke_records=listed) | {"smoke": True})
+    assert main(["--config", str(cfg), "--data-dir", str(data)]) == 0
+    metas = [read_raw_meta(p) for p in (data / OUT_FOLDER).glob("*.json")]
+    assert {m.split for m in metas} == {"train", "test"}
+    assert {s for m in metas for s in [*m.labels.sources]} <= set(listed)
+
+    cfg = write_config(tmp_path / "bad.yaml", config(smoke_records=["rec-x"]) | {"smoke": True})
+    assert main(["--config", str(cfg), "--data-dir", str(tmp_path / "data")]) == 1
+    assert "smoke_records not in raw/: ['rec-x']" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("order", ["ab", "ba"])
+def test_iq_in_parts_gives_the_same_scenes_as_whole_raw(tmp_path, monkeypatch, order):
+    """The kernel's loop: IQ of one archive per call, deleted before the next (D11)."""
+    cfg = write_config(tmp_path / "cfg.yaml", config())
+    whole = make_raw(tmp_path / "whole")
+    assert main(["--config", str(cfg), "--data-dir", str(whole)]) == 0
+    expected = scene_files(whole)
+
+    first, second = (ARCHIVE_A, ARCHIVE_B) if order == "ab" else (ARCHIVE_B, ARCHIVE_A)
+    data = make_raw(tmp_path / "parts", iq=first)
+    args = ["--config", str(cfg), "--data-dir", str(data)]
+    monkeypatch.setenv(IQ_MORE_ENV, "1")
+    assert main(args) == 0
+    cache = data / CACHE_FOLDER
+    assert len(scene_files(data)) < len(expected)  # cross-archive scenes wait
+    cached = {p.stem: np.load(p) for p in cache.glob("*.npy")}
+    assert cached and set(cached) <= first
+    # only the windows the waiting scenes read are written; the rest stays zero
+    assert any(np.count_nonzero(iq) < len(iq) for iq in cached.values())
+    del cached
+
+    for rid in first:
+        (data / "raw" / f"{rid}.npy").unlink()
+    make_raw(data, iq=second)
+    monkeypatch.delenv(IQ_MORE_ENV)
+    assert main(args) == 0
+    assert scene_files(data) == expected  # bit-identical, whatever the order
+    assert not cache.exists()
+
+
+def test_iq_that_never_comes_is_an_error(tmp_path, monkeypatch, capsys):
+    cfg = write_config(tmp_path / "cfg.yaml", config())
+    data = make_raw(tmp_path / "data", iq=ARCHIVE_A)
+    assert main(["--config", str(cfg), "--data-dir", str(data)]) == 1
+    err = capsys.readouterr().err
+    assert "still wait for the raw IQ of" in err and "rec-b1" in err and "rec-a1" not in err
+
+
+def test_metadata_that_changes_between_calls_is_an_error(tmp_path, monkeypatch, capsys):
+    cfg = write_config(tmp_path / "cfg.yaml", config())
+    data = make_raw(tmp_path / "data", iq=ARCHIVE_A)
+    args = ["--config", str(cfg), "--data-dir", str(data)]
+    monkeypatch.setenv(IQ_MORE_ENV, "1")
+    assert main(args) == 0
+    (data / "raw" / "rec-c1.json").unlink()  # e.g. rftrace-raw of another subset
+    assert main(args) == 1
+    assert "differ from those of an earlier call" in capsys.readouterr().err
 
 
 def test_missing_split_and_wrong_stage_fail(tmp_path, data, capsys):
