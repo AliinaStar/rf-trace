@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -179,3 +180,111 @@ def match_record(predicted: Iterable[Detection], truth: Iterable[Detection]) -> 
     for preds, trues in by_frame.values():
         total += match_frame(preds, trues)
     return total
+
+
+# --- tiles (P2-3): frames cut along time, boxes joined back ------------------------------------
+
+
+def tile_spans(width: int, tile_width: int, overlap: int) -> list[tuple[int, int]]:
+    """Column ranges `[x0, x1)` of the tiles of a frame `width` columns wide.
+
+    As few tiles as keep at least `overlap` columns between neighbours, spread evenly so the
+    first starts at 0 and the last ends at `width`. A frame no wider than a tile is one tile.
+    """
+    if width <= tile_width:
+        return [(0, width)]
+    n = math.ceil((width - overlap) / (tile_width - overlap))
+    starts = [round(i * (width - tile_width) / (n - 1)) for i in range(n)]
+    return [(x0, x0 + tile_width) for x0 in starts]
+
+
+def tile_label_lines(
+    detections: Iterable[Detection], span: tuple[int, int], height: int
+) -> list[str]:
+    """YOLO label lines of one tile: the boxes moved into the tile's columns and clipped to it
+    (a burst cut by the tile's edge keeps its visible part)."""
+    x0, x1 = span
+    moved = [d.model_copy(update={"x": d.x - x0}) for d in detections]
+    return label_lines(moved, x1 - x0, height)
+
+
+def _y_iou(a: Sequence[float], b: Sequence[float]) -> float:
+    inter = min(a[3], b[3]) - max(a[1], b[1])
+    if inter <= 0:
+        return 0.0
+    return inter / ((a[3] - a[1]) + (b[3] - b[1]) - inter)
+
+
+def merge_tile_boxes(
+    parts: Sequence[tuple[int, Sequence[Sequence[float]], Sequence[float]]], min_y_iou: float
+) -> tuple[list[list[float]], list[float]]:
+    """Boxes of a frame's tiles, `(x0, xyxy boxes in tile pixels, confidences)` per tile, as one
+    list in frame pixels.
+
+    Two boxes of different tiles that overlap in time and have at least `min_y_iou` IoU in
+    frequency are pieces of one burst (cut by a tile edge, or seen twice in an overlap): they
+    become one box, their union, with the higher confidence. Joining is transitive, so a burst
+    wider than a tile, seen in three tiles, ends as one box.
+    """
+    boxes, confs, tiles = [], [], []
+    for t, (x0, xyxy, conf) in enumerate(parts):
+        if len(xyxy) != len(conf):
+            raise ValueError(f"tile {t}: {len(xyxy)} boxes for {len(conf)} confidences")
+        for (a, b, c, d), p in zip(xyxy, conf, strict=True):
+            boxes.append([float(a) + x0, float(b), float(c) + x0, float(d)])
+            confs.append(float(p))
+            tiles.append(t)
+    parent = list(range(len(boxes)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            if tiles[i] == tiles[j]:
+                continue  # inside one tile YOLO's own NMS has decided
+            a, b = boxes[i], boxes[j]
+            if min(a[2], b[2]) > max(a[0], b[0]) and _y_iou(a, b) >= min_y_iou:
+                parent[root(j)] = root(i)
+    groups: dict[int, list[int]] = defaultdict(list)
+    for i in range(len(boxes)):
+        groups[root(i)].append(i)
+    out_boxes, out_confs = [], []
+    for members in groups.values():
+        out_boxes.append(
+            [
+                min(boxes[i][0] for i in members),
+                min(boxes[i][1] for i in members),
+                max(boxes[i][2] for i in members),
+                max(boxes[i][3] for i in members),
+            ]
+        )
+        out_confs.append(max(confs[i] for i in members))
+    return out_boxes, out_confs
+
+
+def average_precision(scored: Iterable[tuple[float, bool]], n_true: int) -> float:
+    """AP of detections `(confidence, matched a true box)` against `n_true` true boxes: the
+    precision envelope read at 101 recall points (0, 0.01, ..., 1), as COCO and ultralytics do.
+    With matches at IoU >= 0.5 this is `map50` (one class)."""
+    if n_true <= 0:
+        raise ValueError("no true boxes: AP is undefined")
+    ranked = sorted(scored, key=lambda s: -s[0])
+    tp = fp = 0
+    recall, precision = [], []
+    for _, hit in ranked:
+        tp, fp = tp + hit, fp + (not hit)
+        recall.append(tp / n_true)
+        precision.append(tp / (tp + fp))
+    for i in range(len(precision) - 2, -1, -1):
+        precision[i] = max(precision[i], precision[i + 1])
+    total = 0.0
+    k = 0
+    for r in (i / 100 for i in range(101)):
+        while k < len(recall) and recall[k] < r:
+            k += 1
+        total += precision[k] if k < len(recall) else 0.0
+    return total / 101
