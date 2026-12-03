@@ -16,8 +16,9 @@ split), so it needs no data and no Kaggle:
     uv run python notebooks/05_classify/01_mh_snr_curves.py runs/evaluate/noise
 
 The SNR of a noisy copy is nominal (D12): the level of the added noise against the recording,
-which already has noise of its own. Writes `snr_curves_<split>.png` and `snr_curves_<split>.json`
-next to the evaluate files.
+which already has noise of its own. On the oracle chain stages 3 and 4 see only the true boxes,
+so their lines are flat; only stage 5 reads the noisy pictures. Writes `snr_curves_<split>.png`
+and `snr_curves_<split>.json` next to the evaluate files.
 """
 
 # %%
