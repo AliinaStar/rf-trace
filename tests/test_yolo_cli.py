@@ -14,6 +14,7 @@ import pytest
 import yaml
 from PIL import Image
 
+from rftrace import runtime
 from rftrace.config import load_config
 from rftrace.contracts import (
     Box,
@@ -199,7 +200,7 @@ def test_dataset_splits_by_recording_and_labels_the_oracle_boxes(tmp_path):
     inputs = yolo.load_inputs(data)
     data_yaml = yolo.build_dataset(tmp_path / "ds", data, inputs, ["rec-a", "rec-b", "rec-c"])
     spec = yaml.safe_load(data_yaml.read_text(encoding="utf-8"))
-    assert [spec[s] for s in ("train", "val", "test")] == [f"images/{s}" for s in yolo.SPLITS]
+    assert [spec[s] for s in ("train", "val", "test")] == [f"images/{s}" for s in runtime.SPLITS]
     assert spec["names"] == {0: "signal"}
     images = sorted(p.name for p in (tmp_path / "ds" / "images" / "train").iterdir())
     assert images == [f"rec-a__{k:06d}.png" for k in range(N_FRAMES)]
@@ -344,6 +345,6 @@ def test_cli_reports_a_stage_error(tmp_path, fake_yolo):
 def test_training_refuses_cpu(monkeypatch):
     torch = pytest.importorskip("torch")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    monkeypatch.delenv(yolo.ALLOW_CPU_ENV, raising=False)
-    with pytest.raises(yolo.StageError, match="refusing to train on CPU"):
+    monkeypatch.delenv(runtime.ALLOW_CPU_TRAINING_ENV, raising=False)
+    with pytest.raises(SystemExit, match="refusing to train on CPU"):
         yolo.training_device()

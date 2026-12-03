@@ -49,7 +49,16 @@ KERNEL_VERSION = re.compile(r"^k(\d+)$")  # a kernel output version: `owner/slug
 STAGE_FOLDERS = frozenset({"raw", "frames", "detections", "tracks", "results", "scenes"})
 SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the commit a kernel runs
 SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
+SRC_POLL_S = 10  # seconds between two checks of it
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
+
+
+def kernel_gpu(stage: str, cfg: RunConfig) -> bool:
+    """Whether the stage kernel asks Kaggle for a GPU. Stage 3 with the `oracle` backend runs no
+    model, so only `yolo` gets one; otherwise the stage's `StageCli.gpu`."""
+    if stage == "3" and cfg.detect is not None and cfg.detect.backend == "oracle":
+        return False
+    return STAGES[stage].gpu
 
 
 def kernel_slug(run_id: str) -> str:
@@ -262,7 +271,7 @@ def build(
         out / cfg.run_id,
         script,
         kernel,
-        gpu=cli.gpu,
+        gpu=kernel_gpu(stage, cfg),
         dataset_sources=dataset_sources(user, kernel_mounts),
         kernel_sources=kernel_sources(kernel_mounts),
     )
@@ -332,7 +341,12 @@ def build_wheel(root: Path, commit: str, out: Path) -> Path:
 
 def publish_src(root: Path, commit: str, user: str) -> None:
     """Upload the wheel of `commit` as a new version of the private dataset <user>/rftrace-src
-    and wait until it is ready, so the kernel pushed next attaches it (no GitHub token)."""
+    and wait until that version is the one a kernel gets, so the kernel pushed next attaches it
+    (no GitHub token).
+
+    `ready` alone is not enough: right after `datasets version` the status can still describe
+    the previous version. So it also waits until the dataset's `COMMIT` file is this commit.
+    """
     handle = f"{user}/{SRC_DATASET}"
     with tempfile.TemporaryDirectory(prefix="rftrace-src-ds-") as tmp:
         folder = Path(tmp)
@@ -347,13 +361,32 @@ def publish_src(root: Path, commit: str, user: str) -> None:
         if proc.returncode != 0:
             raise SystemExit(f"uploading {handle} failed:\n{proc.stdout}{proc.stderr}")
     deadline = time.time() + SRC_WAIT_S
+    seen = None
     while time.time() < deadline:
         status = kaggle("datasets", "status", handle, cwd=root).stdout.strip().splitlines()
         if status and status[-1] == "ready":
-            print(f"{handle}: wheel of {commit[:7]} is ready")
-            return
-        time.sleep(10)
-    raise SystemExit(f"{handle} is not ready after {SRC_WAIT_S} s; push the kernel again later")
+            seen = published_commit(handle)
+            if seen == commit:
+                print(f"{handle}: wheel of {commit[:7]} is ready")
+                return
+        time.sleep(SRC_POLL_S)
+    raise SystemExit(
+        f"{handle} does not serve the wheel of {commit[:7]} after {SRC_WAIT_S} s (its COMMIT: "
+        f"{seen}); push the kernel again later"
+    )
+
+
+def published_commit(handle: str) -> str | None:
+    """The `COMMIT` of the dataset's current version: what a kernel attaching it now gets."""
+    with tempfile.TemporaryDirectory(prefix="rftrace-src-check-") as tmp:
+        folder = Path(tmp)
+        proc = kaggle(
+            "datasets", "download", handle, "-f", "COMMIT", "-p", ".", "-o", "-q", cwd=folder
+        )
+        path = folder / "COMMIT"
+        if proc.returncode != 0 or not path.exists():
+            return None
+        return path.read_text(encoding="utf-8").strip()
 
 
 def repo_path(arg: str) -> str:

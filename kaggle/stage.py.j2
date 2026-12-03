@@ -95,13 +95,27 @@ def kernel_output(mount: dict) -> Path:
     import kagglehub
 
     try:
-        return Path(kagglehub.notebook_output_download(mount["handle"]))
+        path = Path(kagglehub.notebook_output_download(mount["handle"]))
+        print(f"input {mount['handle']}: {path} (kagglehub, that exact version)")
+        return path
     except Exception as exc:  # older kagglehub, or another mount layout: find it under input/
         slug = mount["handle"].split("/")[1]
         hits = sorted(p for p in Path("/kaggle/input").rglob(slug) if p.is_dir())
-        if hits:
-            return hits[0]
-        raise SystemExit(f"kernel output {mount['handle']} is not attached: {exc}") from exc
+        if not hits:
+            raise SystemExit(f"kernel output {mount['handle']} is not attached: {exc}") from exc
+        # The mount is the kernel's version attached at push time, which need not be the one the
+        # config names: say so loudly, in the log and in the run's diagnostics (manifest).
+        note = (
+            f"WARNING: kernel output {mount['handle']} could not be fetched at that version "
+            f"({exc}); read the attached output at {hits[0]} instead, whose version is not "
+            "checked. The manifest's inputs name the version of the config."
+        )
+        print(note, file=sys.stderr)
+        diag = OUT / "diagnostics"
+        diag.mkdir(parents=True, exist_ok=True)
+        with (diag / "input_warnings.txt").open("a", encoding="utf-8") as f:
+            f.write(note + "\n")
+        return hits[0]
 
 
 def folder_in(dataset: Path, folder: str) -> Path:

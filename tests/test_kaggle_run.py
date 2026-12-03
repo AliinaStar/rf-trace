@@ -628,6 +628,27 @@ def test_check_also_needs_the_raw_config_committed(repo_state, monkeypatch):
     assert "elsewhere/read.yaml" in seen
 
 
+def _detect_config(backend: str) -> kaggle_run.RunConfig:
+    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16, "conf": 0.25,
+            "iou": 0.7}  # fmt: skip
+    detect = {"backend": backend, **({"yolo": yolo} if backend == "yolo" else {})}
+    return kaggle_run.RunConfig.model_validate(
+        {
+            "run_id": "2026-12-01-mh-3-gpu-test",
+            "stage": 3,
+            "inputs": ["rftrace-frames@v1"],
+            "seed": 0,
+            "detect": detect,
+        }  # fmt: skip
+    )
+
+
+def test_stage_3_asks_for_a_gpu_only_for_yolo():
+    assert kaggle_run.kernel_gpu("3", _detect_config("oracle")) is False
+    assert kaggle_run.kernel_gpu("3", _detect_config("yolo")) is True
+    assert kaggle_run.kernel_gpu("5", _detect_config("oracle")) is kaggle_run.STAGES["5"].gpu
+
+
 # --- rftrace without a GitHub token: the wheel dataset and the attached inputs -----------------
 
 
@@ -652,39 +673,67 @@ def test_kernel_installs_from_the_wheel_not_with_a_token(tmp_path):
 
 
 class FakeKaggle:
-    """Stands in for `kaggle_run.kaggle`: records the calls, says whether the dataset exists."""
+    """Stands in for `kaggle_run.kaggle`: records the calls, says whether the dataset exists, and
+    serves a `COMMIT` that stays the old one for `stale` downloads after the upload."""
 
-    def __init__(self, exists: bool):
-        self.exists, self.calls = exists, []
+    def __init__(self, exists: bool, commit: str = "", stale: int = 0):
+        self.exists, self.calls, self.commit, self.stale = exists, [], commit, stale
+
+    def uploaded(self) -> bool:
+        return any(c[1] in ("create", "version") for c in self.calls)
 
     def __call__(self, *args, cwd):
         self.calls.append(args)
         if args[:2] == ("datasets", "status"):
-            ok = self.exists or any(c[1] in ("create", "version") for c in self.calls)
+            ok = self.exists or self.uploaded()
             return subprocess.CompletedProcess(args, 0 if ok else 1, "ready\n" if ok else "", "")
+        if args[:2] == ("datasets", "download"):
+            downloads = sum(c[:2] == ("datasets", "download") for c in self.calls)
+            text = "an-older-commit" if downloads <= self.stale else self.commit
+            (Path(cwd) / "COMMIT").write_text(text + "\n", encoding="utf-8")
         return subprocess.CompletedProcess(args, 0, "", "")
+
+
+def _fake_wheel(root, commit, out):
+    (out / "rftrace-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+    (out / "COMMIT").write_text(commit, encoding="utf-8")
+    return out / "rftrace-0.1.0-py3-none-any.whl"
 
 
 @pytest.mark.parametrize(("exists", "command"), [(False, "create"), (True, "version")])
 def test_publish_src_uploads_the_wheel_of_the_commit(tmp_path, monkeypatch, exists, command):
-    fake = FakeKaggle(exists)
-    seen = {}
-
-    def fake_build_wheel(root, commit, out):
-        (out / "rftrace-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
-        (out / "COMMIT").write_text(commit, encoding="utf-8")
-        seen["meta"] = out / "dataset-metadata.json"
-        return out / "rftrace-0.1.0-py3-none-any.whl"
-
+    fake = FakeKaggle(exists, commit="abc1234def5678")
     monkeypatch.setattr(kaggle_run, "kaggle", fake)
-    monkeypatch.setattr(kaggle_run, "build_wheel", fake_build_wheel)
+    monkeypatch.setattr(kaggle_run, "build_wheel", _fake_wheel)
     kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
     uploads = [c for c in fake.calls if c[:2] in (("datasets", "create"), ("datasets", "version"))]
     assert [c[1] for c in uploads] == [command]
     assert uploads[0][2:4] == ("-p", ".")  # relative: the CLI mangles absolute paths on Windows
     if command == "version":
         assert uploads[0][-1] == "abc1234def56"
-    assert fake.calls[-1][:2] == ("datasets", "status")  # waited until ready
+    assert fake.calls[-1][:2] == ("datasets", "download")  # checked the COMMIT a kernel gets
+
+
+def test_publish_src_waits_until_the_new_version_is_served(tmp_path, monkeypatch, capsys):
+    # `ready` right after the upload may still be the old version: wait for its COMMIT
+    fake = FakeKaggle(True, commit="abc1234def5678", stale=2)
+    monkeypatch.setattr(kaggle_run, "kaggle", fake)
+    monkeypatch.setattr(kaggle_run, "build_wheel", _fake_wheel)
+    monkeypatch.setattr(kaggle_run.time, "sleep", lambda s: None)
+    kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
+    assert sum(c[:2] == ("datasets", "download") for c in fake.calls) == 3
+    assert "wheel of abc1234 is ready" in capsys.readouterr().out
+
+
+def test_publish_src_gives_up_when_the_old_version_stays(tmp_path, monkeypatch):
+    fake = FakeKaggle(True, commit="abc1234def5678", stale=10**6)
+    monkeypatch.setattr(kaggle_run, "kaggle", fake)
+    monkeypatch.setattr(kaggle_run, "build_wheel", _fake_wheel)
+    clock = iter(range(0, 10**6, 100))
+    monkeypatch.setattr(kaggle_run.time, "time", lambda: next(clock))
+    monkeypatch.setattr(kaggle_run.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit, match="an-older-commit"):
+        kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
 
 
 def test_publish_src_stops_on_a_failed_upload(tmp_path, monkeypatch):
@@ -976,3 +1025,9 @@ def test_real_scenes_configs_render(tmp_path, config, archives):
     else:
         assert sorted(s["archive"] for s in steps) == archives
         assert sorted(r for s in steps for r in s["records"]) == sorted(cfg.scenes.smoke_records)
+
+
+def test_a_kernel_output_read_without_its_version_is_flagged_in_the_diagnostics(tmp_path):
+    script = (build(tmp_path) / "runner.py").read_text(encoding="utf-8")
+    assert "(kagglehub, that exact version)" in script
+    assert 'diag / "input_warnings.txt"' in script and "whose version is not" in script

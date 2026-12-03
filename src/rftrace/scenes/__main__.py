@@ -36,9 +36,8 @@ import numpy as np
 
 from rftrace.config import ConfigError, RunConfig, ScenesSettings, load_config
 from rftrace.contracts import RawMeta, read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
-from rftrace.runtime import SMOKE_RECORDS, iq_more, smoke_records, write_metrics
+from rftrace.runtime import SMOKE_RECORDS, SPLITS, iq_more, smoke_records, write_metrics
 from rftrace.scenes.core import (
-    SPLITS,
     SceneError,
     ScenePlan,
     is_usable,
