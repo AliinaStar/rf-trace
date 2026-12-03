@@ -344,3 +344,11 @@ def test_cli_e2e_with_a_reference_writes_the_stage_losses(tmp_path, monkeypatch)
         "acc_e2e",
     }
     assert all(v["lost"] == 0.0 for v in report["stage_losses"].values())
+
+
+def test_curves_leave_out_a_snr_level_with_no_value():
+    from rftrace.evaluate.__main__ import curves
+
+    metrics = {"idf1_by_snr": {0: None, 10: 0.8}}
+    report = {"by_snr": {"0": {"mota": None}, "10": {"mota": 0.5}}}
+    assert curves("4", metrics, report) == {"idf1": {"10": 0.8}, "mota": {"10": 0.5}}

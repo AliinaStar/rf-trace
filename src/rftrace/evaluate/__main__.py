@@ -39,9 +39,8 @@ from rftrace.evaluate.scores import (
     stage_losses,
 )
 from rftrace.evaluate.truth import true_pieces
-from rftrace.runtime import diagnostics_dir, run_dir, write_metrics
+from rftrace.runtime import SPLITS, diagnostics_dir, run_dir, write_metrics
 
-SPLITS = ("train", "val", "test")
 DEFAULT_SUBSET = Path("configs/data_rfuav_subset.yaml")
 # Shares drawn over SNR, per stage: (where in the report, the metric name).
 CURVES = {
@@ -141,12 +140,12 @@ def curves(stage: str, metrics: dict, report: dict) -> dict[str, dict[str, float
     out = {}
     for name in CURVES[stage]:
         if f"{name}_by_snr" in metrics:
-            out[name] = {str(k): v for k, v in metrics[f"{name}_by_snr"].items()}
+            pts = {str(k): v for k, v in metrics[f"{name}_by_snr"].items()}
         else:
             pts = {k: r.get(name) for k, r in report.get("by_snr", {}).items()}
-            pts = {k: v for k, v in pts.items() if v is not None}
-            if pts:
-                out[name] = pts
+        pts = {k: v for k, v in pts.items() if v is not None}  # a share of nothing is None
+        if pts:
+            out[name] = pts
     return out
 
 

@@ -72,6 +72,7 @@ def write_kernel(
     *,
     gpu: bool = False,
     dataset_sources: list[str] | None = None,
+    kernel_sources: list[str] | None = None,
 ) -> Path:
     """Write `runner.py` and `kernel-metadata.json` (private, internet on) into kernel_dir."""
     kernel_dir.mkdir(parents=True, exist_ok=True)
@@ -88,7 +89,7 @@ def write_kernel(
         "enable_internet": True,
         "dataset_sources": dataset_sources or [],
         "competition_sources": [],
-        "kernel_sources": [],
+        "kernel_sources": kernel_sources or [],
         "model_sources": [],
     }
     (kernel_dir / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
