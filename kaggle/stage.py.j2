@@ -12,6 +12,8 @@ archive's data/raw/*.npy and .json in /tmp/data, the stage runs (IQ_PENDING_ENV 
 to come), the .npy is deleted; the output also keeps diagnostics/iq_cache.csv (time and disk
 per archive) and, unless the stage planned from the rftrace-raw input, data/raw/*.json.
 data/<out folder> is written straight into /kaggle/working (a symlink) when no input gives it.
+A kernel output input gives its data/<folder>/ that no dataset gave, never data/<out folder>,
+and its weights/ as /tmp/data/weights (stage 5 `classify.weights`).
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
 
@@ -155,10 +157,17 @@ def writable(folder: str) -> bool:
 
 for mount in MOUNTS:  # datasets first, so a folder a dataset gives wins over a kernel output's
     if mount["kind"] == "kernel":
-        data = fetch(mount) / "data"
-        for sub in sorted(data.iterdir()) if data.is_dir() else []:
-            if sub.is_dir() and not (DATA / sub.name).exists():
+        root = fetch(mount)
+        data = root / "data"
+        # Never the stage's own output folder: a kernel output read for its weights or inputs
+        # (e.g. stage 5 weights, whose data/results is another run's) must not seed this run's.
+        subs = sorted(data.iterdir()) if data.is_dir() else []
+        for sub in subs:
+            if sub.is_dir() and sub.name != OUT_FOLDER and not (DATA / sub.name).exists():
                 link(sub, DATA / sub.name, writable=writable(sub.name))
+        # Trained weights (stage 5 `classify.weights`): <kernel output>/weights -> DATA/weights.
+        if (root / "weights").is_dir() and not (DATA / "weights").exists():
+            link(root / "weights", DATA / "weights", writable=False)
         continue
     src = folder_in(fetch(mount), mount["folder"])
     link(src, DATA / mount["folder"], writable=writable(mount["folder"]))

@@ -57,9 +57,12 @@ classify:
 """
 
 
-def make_config(tmp_path: Path, backend="vote", smoke=False) -> Path:
+def make_config(tmp_path: Path, backend="vote", smoke=False, weights=None) -> Path:
     path = tmp_path / "cls.yaml"
-    path.write_text(CONFIG.format(backend=backend, smoke=str(smoke).lower()), encoding="utf-8")
+    text = CONFIG.format(backend=backend, smoke=str(smoke).lower())
+    if weights is not None:
+        text += f"  weights: {weights}\n"
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -276,3 +279,41 @@ def test_training_is_seeded(tmp_path, monkeypatch):
         assert cli.main(argv) == 0
         states.append(torch.load(tmp_path / name / "cnn.pt", weights_only=True)["state_dict"])
     assert all(torch.equal(states[0][k], states[1][k]) for k in states[0])
+
+
+def test_run_with_weights_in_the_config_predicts_without_training(tmp_path, monkeypatch, capsys):
+    """`classify.weights`: an earlier run's CNN, under the data dir, scores new data untrained."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    data = make_data(tmp_path / "data")
+    trained = tmp_path / "w" / "cnn.pt"
+    assert cli.main(args(tmp_path, data, "train")) == 0
+    (data / "weights").mkdir()
+    (data / "weights" / "frame_cnn.pt").write_bytes(trained.read_bytes())
+    trained.unlink()
+
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    monkeypatch.setattr(cli, "train", lambda *a: pytest.fail("trained despite classify.weights"))
+    cfg = make_config(tmp_path, weights="weights/frame_cnn.pt")
+    argv = ["--config", str(cfg), "--data-dir", str(data), "--subset", str(make_subset(tmp_path))]
+    assert cli.main(argv) == 0
+    assert all((data / "results" / f"{rid}.json").exists() for rid in RECORDS)
+    assert "acc_vote" in json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    info = json.loads((run / "diagnostics" / "weights.json").read_text(encoding="utf-8"))
+    assert info["run_id"] == "2026-11-15-as-5-cls-test" and info["classes"] == ["A", "B"]
+    assert not (run / "weights").exists() and torch is not None
+
+    assert cli.main(["train", *argv]) == 1  # a predict-only config is never trained
+    assert "classify.weights is set" in capsys.readouterr().err
+
+
+def test_missing_config_weights_are_an_error(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("torch")
+    data = make_data(tmp_path / "data")
+    cfg = make_config(tmp_path, weights="weights/frame_cnn.pt")
+    argv = ["--config", str(cfg), "--data-dir", str(data), "--subset", str(make_subset(tmp_path))]
+    assert cli.main(argv) == 1
+    assert "frame_cnn.pt not found" in capsys.readouterr().err
