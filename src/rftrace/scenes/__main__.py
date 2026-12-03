@@ -14,7 +14,7 @@ read it with `--data-dir <dir>/scenes`.
   runs this CLI after each): a scene is rendered as soon as the IQ of all its sources is there.
   For a scene still waiting, the samples it reads of the sources that are there now are kept in
   `<dir>/_scenes_cache/` (see `keep_windows`), with each source's `mean_power`, so the kernel can
-  delete `raw/*.npy` before the next archive. While `rftrace.runtime.iq_more()` says more IQ
+  delete `raw/*.npy` before the next archive. While `rftrace.runtime.iq_pending()` says more IQ
   comes, a waiting scene is fine; otherwise (the last call, or a whole local `raw/`) it is an
   error naming the records whose IQ never came. The cache is removed once every scene is written.
 - `smoke: true`: sources are only `scenes.smoke_records`, or without that list the
@@ -36,7 +36,7 @@ import numpy as np
 
 from rftrace.config import ConfigError, RunConfig, ScenesSettings, load_config
 from rftrace.contracts import RawMeta, read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
-from rftrace.runtime import SMOKE_RECORDS, SPLITS, iq_more, smoke_records, write_metrics
+from rftrace.runtime import SMOKE_RECORDS, SPLITS, iq_pending, smoke_records, write_metrics
 from rftrace.scenes.core import (
     SceneError,
     ScenePlan,
@@ -257,7 +257,7 @@ def run(cfg: RunConfig, data_dir: Path) -> Counter:
     if not waiting:
         shutil.rmtree(cache, ignore_errors=True)
         return counts
-    if not iq_more():
+    if iq_pending() == 0:
         missing = sorted({r for p in waiting for r in used_records(p) if iq_file(r) is None})
         raise SceneError(
             f"{len(waiting)} scenes still wait for the raw IQ of {missing}; no more IQ comes"

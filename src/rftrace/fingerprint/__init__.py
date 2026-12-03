@@ -1,1 +1,1 @@
-"""Stage 6: transmitter fingerprint from raw IQ segments cut by track bounds."""
+"""Stage 6: model-level fingerprint from raw IQ pieces cut per detection (backends stub, cnn1d)."""

@@ -402,6 +402,8 @@ a = p.parse_args()
 raw = a.data_dir / "raw"
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(["stage", sorted(f.stem for f in raw.glob("*.npy"))]) + "\\n")
+with open(os.environ["FAKE_LOG"] + ".pending", "a") as log:
+    log.write(os.environ.get("RFTRACE_IQ_PENDING", "unset") + "\\n")
 for meta in sorted(raw.glob("*.json")):
     done = a.data_dir / "frames" / meta.stem / "meta.json"
     if done.exists():
@@ -562,6 +564,13 @@ def test_kernel_interleaves_stage_1_and_the_stage_and_keeps_no_iq(tmp_path, fake
     assert [r.split(",")[:2] for r in rows[1:]] == [['"A.rar"', "2"], ['"B.rar"', "3"]]
 
 
+def test_kernel_tells_the_stage_how_many_archives_are_still_to_come(tmp_path, fake_iq_stages):
+    proc, _, _ = run_iq_kernel(tmp_path, build_iq(tmp_path), fake_iq_stages)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    pending = (tmp_path / "fake.log.pending").read_text(encoding="utf-8").split()
+    assert pending == ["1", "0"]  # after A.rar one archive is left, after B.rar none
+
+
 def test_smoke_kernel_converts_and_keeps_only_the_smoke_records(tmp_path, fake_iq_stages):
     proc, out, events = run_iq_kernel(tmp_path, build_iq(tmp_path, smoke=True), fake_iq_stages)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -644,9 +653,9 @@ def _detect_config(backend: str) -> kaggle_run.RunConfig:
 
 
 def test_stage_3_asks_for_a_gpu_only_for_yolo():
-    assert kaggle_run.kernel_gpu("3", _detect_config("oracle")) is False
-    assert kaggle_run.kernel_gpu("3", _detect_config("yolo")) is True
-    assert kaggle_run.kernel_gpu("5", _detect_config("oracle")) is kaggle_run.STAGES["5"].gpu
+    assert kaggle_run.stage_cli("3", _detect_config("oracle")).gpu is False
+    assert kaggle_run.stage_cli("3", _detect_config("yolo")).gpu is True
+    assert kaggle_run.stage_cli("5", _detect_config("oracle")).gpu is kaggle_run.STAGES["5"].gpu
 
 
 # --- rftrace without a GitHub token: the wheel dataset and the attached inputs -----------------
@@ -829,6 +838,47 @@ def test_kernel_links_every_folder_of_a_kernel_output_no_dataset_gave(tmp_path, 
     assert (tmp_path / "kdata" / "frames" / "from-dataset").exists()
 
 
+STAGE6 = """run_id: 2026-12-02-as-6-fp-test
+stage: 6
+inputs:
+  - rftrace-results@v1
+seed: 0
+fingerprint:
+  backend: BACKEND
+"""
+CNN1D_BLOCK = """  cnn1d:
+    piece_len: 64
+    fs_out: 25000000
+    width: 4
+    epochs: 1
+    batch_size: 4
+    lr: 0.001
+"""
+
+
+def stage6_config(tmp_path: Path, backend: str):
+    path = tmp_path / f"fp_{backend}.yaml"
+    text = STAGE6.replace("BACKEND", backend) + (CNN1D_BLOCK if backend == "cnn1d" else "")
+    path.write_text(text, encoding="utf-8")
+    return kaggle_run.load_config(path)
+
+
+def test_stage_6_stub_kernel_needs_no_iq_and_no_gpu(tmp_path):
+    cfg = stage6_config(tmp_path, "stub")
+    assert kaggle_run.raw_plan(tmp_path, "6", cfg, None, "me") == []
+    kernel_dir = kaggle_run.build(
+        make_repo(tmp_path / "repo"), "configs/fp.yaml", cfg, "6", "me", "c0ffee1", tmp_path / "b"
+    )
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["enable_gpu"] is False
+    assert runner_constants(kernel_dir)["IQ_STEPS"] == []
+
+
+def test_stage_6_cnn1d_kernel_rebuilds_the_iq(tmp_path):
+    with pytest.raises(ValueError, match="pass --raw-config"):
+        kaggle_run.raw_plan(tmp_path, "6", stage6_config(tmp_path, "cnn1d"), None, "me")
+
+
 # --- The scene generator: plans from rftrace-raw's .json, IQ rebuilt per archive (D11) ---------
 
 SCENES_ID = "2026-12-02-as-scenes-iq-test"
@@ -945,7 +995,7 @@ def test_scenes_kernel_rebuilds_each_archive_once_and_writes_every_scene(tmp_pat
     kernel_dir = build_scenes(tmp_path)
     const = runner_constants(kernel_dir)
     assert [s["archive"] for s in const["IQ_STEPS"]] == ["A.rar", "B.rar"]
-    assert const["KEEP_RAW_META"] is False and const["IQ_MORE_ENV"] == "RFTRACE_IQ_MORE"
+    assert const["KEEP_RAW_META"] is False and const["IQ_PENDING_ENV"] == "RFTRACE_IQ_PENDING"
 
     proc, out, events = run_iq_kernel(tmp_path, kernel_dir, fake_scene_read)
     assert proc.returncode == 0, proc.stdout + proc.stderr

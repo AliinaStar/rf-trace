@@ -13,10 +13,12 @@ kaggle/_build/<run_id>/ and pushes it as the private kernel <user>/rftrace-<run_
 stops after rendering and needs no Kaggle credentials. Bring the result back with
 scripts/kaggle_pull.py <run_id>.
 
-A stage that reads raw IQ (`needs_iq`, D11) needs --raw-config: the stage 1 config whose subset
-and threshold rebuild the IQ. The kernel runs stage 1 into /tmp one archive at a time, runs its
-own stage after each archive and deletes the IQ before the next one. The scene generator
-(`plans_from_meta`) also needs the rftrace-raw input: it plans every scene from raw/*.json first.
+A stage that reads raw IQ (`needs_iq`, D11: stage 2, stage 6 cnn1d, the scene generator) needs
+--raw-config: the stage 1 config whose subset and threshold rebuild the IQ. The kernel runs stage
+1 into /tmp one archive at a time, runs its own stage after each archive (telling it how many
+archives are still to come, RFTRACE_IQ_PENDING) and deletes the IQ before the next one. The scene
+generator (`plans_from_meta`) also needs the rftrace-raw input: it plans every scene from
+raw/*.json first.
 """
 
 from __future__ import annotations
@@ -36,8 +38,8 @@ import yaml
 from kaggle_common import BUILD, ROOT, dirty, git, is_pushed, kaggle_user, render, write_kernel
 from rftrace.config import ConfigError, RunConfig, load_config
 from rftrace.io.rfuav import list_jobs
-from rftrace.pipeline import STAGES, StageCli  # noqa: F401 (StageCli: tests build fakes)
-from rftrace.runtime import IQ_MORE_ENV, smoke_records
+from rftrace.pipeline import STAGES, StageCli, stage_cli  # noqa: F401 (StageCli: test fakes)
+from rftrace.runtime import IQ_PENDING_ENV, smoke_records
 
 REPO_URL = "github.com/AliinaStar/rf-trace"
 DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Kaggle credentials
@@ -51,14 +53,6 @@ SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the comm
 SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
 SRC_POLL_S = 10  # seconds between two checks of it
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
-
-
-def kernel_gpu(stage: str, cfg: RunConfig) -> bool:
-    """Whether the stage kernel asks Kaggle for a GPU. Stage 3 with the `oracle` backend runs no
-    model, so only `yolo` gets one; otherwise the stage's `StageCli.gpu`."""
-    if stage == "3" and cfg.detect is not None and cfg.detect.backend == "oracle":
-        return False
-    return STAGES[stage].gpu
 
 
 def kernel_slug(run_id: str) -> str:
@@ -191,7 +185,7 @@ def raw_plan(
     root: Path, stage: str, cfg: RunConfig, raw_config: str | None, user: str
 ) -> list[dict]:
     """The IQ steps of a stage that reads IQ (empty for the others); ValueError if not runnable."""
-    if not STAGES[stage].needs_iq:
+    if not stage_cli(stage, cfg).needs_iq:
         if raw_config:
             raise ValueError(f"stage {stage} reads no raw IQ; drop --raw-config")
         return []
@@ -235,7 +229,7 @@ def build(
     raw_config: str | None = None,
 ) -> Path:
     """Render the kernel folder `out/<run_id>/` (plus run.json for kaggle_pull) and return it."""
-    cli = STAGES[stage]
+    cli = stage_cli(stage, cfg)
     steps = raw_plan(root, stage, cfg, raw_config, user)
     files = {
         p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
@@ -263,7 +257,7 @@ def build(
         raw_config=raw_config,
         iq_module=STAGES["1"].module,
         iq_steps=steps,
-        iq_more_env=IQ_MORE_ENV,
+        iq_pending_env=IQ_PENDING_ENV,
         keep_raw_meta=not cli.plans_from_meta,
     )
     kernel = f"{user}/{slug}"
@@ -271,7 +265,7 @@ def build(
         out / cfg.run_id,
         script,
         kernel,
-        gpu=kernel_gpu(stage, cfg),
+        gpu=cli.gpu,
         dataset_sources=dataset_sources(user, kernel_mounts),
         kernel_sources=kernel_sources(kernel_mounts),
     )
@@ -403,7 +397,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--config", required=True, help="repo-relative path of the run config")
     p.add_argument(
         "--raw-config",
-        help="stage 1 config that rebuilds the raw IQ, for a stage that reads it (2, scenes)",
+        help="stage 1 config that rebuilds the raw IQ, for a stage that reads it (2, 6, scenes)",
     )
     p.add_argument("--user", help="Kaggle user that owns the kernel; default: your Kaggle API user")
     p.add_argument("--dry-run", action="store_true", help="render only, do not push")

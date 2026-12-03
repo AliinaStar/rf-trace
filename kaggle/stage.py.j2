@@ -8,9 +8,9 @@ input datasets at their exact versions into /tmp/data/<folder>,
 runs `python -m {{ module }} --config {{ config }} --data-dir /tmp/data` and leaves in
 /kaggle/working: data/{{ out_folder }}/**, metrics.json, diagnostics/** and manifest.json.
 A stage that reads raw IQ (IQ_STEPS, D11) runs once per archive instead: stage 1 rebuilds that
-archive's data/raw/*.npy and .json in /tmp/data, the stage runs (with IQ_MORE_ENV=1 on every
-archive but the last), the .npy is deleted; the output also keeps diagnostics/iq_cache.csv (time
-and disk per archive) and, unless the stage planned from the rftrace-raw input, data/raw/*.json.
+archive's data/raw/*.npy and .json in /tmp/data, the stage runs (IQ_PENDING_ENV = archives still
+to come), the .npy is deleted; the output also keeps diagnostics/iq_cache.csv (time and disk
+per archive) and, unless the stage planned from the rftrace-raw input, data/raw/*.json.
 data/<out folder> is written straight into /kaggle/working (a symlink) when no input gives it.
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
@@ -48,7 +48,7 @@ FILES = {{ files | py }}  # repo-relative path -> text (configs/, pyproject.toml
 RAW_CONFIG = {{ raw_config | py }}
 IQ_MODULE = {{ iq_module | py }}
 IQ_STEPS = {{ iq_steps | py }}
-IQ_MORE_ENV = {{ iq_more_env | py }}  # set to 1 for the stage while more archives follow
+IQ_PENDING_ENV = {{ iq_pending_env | py }}  # archives still to come, for the stage (D11)
 # Keep data/raw/*.json in the output (the rftrace-raw dataset); not for a stage that planned
 # from the rftrace-raw input (the scene generator).
 KEEP_RAW_META = {{ keep_raw_meta | py }}
@@ -175,20 +175,21 @@ if not produced.exists():
         kept.rmdir()
 
 def run_cli(
-    module: str, config: str, run_dir: bool, iq_more: bool = False
+    module: str, config: str, run_dir: bool, iq_pending: int | None = None
 ) -> tuple[int, float, int]:
     """`python -m module --config config --data-dir DATA`: exit code, seconds, peak disk growth.
 
     `run_dir`: the stage's metrics and diagnostics go to OUT. Stage 1 runs without, so nothing
-    it might write there mixes with the stage's own. `iq_more`: more raw IQ comes in a later
-    call. Disk use of DATA is sampled every second.
+    it might write there mixes with the stage's own. Disk use of DATA is sampled every second.
+    `iq_pending`: for a stage run after an archive, the archives still to come
+    (IQ_PENDING_ENV, rftrace.runtime.iq_pending).
     """
     env = {**os.environ, "RFTRACE_RUN_DIR": str(OUT)}
     if not run_dir:
         env.pop("RFTRACE_RUN_DIR")
-    env.pop(IQ_MORE_ENV, None)
-    if iq_more:
-        env[IQ_MORE_ENV] = "1"
+    env.pop(IQ_PENDING_ENV, None)
+    if iq_pending is not None:
+        env[IQ_PENDING_ENV] = str(iq_pending)
     base = shutil.disk_usage(DATA).used
     peak = [base]
     done = threading.Event()
@@ -245,8 +246,8 @@ else:
         if code != 0:
             failed = f"stage 1 for {step['archive']!r}"
         else:
-            more = n < len(IQ_STEPS)
-            code, s2, peak2 = run_cli(MODULE, CONFIG, run_dir=True, iq_more=more)
+            pending = len(IQ_STEPS) - n
+            code, s2, peak2 = run_cli(MODULE, CONFIG, run_dir=True, iq_pending=pending)
             seconds[STAGE] = seconds.get(STAGE, 0.0) + s2
             if code != 0:
                 failed = f"stage {STAGE} after {step['archive']!r}"

@@ -9,6 +9,12 @@
   main metrics with `write_metrics` and its diagnostics (docs/experiments/README.md) into
   `diagnostics_dir()`; the kernel copies both into manifest.json. Off Kaggle the variable is
   unset, `write_metrics` does nothing and `diagnostics_dir()` is None.
+- Raw IQ per archive (D11): a kernel that rebuilds the IQ runs a `needs_iq` stage once per
+  archive and tells it, in `RFTRACE_IQ_PENDING`, how many archives are still to come. A stage
+  that must see every record before it trains (stage 6 `cnn1d`) waits for `iq_pending() == 0`;
+  the scene generator renders a scene once its sources' IQ is there and, at `iq_pending() == 0`,
+  treats IQ that is still missing as an error. Off Kaggle the variable is unset and
+  `iq_pending()` is 0: all of raw/ is there at once.
 
 This is CLI glue: stage core functions stay free of disk I/O.
 """
@@ -25,6 +31,7 @@ ALLOW_CPU_TRAINING_ENV = "RFTRACE_ALLOW_CPU_TRAINING"
 SPLITS = ("train", "val", "test")
 METRICS_FILE = "metrics.json"
 DIAGNOSTICS_DIR = "diagnostics"
+IQ_PENDING_ENV = "RFTRACE_IQ_PENDING"
 
 
 def smoke_records(record_ids: Iterable[str], smoke: bool) -> list[str]:
@@ -87,13 +94,15 @@ def write_metrics(metrics: Mapping[str, object]) -> Path | None:
     return path
 
 
-# Raw IQ arrives in parts on Kaggle (D11): the kernel rebuilds it one archive at a time and runs
-# the stage after each. It sets this variable on every call but the last, so a stage that needs
-# IQ of several archives together (the scene generator) knows that more is coming. Unset (the
-# last call, or a local run on a whole raw/), IQ that is still missing is an error.
-IQ_MORE_ENV = "RFTRACE_IQ_MORE"
-
-
-def iq_more() -> bool:
-    """Whether a later call of this stage gets more raw IQ (see IQ_MORE_ENV)."""
-    return os.environ.get(IQ_MORE_ENV) == "1"
+def iq_pending() -> int:
+    """Archives whose IQ the kernel has still to rebuild after this call; 0 off Kaggle."""
+    value = os.environ.get(IQ_PENDING_ENV, "").strip()
+    if not value:
+        return 0
+    try:
+        pending = int(value)
+    except ValueError as exc:
+        raise ValueError(f"{IQ_PENDING_ENV}={value!r} is not a whole number") from exc
+    if pending < 0:
+        raise ValueError(f"{IQ_PENDING_ENV}={value!r} is negative")
+    return pending

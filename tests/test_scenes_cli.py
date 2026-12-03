@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from rftrace.contracts import RawMeta, read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
-from rftrace.runtime import IQ_MORE_ENV
+from rftrace.runtime import IQ_PENDING_ENV
 from rftrace.scenes.__main__ import CACHE_FOLDER, OUT_FOLDER, main
 from test_scenes import source, tone
 
@@ -149,7 +149,7 @@ def test_iq_in_parts_gives_the_same_scenes_as_whole_raw(tmp_path, monkeypatch, o
     first, second = (ARCHIVE_A, ARCHIVE_B) if order == "ab" else (ARCHIVE_B, ARCHIVE_A)
     data = make_raw(tmp_path / "parts", iq=first)
     args = ["--config", str(cfg), "--data-dir", str(data)]
-    monkeypatch.setenv(IQ_MORE_ENV, "1")
+    monkeypatch.setenv(IQ_PENDING_ENV, "1")
     assert main(args) == 0
     cache = data / CACHE_FOLDER
     assert len(scene_files(data)) < len(expected)  # cross-archive scenes wait
@@ -162,7 +162,7 @@ def test_iq_in_parts_gives_the_same_scenes_as_whole_raw(tmp_path, monkeypatch, o
     for rid in first:
         (data / "raw" / f"{rid}.npy").unlink()
     make_raw(data, iq=second)
-    monkeypatch.delenv(IQ_MORE_ENV)
+    monkeypatch.setenv(IQ_PENDING_ENV, "0")  # the last archive
     assert main(args) == 0
     assert scene_files(data) == expected  # bit-identical, whatever the order
     assert not cache.exists()
@@ -180,7 +180,7 @@ def test_metadata_that_changes_between_calls_is_an_error(tmp_path, monkeypatch, 
     cfg = write_config(tmp_path / "cfg.yaml", config())
     data = make_raw(tmp_path / "data", iq=ARCHIVE_A)
     args = ["--config", str(cfg), "--data-dir", str(data)]
-    monkeypatch.setenv(IQ_MORE_ENV, "1")
+    monkeypatch.setenv(IQ_PENDING_ENV, "1")
     assert main(args) == 0
     (data / "raw" / "rec-c1.json").unlink()  # e.g. rftrace-raw of another subset
     assert main(args) == 1

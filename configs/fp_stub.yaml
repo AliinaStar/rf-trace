@@ -7,4 +7,5 @@ inputs:
 seed: 0
 smoke: false
 fingerprint:
+  backend: stub
   level: model
