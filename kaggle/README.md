@@ -8,16 +8,23 @@ Kaggle is a runtime, not an editor — see `docs/workflow.md`.
 
 ## Installing rftrace in a kernel
 
-The repo is private, so the install needs a GitHub token. A fine-grained token can only reach repos
-of its owner, so both accounts use one token created by the repo owner:
+A stage kernel needs **no GitHub token**. Kaggle gives no secrets to a kernel pushed through the
+API (`get_secret` fails with HTTP 400), and a batch kernel cannot attach a dataset itself
+("New Datasets cannot be attached in non-interactive sessions"). So `kaggle_run.py`, before it
+pushes the kernel:
 
-1. Owner: GitHub → Settings → Developer settings → Fine-grained tokens: repo `AliinaStar/rf-trace`
-   only, Contents = read-only, expiry ≥ 3 months. Share it once via a one-time link (e.g.
-   Bitwarden Send, max 1 access); never via chat or git. On expiry or leak: revoke, reissue, reshare.
-2. Each account: Kaggle notebook → Add-ons → Secrets → add it as `GITHUB_TOKEN`, attach it to the
-   notebook (Kaggle secrets are per account).
-3. Run [`smoke_install.py`](smoke_install.py) with `SHA` set to the commit: it installs `rftrace`
-   with the token masked in the output and prints `rftrace 0.1.0` and `cuda True`.
+1. builds the rftrace wheel of the commit (`git archive <commit>` + `uv build --wheel`, so the
+   working tree does not leak in) and writes a `COMMIT` file next to it;
+2. uploads both as a new version of the private dataset `<user>/rftrace-src` (created on first
+   use) and waits until it is ready;
+3. lists `<user>/rftrace-src` and every Kaggle input in `dataset_sources` of
+   `kernel-metadata.json`, so Kaggle attaches them to the kernel.
+
+The kernel installs `rftrace[kaggle]` from that wheel and stops unless its `COMMIT` is the
+kernel's commit. The git SHA stays the source of truth: HEAD must still be pushed.
+
+[`smoke_install.py`](smoke_install.py) still installs from GitHub with a `GITHUB_TOKEN` secret
+(Add-ons → Secrets, attached to the notebook); it is for an interactive notebook only.
 
 ## Running a pipeline stage
 
@@ -34,9 +41,9 @@ A stage that reads raw IQ (stage 2) also names the stage 1 config that rebuilds 
 
 `kaggle_run.py` validates the config (`rftrace.config.load_config`) and refuses unless HEAD is
 pushed and `configs/`, `src/` and `pyproject.toml` are committed: the kernel installs `rftrace`
-from that SHA with the `GITHUB_TOKEN` secret (above). It renders `kaggle/_build/<run_id>/`
-(`runner.py`, `kernel-metadata.json`, `run.json`) and pushes the private kernel
-`<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
+from that SHA (the wheel in `<user>/rftrace-src`, above). It renders `kaggle/_build/<run_id>/`
+(`runner.py`, `kernel-metadata.json`, `run.json`), publishes the wheel and pushes the private
+kernel `<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
 a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
 The run_id must keep the kernel name within 50 characters.
 
@@ -69,8 +76,8 @@ are not logged: the manifest is pulled and checked, no entry is written.
   `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
 - with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
   (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch. A stage that trains and
-  tests applies it per split, so every split is present (stage 3 yolo:
-  `rftrace.detect.yolo_data.pick_records`, stage 5: `rftrace.classify.data.select_records`);
+  tests applies it per split, so every split is present (`rftrace.runtime.smoke_per_split`,
+  used by stage 3 yolo and stage 5); training refuses CPU (`rftrace.runtime.train_on_cuda`);
 - if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
 
@@ -99,7 +106,15 @@ dataset (meta and boxes for the stages that read no IQ). `seconds` in the manife
 the stage (the stage only if it ran).
 
 Kernel outputs are not dataset versions (`outputs` in the manifest stays empty). A result the
-next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now.
+next stage reads is saved as a dataset version `rftrace-<folder>` by hand for now. A big output (the
+frames of the whole subset, ~10 GB, 12 000+ files) is too slow to pull through a laptop
+(`kaggle kernels output` fetches file by file), and the Kaggle UI's "New Dataset" from an output
+offers only its first 500 files. So the next stage reads the kernel's output directly: list it
+in the config's `inputs` as `[owner/]<kernel slug>@k<version>` (e.g.
+`martahr/rftrace-2026-12-01-mh-2-stft-512@k1`). `kaggle_run.py` attaches it as a
+`kernel_sources` entry, and the kernel links every `data/<folder>/` of that output that no
+dataset input already gave (datasets win). A dataset made from a whole output is read too: it is
+named `rftrace-<folder>-<suffix>` and the files are taken from `data/<folder>/` inside it.
 
 The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
 `data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved

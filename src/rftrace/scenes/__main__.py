@@ -22,9 +22,8 @@ from pathlib import Path
 
 from rftrace.config import ConfigError, RunConfig, ScenesSettings, load_config
 from rftrace.contracts import read_raw_iq, read_raw_meta, write_raw_iq, write_raw_meta
-from rftrace.runtime import SMOKE_RECORDS, smoke_records, write_metrics
+from rftrace.runtime import SMOKE_RECORDS, SPLITS, smoke_records, write_metrics
 from rftrace.scenes.core import (
-    SPLITS,
     SceneError,
     ScenePlan,
     is_usable,

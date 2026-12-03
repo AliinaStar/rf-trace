@@ -24,6 +24,9 @@ import json
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -38,8 +41,21 @@ REPO_URL = "github.com/AliinaStar/rf-trace"
 DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Kaggle credentials
 NEEDS_COMMITTED = ["configs", "src", "pyproject.toml"]
 MAX_SLUG = 50  # Kaggle kernel titles are 5-50 characters
-KAGGLE_VERSION = re.compile(r"^v(\d+)$")
+KAGGLE_VERSION = re.compile(r"^v(\d+)$")  # a dataset version
+KERNEL_VERSION = re.compile(r"^k(\d+)$")  # a kernel output version: `owner/slug@k<N>`
+# data/<folder> names the stages write (plus raw, which stage 1 and the IQ kernels write).
+STAGE_FOLDERS = frozenset({"raw", "frames", "detections", "tracks", "results", "scenes"})
+SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the commit a kernel runs
+SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
+
+
+def kernel_gpu(stage: str, cfg: RunConfig) -> bool:
+    """Whether the stage kernel asks Kaggle for a GPU. Stage 3 with the `oracle` backend runs no
+    model, so only `yolo` gets one; otherwise the stage's `StageCli.gpu`."""
+    if stage == "3" and cfg.detect is not None and cfg.detect.backend == "oracle":
+        return False
+    return STAGES[stage].gpu
 
 
 def kernel_slug(run_id: str) -> str:
@@ -49,25 +65,59 @@ def kernel_slug(run_id: str) -> str:
     return slug
 
 
-def mounts(inputs: list[str], user: str) -> list[dict]:
-    """Kaggle datasets among the inputs: `[owner/]name@v<N>`, owner defaulting to the user.
+def data_folder(slug: str) -> str:
+    """data/<folder> a dataset `rftrace-<folder>` fills. `rftrace-<folder>-<suffix>` (e.g.
+    `rftrace-frames-full`, made from a kernel's output in the Kaggle UI) fills the same folder,
+    when <folder> is one a stage writes."""
+    name = slug.removeprefix("rftrace-")
+    head = name.split("-", 1)[0]
+    if name not in STAGE_FOLDERS and head in STAGE_FOLDERS:
+        return head
+    return name
 
-    Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there. Inputs with
-    another version (e.g. `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
+
+def mounts(inputs: list[str], user: str) -> list[dict]:
+    """Kaggle inputs, datasets first: `[owner/]name@v<N>` and kernel outputs `[owner/]slug@k<N>`,
+    owner defaulting to the user.
+
+    Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there. A kernel
+    output (too big to pass through a laptop, e.g. the frames of the whole subset) gives every
+    `data/<folder>/` it has that no dataset gave. Inputs with another version (e.g.
+    `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
     """
-    out = []
+    datasets, kernels = [], []
     for spec in inputs:
         name, version = spec.rsplit("@", 1)
+        owner, _, slug = name.rpartition("/")
+        if match := KERNEL_VERSION.match(version):
+            handle = f"{owner or user}/{slug}/versions/{match[1]}"
+            kernels.append({"kind": "kernel", "handle": handle, "name": name, "folder": None})
+            continue
         match = KAGGLE_VERSION.match(version)
         if not match:
             continue
-        owner, _, slug = name.rpartition("/")
         handle = f"{owner or user}/{slug}/versions/{match[1]}"
-        folder = slug.removeprefix("rftrace-")
-        if any(m["folder"] == folder for m in out):
+        folder = data_folder(slug)
+        if any(m["folder"] == folder for m in datasets):
             raise ValueError(f"two inputs for data/{folder}: {spec} and an earlier one")
-        out.append({"handle": handle, "name": name, "folder": folder})
-    return out
+        datasets.append({"kind": "dataset", "handle": handle, "name": name, "folder": folder})
+    return datasets + kernels
+
+
+def dataset_sources(user: str, mount_list: list[dict]) -> list[str]:
+    """Datasets to attach to the kernel (`owner/slug`): rftrace-src and every input.
+
+    A batch kernel cannot attach a dataset itself ("New Datasets cannot be attached in
+    non-interactive sessions"), so they go into kernel-metadata.json. Kaggle attaches the latest
+    version; `fetch` in the kernel then asks for the exact version of the config.
+    """
+    inputs = [m["handle"].split("/versions/")[0] for m in mount_list if m["kind"] == "dataset"]
+    return [f"{user}/{SRC_DATASET}", *inputs]
+
+
+def kernel_sources(mount_list: list[dict]) -> list[str]:
+    """Kernel outputs to attach (`owner/slug`), for the same reason as `dataset_sources`."""
+    return [m["handle"].split("/versions/")[0] for m in mount_list if m["kind"] == "kernel"]
 
 
 def chosen_by_archive(subset: dict, smoke: bool) -> dict[str, list[str]]:
@@ -176,6 +226,7 @@ def build(
     }
     files["pyproject.toml"] = (root / "pyproject.toml").read_text(encoding="utf-8")
     slug = kernel_slug(cfg.run_id)
+    kernel_mounts = mounts(cfg.inputs, user)
     script = render(
         "stage.py.j2",
         run_id=cfg.run_id,
@@ -188,14 +239,22 @@ def build(
         repo_url=REPO_URL,
         out_folder=cli.out_folder,
         inputs=list(cfg.inputs),
-        mounts=mounts(cfg.inputs, user),
+        mounts=kernel_mounts,
         files=files,
+        src_dataset=f"{user}/{SRC_DATASET}",
         raw_config=raw_config,
         iq_module=STAGES["1"].module,
         iq_steps=steps,
     )
     kernel = f"{user}/{slug}"
-    kernel_dir = write_kernel(out / cfg.run_id, script, kernel, gpu=cli.gpu)
+    kernel_dir = write_kernel(
+        out / cfg.run_id,
+        script,
+        kernel,
+        gpu=kernel_gpu(stage, cfg),
+        dataset_sources=dataset_sources(user, kernel_mounts),
+        kernel_sources=kernel_sources(kernel_mounts),
+    )
     run = {
         "run_id": cfg.run_id,
         "stage": stage,
@@ -232,6 +291,60 @@ def check(
     return cfg, commit
 
 
+def kaggle(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+    """The kaggle CLI in `cwd`, with `-p .`-style relative paths: on Windows it mangles an
+    absolute upload path into its cache folder name."""
+    return subprocess.run(["kaggle", *args], cwd=cwd, capture_output=True, text=True)
+
+
+def build_wheel(root: Path, commit: str, out: Path) -> Path:
+    """The rftrace wheel of `commit` (from `git archive`, not the working tree) in `out`, next
+    to a `COMMIT` file the kernel checks."""
+    with tempfile.TemporaryDirectory(prefix="rftrace-src-") as tmp:
+        archive = Path(tmp) / "src.tar"
+        subprocess.run(
+            ["git", "archive", "--format=tar", "-o", str(archive), commit], cwd=root, check=True
+        )
+        tree = Path(tmp) / "tree"
+        with tarfile.open(archive) as tar:
+            tar.extractall(tree, filter="data")
+        out.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", str(out.resolve())], cwd=tree, check=True
+        )
+    wheels = sorted(out.glob("rftrace-*.whl"))
+    if len(wheels) != 1:
+        raise SystemExit(f"expected one rftrace wheel in {out}, found {wheels}")
+    (out / "COMMIT").write_text(f"{commit}\n", encoding="utf-8")
+    return wheels[0]
+
+
+def publish_src(root: Path, commit: str, user: str) -> None:
+    """Upload the wheel of `commit` as a new version of the private dataset <user>/rftrace-src
+    and wait until it is ready, so the kernel pushed next attaches it (no GitHub token)."""
+    handle = f"{user}/{SRC_DATASET}"
+    with tempfile.TemporaryDirectory(prefix="rftrace-src-ds-") as tmp:
+        folder = Path(tmp)
+        build_wheel(root, commit, folder)
+        meta = {"title": SRC_DATASET, "id": handle, "licenses": [{"name": "other"}]}
+        (folder / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+        exists = kaggle("datasets", "status", handle, cwd=folder).returncode == 0
+        if exists:
+            proc = kaggle("datasets", "version", "-p", ".", "-m", commit[:12], cwd=folder)
+        else:
+            proc = kaggle("datasets", "create", "-p", ".", cwd=folder)
+        if proc.returncode != 0:
+            raise SystemExit(f"uploading {handle} failed:\n{proc.stdout}{proc.stderr}")
+    deadline = time.time() + SRC_WAIT_S
+    while time.time() < deadline:
+        status = kaggle("datasets", "status", handle, cwd=root).stdout.strip().splitlines()
+        if status and status[-1] == "ready":
+            print(f"{handle}: wheel of {commit[:7]} is ready")
+            return
+        time.sleep(10)
+    raise SystemExit(f"{handle} is not ready after {SRC_WAIT_S} s; push the kernel again later")
+
+
 def repo_path(arg: str) -> str:
     """A repo-relative POSIX path; an absolute path inside the repo is made relative."""
     path = Path(arg)
@@ -264,6 +377,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"built {kernel_dir} for {user}/{kernel_slug(cfg.run_id)}")
     if args.dry_run:
         return
+    publish_src(ROOT, commit, user)
     subprocess.run(["kaggle", "kernels", "push", "-p", str(kernel_dir)], check=True)
     print(f"then: uv run python scripts/kaggle_pull.py {cfg.run_id}")
 

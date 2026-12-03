@@ -13,14 +13,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from rftrace.contracts import Detection, FramesMeta, RawMeta
-from rftrace.runtime import smoke_records
 from rftrace.spectrogram.frames import frame_samples
 
-SPLITS = ("train", "val", "test")
 CLASS_NAMES = {0: "signal"}  # one detector class (docs/contracts.md, `class_id`)
 # docs/contracts.md seam 2 -> 3: training shifts the frequency by at least +-20 MHz (train only).
 MIN_SHIFT_HZ = 20e6
@@ -109,15 +107,6 @@ def to_detections(
         )
     out.sort(key=lambda d: (d.t_start, d.f_low))
     return out
-
-
-def pick_records(splits: Mapping[str, str], smoke: bool) -> list[str]:
-    """Record ids to use, sorted. A smoke run takes `smoke_records` of **each** split, so the
-    detector has train, val and test records (the first few overall could all be train)."""
-    picked: list[str] = []
-    for split in SPLITS:
-        picked += smoke_records((rid for rid, s in splits.items() if s == split), smoke)
-    return sorted(picked)
 
 
 def shift_fraction(
