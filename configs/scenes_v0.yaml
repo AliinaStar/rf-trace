@@ -12,6 +12,11 @@
 # 10 ms) x 100 scenes = 16 GB, inside Kaggle's 20 GB kernel output. For more scenes run
 # again with another seed: the seed is part of the scene id, so the folders merge.
 # snr_db gives the two levels R3 asks for; what a scene's SNR means is assumption D12.
+#
+# Pairing (P2-1b, #50): a scene is centred on its first source; a source recorded at another
+# centre joins if it shares sample rate and receiver, its band overlaps, and some shift in
+# freq_shift_hz keeps all its boxes edge_margin_hz inside the scene band. The strip its shifted
+# band wraps into is zeroed. Which models can now share a scene: configs/README.md.
 run_id: 2026-11-15-as-scenes-v0
 stage: scenes
 question: build scenes v0, 1-3 drones per scene at 0 and 10 dB, for YOLO on scenes (P2-3)

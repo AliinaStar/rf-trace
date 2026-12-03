@@ -39,7 +39,7 @@ settings that do nothing.
 | 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest centre distance from a box to the nearest box of a track's last frame), `max_gap` (frames a track may miss) |
 | 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
 | 6 fingerprint | `fingerprint` | `level: model \| device`, default `model` (RFUAV has no device id) |
-| scene generator | `scenes` | `n_scenes` (`train`, `val`, `test`, all three); `duration_s` (s, scene length, at most the shortest source); `n_sources` (probability of 1, 2, 3 drones in a non-empty scene, sums to 1); `empty_share` (probability of a scene with no drone); `time_shift_s`, `freq_shift_hz`, `power_ratio_db` (`[min, max]`, drawn uniformly; `power_ratio_db` ≥ 0, below the reference source); `edge_margin_hz` (Hz kept free at each band edge); `snr_db` (list, one level drawn per scene, **(D12)**); optional `smoke_records` (with `smoke: true`, the records to mix; on Kaggle only their archives are rebuilt; default: the first `SMOKE_RECORDS` record ids of `raw/`) |
+| scene generator | `scenes` | `n_scenes` (`train`, `val`, `test`, all three); `duration_s` (s, scene length, at most the shortest source); `n_sources` (probability of 1, 2, 3 drones in a non-empty scene, sums to 1); `empty_share` (probability of a scene with no drone); `time_shift_s`, `freq_shift_hz`, `power_ratio_db` (`[min, max]`, drawn uniformly; `power_ratio_db` ≥ 0, below the reference source; `freq_shift_hz` comes on top of the centre difference of a source recorded at another centre); `edge_margin_hz` (Hz kept free at each edge of the scene band, which is centred on the first source); `snr_db` (list, one level drawn per scene, **(D12)**); optional `smoke_records` (with `smoke: true`, the records to mix; on Kaggle only their archives are rebuilt; default: the first `SMOKE_RECORDS` record ids of `raw/`) |
 
 The backends are explained in [docs/contracts.md](../docs/contracts.md#two-versions-of-one-stage-backends).
 
@@ -49,6 +49,16 @@ scenes decides it later.
 | data source | `max_df` | measured on | why |
 |---|---|---|---|
 | RFUAV, oracle boxes | about 15 MHz (`15000000`) | 3 YUNZHUO H16 records, `max_gap: 3` (review of #41) | H16 hops 2–14 MHz between bursts, so 2–5 MHz breaks one transmitter into 19–106 tracks; 30 MHz also joins the fixed thin lines at about 2406 and 2460 MHz to the chain. Other models are not checked yet |
+
+**Which recordings share a scene** (P2-1b, #50). A scene is centred on its first source. Another
+source joins when it has the same split, `sample_rate` and `receiver`, comes from another
+session, its band overlaps the scene band, and some shift in `freq_shift_hz` keeps every one of
+its boxes `edge_margin_hz` inside the scene band; it then sits at its true absolute frequency
+plus that shift. The strip its shifted band wraps into is zeroed (`src/rftrace/scenes/core.py`).
+With RFUAV at 100 MS/s this lets the 2.4 GHz models (the 2440 MHz remote controls, MINI4 PRO at
+2450, MINI3 at 2470) share scenes, and the 5.8 GHz ones (AVATA2 5760, FPV COMBO 5765, MAVIC3 PRO
+5800); 2.4 and 5.8 GHz never mix. Which pairs really fit depends on how wide their boxes are, so
+how often each pair occurs is checked in the first scenes notebook.
 
 **No hidden defaults.** Settings that change results (STFT size, tracker limits, training
 settings) have no default and must be written out: the config is the record of the run, and a
