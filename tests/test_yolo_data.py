@@ -11,7 +11,6 @@ from rftrace.detect.yolo_data import (
     label_lines,
     match_frame,
     match_record,
-    pick_records,
     shift_fraction,
     to_detections,
 )
@@ -124,14 +123,6 @@ def test_predicted_boxes_are_clipped_sorted_and_empty_ones_dropped():
 def test_to_detections_needs_one_confidence_per_box():
     with pytest.raises(ValueError, match="confidences"):
         to_detections("r", 0, [(0, 0, 1, 1)], [], geometry(_raw([]), _frames()))
-
-
-def test_smoke_picks_a_handful_of_every_split():
-    splits = {f"{s}-{i}": s for s in ("train", "val", "test") for i in range(5)}
-    picked = pick_records(splits, smoke=True)
-    assert sorted(picked) == picked and len(picked) == 9
-    assert {splits[r] for r in picked} == {"train", "val", "test"}
-    assert pick_records(splits, smoke=False) == sorted(splits)
 
 
 def test_shift_covers_20_mhz_of_the_band():

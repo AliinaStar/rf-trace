@@ -1,0 +1,19 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-01-mh-6-stub
+date: 2026-12-02
+who: mh
+stage: 6
+question: does the stage 6 stub fill every stage 5 result?
+commit: da6cd254949bcaf5265d4b994eb37c278739e4c7
+config: configs/fp_stub.yaml
+inputs:
+- rftrace-results@v2
+metrics:
+  acc_fp: null
+baseline: null
+artifacts: kaggle:martahr/rftrace-2026-12-01-mh-6-stub@v1
+status: done
+conclusion: >-
+  The stub filled device_* = type_* in all 98 results; no model, so no acc_fp. The chain runs
+  end to end on the full subset on Kaggle (P1-7).

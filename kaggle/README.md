@@ -76,8 +76,8 @@ are not logged: the manifest is pulled and checked, no entry is written.
   `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
 - with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
   (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch. A stage that trains and
-  tests applies it per split, so every split is present (stage 3 yolo:
-  `rftrace.detect.yolo_data.pick_records`, stage 5: `rftrace.classify.data.select_records`);
+  tests applies it per split, so every split is present (`rftrace.runtime.smoke_per_split`,
+  used by stage 3 yolo and stage 5); training refuses CPU (`rftrace.runtime.train_on_cuda`);
 - if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
 
