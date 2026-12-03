@@ -1,0 +1,38 @@
+# The same scenes as scenes_v0.yaml, run from martahr's Kaggle account (mh run id).
+# Scene generator v0 (P2-1, #13): the scenes dataset for YOLO on scenes (P2-3) and tracker
+# scoring. Fields: configs/README.md; mixing rules: src/rftrace/scenes/core.py.
+#
+# Run (smoke first: configs/scenes_v0_mh_smoke.yaml):
+#   uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0_mh.yaml \
+#       --raw-config configs/read_rfuav_subset.yaml
+# The raw IQ is rebuilt per archive in the kernel (D11, kaggle/README.md "Raw IQ"); the scenes
+# are planned first from the .json of rftrace-raw, which must come from stage 1 with the same
+# subset and threshold as --raw-config (the generator fails if they differ).
+#
+# Size: RFUAV is 100 MS/s, so a scene is duration_s * 800 MB of complex64. 0.2 s (25 frames of
+# 10 ms) x 100 scenes = 16 GB, inside Kaggle's 20 GB kernel output. For more scenes run
+# again with another seed: the seed is part of the scene id, so the folders merge.
+# snr_db gives the two levels R3 asks for; what a scene's SNR means is assumption D12.
+#
+# Pairing (P2-1b, #50): a scene is centred on its first source; a source recorded at another
+# centre joins if it shares sample rate and receiver, its band overlaps, and some shift in
+# freq_shift_hz keeps all its boxes edge_margin_hz inside the scene band. The strip its shifted
+# band wraps into is zeroed. Which models can now share a scene: configs/README.md.
+run_id: 2026-12-04-mh-scenes-v0
+stage: scenes
+question: build scenes v0, 1-3 drones per scene at 0 and 10 dB, for YOLO on scenes (P2-3)
+inputs:
+  - martahr/rftrace-raw@v2                                # raw/*.json of the P1-7 stage 2 run
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3   # the IQ, rebuilt by stage 1
+seed: 0
+smoke: false
+scenes:
+  n_scenes: {train: 70, val: 15, test: 15}
+  duration_s: 0.2
+  n_sources: {1: 0.2, 2: 0.4, 3: 0.4}
+  empty_share: 0.1
+  time_shift_s: [-0.8, 0.05]
+  freq_shift_hz: [-20000000, 20000000]
+  edge_margin_hz: 3000000
+  power_ratio_db: [0, 10]
+  snr_db: [0, 10]
