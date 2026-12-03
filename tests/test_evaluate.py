@@ -282,3 +282,11 @@ def test_plot_keeps_a_negative_mota_on_the_chart(tmp_path, monkeypatch):
     points = {"mota": {"0": -0.4, "10": 0.6}, "idf1": {"0": 0.3, "10": 0.9}}
     assert plot(points, "t", tmp_path / "p.png").exists()
     assert seen["ylim"][0] < -0.4 and seen["ylim"][1] >= 1.0
+
+
+def test_curves_leave_out_a_snr_level_with_no_value():
+    from rftrace.evaluate.__main__ import curves
+
+    metrics = {"idf1_by_snr": {0: None, 10: 0.8}}
+    report = {"by_snr": {"0": {"mota": None}, "10": {"mota": 0.5}}}
+    assert curves("4", metrics, report) == {"idf1": {"10": 0.8}, "mota": {"10": 0.5}}
