@@ -33,8 +33,10 @@ from rftrace.contracts import (
 from rftrace.evaluate.scores import (
     RecordTruth,
     evaluate_detections,
+    evaluate_e2e,
     evaluate_results,
     evaluate_tracks,
+    stage_losses,
 )
 from rftrace.evaluate.truth import true_pieces
 from rftrace.runtime import SPLITS, diagnostics_dir, run_dir, write_metrics
@@ -45,6 +47,7 @@ CURVES = {
     "3": ["precision", "recall"],
     "4": ["idf1", "mota"],
     "5": ["acc_frame", "acc_vote"],
+    "e2e": ["acc_e2e"],
 }
 
 
@@ -79,7 +82,11 @@ def _read_each(folder: Path, suffix: str, ids, reader) -> dict:
     return out
 
 
-def evaluate(stage: str, data_dir: Path, split: str, subset: Path) -> tuple[dict, dict]:
+def evaluate(
+    stage: str, data_dir: Path, split: str, subset: Path, reference: Path | None = None
+) -> tuple[dict, dict]:
+    if stage == "e2e":
+        return evaluate_chain(data_dir, split, subset, reference)
     records = load_truth(data_dir, split)
     if stage == "3":
         dets = _read_each(data_dir / "detections", ".csv", records, read_detections)
@@ -90,6 +97,42 @@ def evaluate(stage: str, data_dir: Path, split: str, subset: Path) -> tuple[dict
     results = _read_each(data_dir / "results", ".json", records, read_results)
     classes = model_classes(yaml.safe_load(subset.read_text(encoding="utf-8")) or {})
     return evaluate_results(tracks, results, records, classes)
+
+
+def chain_numbers(data_dir: Path, split: str, subset: Path) -> dict[str, float | None]:
+    """One number per stage of a chain's outputs: recall and precision of the detections,
+    `idf1`, `acc_vote`, and `acc_e2e`."""
+    _, det = evaluate("3", data_dir, split, subset)
+    trk, _ = evaluate("4", data_dir, split, subset)
+    cls, _ = evaluate("5", data_dir, split, subset)
+    e2e, _ = evaluate_e2e_only(data_dir, split)
+    return {
+        "stage3_recall": det["recall"],
+        "stage3_precision": det["precision"],
+        "stage4_idf1": trk["idf1"],
+        "stage5_acc_vote": cls["acc_vote"],
+        "acc_e2e": e2e["acc_e2e"],
+    }
+
+
+def evaluate_e2e_only(data_dir: Path, split: str) -> tuple[dict, dict]:
+    records = load_truth(data_dir, split)
+    tracks = _read_each(data_dir / "tracks", ".json", records, read_tracks)
+    results = _read_each(data_dir / "results", ".json", records, read_results)
+    return evaluate_e2e(tracks, results, records)
+
+
+def evaluate_chain(
+    data_dir: Path, split: str, subset: Path, reference: Path | None
+) -> tuple[dict, dict]:
+    """`acc_e2e` of the chain in `data_dir`; with `reference` (the oracle chain on the same
+    records) also the accuracy lost at each stage, reference minus this chain."""
+    metrics, report = evaluate_e2e_only(data_dir, split)
+    if reference is not None:
+        report["stage_losses"] = stage_losses(
+            chain_numbers(data_dir, split, subset), chain_numbers(reference, split, subset)
+        )
+    return metrics, report
 
 
 def curves(stage: str, metrics: dict, report: dict) -> dict[str, dict[str, float]]:
@@ -141,14 +184,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--split", choices=[*SPLITS, "all"], default="test")
     p.add_argument("--subset", type=Path, default=DEFAULT_SUBSET, help="stage 5: model list")
     p.add_argument("--out", type=Path, help="off Kaggle: where to write (default runs/evaluate)")
+    p.add_argument(
+        "--reference-dir",
+        type=Path,
+        help="e2e: the oracle chain's data folder; adds the accuracy lost at each stage",
+    )
     args = p.parse_args(argv)
 
     try:
-        metrics, report = evaluate(args.stage, args.data_dir, args.split, args.subset)
+        metrics, report = evaluate(
+            args.stage, args.data_dir, args.split, args.subset, args.reference_dir
+        )
     except (EvalError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    tag = f"stage{args.stage}_{args.split}"
+    stage_tag = "e2e" if args.stage == "e2e" else f"stage{args.stage}"
+    tag = f"{stage_tag}_{args.split}"
     in_kernel = run_dir() is not None
     out = diagnostics_dir() if in_kernel else (args.out or Path("runs") / "evaluate")
     out.mkdir(parents=True, exist_ok=True)

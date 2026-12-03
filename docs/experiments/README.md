@@ -74,8 +74,12 @@ main number says *whether* a run is better, the diagnostics say *why*, and the p
 `mAP@0.5:0.95` and mAP per class still come from the stage 3 yolo run) from a stage's output and the labelled boxes in `raw/`: each detection is matched to a true box
 (IoU ≥ 0.5 per frame), which gives every track its true model and transmitter (D10). It writes
 the journal metrics (`idf1`; `acc_frame`, `acc_vote`, `gain_pp`), the diagnostics with their
-per-SNR split, and a plot over SNR. Not yet: adding noise where a dataset has no SNR level, and
-the e2e "accuracy lost at each stage".
+per-SNR split, and a plot over SNR. `--stage e2e` gives `acc_e2e`: each true drone takes the
+track the IDF1 assignment pairs it with, and counts as right when that track's stage 5 answer is
+its model (a drone no track found counts as wrong); with `--reference-dir <oracle chain>` it also
+writes the e2e diagnostic "accuracy lost at each stage" (detection recall and precision, `idf1`,
+`acc_vote`, `acc_e2e`: reference, model, and the difference). Not yet: adding noise where a
+dataset has no SNR level.
 
 | name | stage | the question it answers | how it is computed | good is |
 |---|---|---|---|---|
@@ -86,7 +90,7 @@ the e2e "accuracy lost at each stage".
 | `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks | > `acc_vote` |
 | `gain_pp` | 5 | how much does deciding per track help? | best track accuracy − `acc_frame`, in percentage points | > 2 |
 | `acc_fp` | 6 fingerprint | how often does the raw-signal model name the drone model right? | correct tracks / all tracks | reported |
-| `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | correct tracks / true drones in the recordings | reported |
+| `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | true drones whose assigned track (IDF1 assignment) names their model / true drones in the recordings | reported |
 
 Any of these can also be given as a curve over noise level. Add `_by_snr` to the name and give a
 map from SNR in dB to the value, e.g. `acc_vote_by_snr: {0: 0.71, 10: 0.93}`.
