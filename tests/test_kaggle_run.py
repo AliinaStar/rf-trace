@@ -637,6 +637,27 @@ def test_check_also_needs_the_raw_config_committed(repo_state, monkeypatch):
     assert "elsewhere/read.yaml" in seen
 
 
+def _detect_config(backend: str) -> kaggle_run.RunConfig:
+    yolo = {"weights": "yolov8n.pt", "epochs": 1, "imgsz": 640, "batch_size": 16, "conf": 0.25,
+            "iou": 0.7}  # fmt: skip
+    detect = {"backend": backend, **({"yolo": yolo} if backend == "yolo" else {})}
+    return kaggle_run.RunConfig.model_validate(
+        {
+            "run_id": "2026-12-01-mh-3-gpu-test",
+            "stage": 3,
+            "inputs": ["rftrace-frames@v1"],
+            "seed": 0,
+            "detect": detect,
+        }  # fmt: skip
+    )
+
+
+def test_stage_3_asks_for_a_gpu_only_for_yolo():
+    assert kaggle_run.stage_cli("3", _detect_config("oracle")).gpu is False
+    assert kaggle_run.stage_cli("3", _detect_config("yolo")).gpu is True
+    assert kaggle_run.stage_cli("5", _detect_config("oracle")).gpu is kaggle_run.STAGES["5"].gpu
+
+
 # --- rftrace without a GitHub token: the wheel dataset and the attached inputs -----------------
 
 
@@ -661,39 +682,67 @@ def test_kernel_installs_from_the_wheel_not_with_a_token(tmp_path):
 
 
 class FakeKaggle:
-    """Stands in for `kaggle_run.kaggle`: records the calls, says whether the dataset exists."""
+    """Stands in for `kaggle_run.kaggle`: records the calls, says whether the dataset exists, and
+    serves a `COMMIT` that stays the old one for `stale` downloads after the upload."""
 
-    def __init__(self, exists: bool):
-        self.exists, self.calls = exists, []
+    def __init__(self, exists: bool, commit: str = "", stale: int = 0):
+        self.exists, self.calls, self.commit, self.stale = exists, [], commit, stale
+
+    def uploaded(self) -> bool:
+        return any(c[1] in ("create", "version") for c in self.calls)
 
     def __call__(self, *args, cwd):
         self.calls.append(args)
         if args[:2] == ("datasets", "status"):
-            ok = self.exists or any(c[1] in ("create", "version") for c in self.calls)
+            ok = self.exists or self.uploaded()
             return subprocess.CompletedProcess(args, 0 if ok else 1, "ready\n" if ok else "", "")
+        if args[:2] == ("datasets", "download"):
+            downloads = sum(c[:2] == ("datasets", "download") for c in self.calls)
+            text = "an-older-commit" if downloads <= self.stale else self.commit
+            (Path(cwd) / "COMMIT").write_text(text + "\n", encoding="utf-8")
         return subprocess.CompletedProcess(args, 0, "", "")
+
+
+def _fake_wheel(root, commit, out):
+    (out / "rftrace-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+    (out / "COMMIT").write_text(commit, encoding="utf-8")
+    return out / "rftrace-0.1.0-py3-none-any.whl"
 
 
 @pytest.mark.parametrize(("exists", "command"), [(False, "create"), (True, "version")])
 def test_publish_src_uploads_the_wheel_of_the_commit(tmp_path, monkeypatch, exists, command):
-    fake = FakeKaggle(exists)
-    seen = {}
-
-    def fake_build_wheel(root, commit, out):
-        (out / "rftrace-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
-        (out / "COMMIT").write_text(commit, encoding="utf-8")
-        seen["meta"] = out / "dataset-metadata.json"
-        return out / "rftrace-0.1.0-py3-none-any.whl"
-
+    fake = FakeKaggle(exists, commit="abc1234def5678")
     monkeypatch.setattr(kaggle_run, "kaggle", fake)
-    monkeypatch.setattr(kaggle_run, "build_wheel", fake_build_wheel)
+    monkeypatch.setattr(kaggle_run, "build_wheel", _fake_wheel)
     kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
     uploads = [c for c in fake.calls if c[:2] in (("datasets", "create"), ("datasets", "version"))]
     assert [c[1] for c in uploads] == [command]
     assert uploads[0][2:4] == ("-p", ".")  # relative: the CLI mangles absolute paths on Windows
     if command == "version":
         assert uploads[0][-1] == "abc1234def56"
-    assert fake.calls[-1][:2] == ("datasets", "status")  # waited until ready
+    assert fake.calls[-1][:2] == ("datasets", "download")  # checked the COMMIT a kernel gets
+
+
+def test_publish_src_waits_until_the_new_version_is_served(tmp_path, monkeypatch, capsys):
+    # `ready` right after the upload may still be the old version: wait for its COMMIT
+    fake = FakeKaggle(True, commit="abc1234def5678", stale=2)
+    monkeypatch.setattr(kaggle_run, "kaggle", fake)
+    monkeypatch.setattr(kaggle_run, "build_wheel", _fake_wheel)
+    monkeypatch.setattr(kaggle_run.time, "sleep", lambda s: None)
+    kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
+    assert sum(c[:2] == ("datasets", "download") for c in fake.calls) == 3
+    assert "wheel of abc1234 is ready" in capsys.readouterr().out
+
+
+def test_publish_src_gives_up_when_the_old_version_stays(tmp_path, monkeypatch):
+    fake = FakeKaggle(True, commit="abc1234def5678", stale=10**6)
+    monkeypatch.setattr(kaggle_run, "kaggle", fake)
+    monkeypatch.setattr(kaggle_run, "build_wheel", _fake_wheel)
+    clock = iter(range(0, 10**6, 100))
+    monkeypatch.setattr(kaggle_run.time, "time", lambda: next(clock))
+    monkeypatch.setattr(kaggle_run.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit, match="an-older-commit"):
+        kaggle_run.publish_src(tmp_path, "abc1234def5678", "me")
 
 
 def test_publish_src_stops_on_a_failed_upload(tmp_path, monkeypatch):
@@ -828,3 +877,207 @@ def test_stage_6_stub_kernel_needs_no_iq_and_no_gpu(tmp_path):
 def test_stage_6_cnn1d_kernel_rebuilds_the_iq(tmp_path):
     with pytest.raises(ValueError, match="pass --raw-config"):
         kaggle_run.raw_plan(tmp_path, "6", stage6_config(tmp_path, "cnn1d"), None, "me")
+
+
+# --- The scene generator: plans from rftrace-raw's .json, IQ rebuilt per archive (D11) ---------
+
+SCENES_ID = "2026-12-02-as-scenes-iq-test"
+SCENES_CONFIG = f"""run_id: {SCENES_ID}
+stage: scenes
+inputs:
+  - rftrace-raw@v1
+  - kitofrank/RFUAV@{REVISION}
+seed: 3
+smoke: SMOKE
+scenes:
+  n_scenes: {{train: 4, val: 0, test: 1}}
+  duration_s: 0.015
+  n_sources: {{1: 0.2, 2: 0.8}}
+  empty_share: 0.2
+  time_shift_s: [-0.005, 0.002]
+  freq_shift_hz: [-100000, 100000]
+  edge_margin_hz: 50000
+  power_ratio_db: [0, 10]
+  snr_db: [0, 10]
+"""
+SCENE_SOURCES = {  # record_id -> (tone offset Hz, split, session), the records of SUBSET
+    "rfuav-a-s1-pack1-00": (-200e3, "train", "rfuav-a-s1"),
+    "rfuav-a-s1-pack1-01": (-200e3, "test", "rfuav-a-s1"),
+    "rfuav-b-s2-pack1-00": (100e3, "train", "rfuav-b-s2"),
+    "rfuav-b-s2-pack1-01": (100e3, "train", "rfuav-b-s2"),
+    "rfuav-b-s2-pack1-02": (100e3, "train", "rfuav-b-s2"),
+}
+
+# Stands in for `python -m rftrace.io` in the scenes kernel: for the records of its config's
+# subset (stage 1's own pick) it writes the tone the rftrace-raw .json describes, and logs which
+# archive it rebuilt and which windows the generator holds in its cache then.
+FAKE_SCENES_READ = """import argparse, json, os
+from pathlib import Path
+import numpy as np, yaml
+from rftrace.contracts import read_raw_meta, write_raw_iq, write_raw_meta
+from rftrace.io.rfuav import _chosen, list_jobs
+
+p = argparse.ArgumentParser()
+p.add_argument("--config", type=Path, required=True)
+p.add_argument("--data-dir", type=Path, required=True)
+a = p.parse_args()
+cfg = yaml.safe_load(a.config.read_text())
+subset = yaml.safe_load(Path(cfg["read"]["subset"]).read_text())
+jobs = list_jobs(subset)
+raw = a.data_dir / "raw"
+cache = a.data_dir / "_scenes_cache"
+held = sorted(f.name for f in cache.glob("*.npy")) if cache.is_dir() else []
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(["fetch", sorted({j.archive for j in jobs}), held]) + "\\n")
+for rid in sorted(_chosen(subset, [j.record_id for j in jobs], cfg["smoke"])):
+    meta = read_raw_meta(raw / f"{rid}.json")
+    box = meta.labels.boxes[0]
+    offset = (box.f_low + box.f_high) / 2 - meta.center_freq
+    t = np.arange(round(meta.duration * meta.sample_rate)) / meta.sample_rate
+    write_raw_iq(raw / f"{rid}.npy", np.exp(2j * np.pi * offset * t).astype(np.complex64))
+    write_raw_meta(raw / f"{rid}.json", meta)
+"""
+
+
+def scene_metas() -> dict:
+    from test_scenes import source
+
+    return {
+        rid: source(rid, offset, split=split, session=session)
+        for rid, (offset, split, session) in SCENE_SOURCES.items()
+    }
+
+
+def scene_inputs(tmp_path: Path) -> Path:
+    """inputs/rftrace-raw: the .json of every SUBSET record, as the rftrace-raw dataset."""
+    from rftrace.contracts import write_raw_meta
+
+    raw = tmp_path / "inputs" / "rftrace-raw"
+    raw.mkdir(parents=True)
+    for rid, meta in scene_metas().items():
+        write_raw_meta(raw / f"{rid}.json", meta)
+    return raw
+
+
+@pytest.fixture
+def fake_scene_read(tmp_path, monkeypatch):
+    pkgs = tmp_path / "pkgs"
+    (pkgs / "fakesceneread").mkdir(parents=True)
+    (pkgs / "fakesceneread" / "__init__.py").write_text("", encoding="utf-8")
+    (pkgs / "fakesceneread" / "__main__.py").write_text(FAKE_SCENES_READ, encoding="utf-8")
+    monkeypatch.setitem(kaggle_run.STAGES, "1", kaggle_run.StageCli("fakesceneread", "raw", False))
+    return pkgs
+
+
+def write_scenes_config(repo: Path, smoke: bool = False, extra: str = "", drop: str = "") -> None:
+    config = SCENES_CONFIG.replace("SMOKE", str(smoke).lower()).replace(drop, "") + extra
+    (repo / "configs" / "scenes_test.yaml").write_text(config, encoding="utf-8")
+
+
+def build_scenes(tmp_path: Path, smoke: bool = False, extra: str = "") -> Path:
+    repo = make_iq_repo(tmp_path / "repo")
+    write_scenes_config(repo, smoke, extra)
+    cfg = kaggle_run.load_config(repo / "configs" / "scenes_test.yaml")
+    return kaggle_run.build(
+        repo, "configs/scenes_test.yaml", cfg, "scenes", "me", "abc1234", tmp_path / "build",
+        raw_config="configs/read_test.yaml",
+    )  # fmt: skip
+
+
+def test_scenes_stage_reads_iq_and_plans_from_the_raw_input():
+    cli = kaggle_run.STAGES["scenes"]
+    assert cli.needs_iq and cli.plans_from_meta and not cli.gpu
+    assert not kaggle_run.STAGES["2"].plans_from_meta
+
+
+def test_scenes_kernel_rebuilds_each_archive_once_and_writes_every_scene(tmp_path, fake_scene_read):
+    scene_inputs(tmp_path)
+    kernel_dir = build_scenes(tmp_path)
+    const = runner_constants(kernel_dir)
+    assert [s["archive"] for s in const["IQ_STEPS"]] == ["A.rar", "B.rar"]
+    assert const["KEEP_RAW_META"] is False and const["IQ_PENDING_ENV"] == "RFTRACE_IQ_PENDING"
+
+    proc, out, events = run_iq_kernel(tmp_path, kernel_dir, fake_scene_read)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    # one archive at a time; while B is rebuilt only the windows of A's train record are kept
+    assert [e[1] for e in events] == [["A.rar"], ["B.rar"]]
+    assert events[0][2] == [] and events[1][2] == ["rfuav-a-s1-pack1-00.npy"]
+    kdata = tmp_path / "kdata"
+    assert not list((kdata / "raw").glob("*.npy")) and not (kdata / "_scenes_cache").exists()
+    assert not (out / "data" / "raw").exists()  # the .json came from rftrace-raw
+
+    scenes = out / "data" / "scenes" / "raw"
+    m = read_manifest(out / "manifest.json")
+    assert m.metrics["scenes_train"] == 4 and m.metrics["scenes_test"] == 1
+    assert len(list(scenes.glob("*.json"))) == len(list(scenes.glob("*.npy"))) == 5
+    assert m.raw_config == "configs/read_test.yaml" and set(m.seconds) == {"1", "scenes"}
+    rows = (out / "diagnostics" / "iq_cache.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0] == (
+        "archive,records,stage1_s,stage_s,iq_gb,stage1_peak_gb,stage_peak_gb,used_gb,free_gb"
+    )
+    assert len(rows) == 3
+
+    # the same scenes, bit for bit, as one local call on the whole raw/
+    from rftrace.contracts import write_raw_iq, write_raw_meta
+    from rftrace.scenes.__main__ import main as scenes_main
+    from test_scenes import tone
+
+    whole = tmp_path / "whole"
+    (whole / "raw").mkdir(parents=True)
+    for rid, meta in scene_metas().items():
+        write_raw_meta(whole / "raw" / f"{rid}.json", meta)
+        write_raw_iq(whole / "raw" / f"{rid}.npy", tone(SCENE_SOURCES[rid][0]))
+    config = tmp_path / "repo" / "configs" / "scenes_test.yaml"
+    assert scenes_main(["--config", str(config), "--data-dir", str(whole)]) == 0
+    local = whole / "scenes" / "raw"
+    assert sorted(p.name for p in local.iterdir()) == sorted(p.name for p in scenes.iterdir())
+    for p in local.iterdir():
+        assert p.read_bytes() == (scenes / p.name).read_bytes(), p.name
+
+
+def test_scenes_smoke_rebuilds_only_the_archives_of_its_smoke_records(tmp_path, fake_scene_read):
+    extra = "  smoke_records: [rfuav-b-s2-pack1-00, rfuav-b-s2-pack1-02]\n"
+    (step,) = runner_constants(build_scenes(tmp_path, smoke=True, extra=extra))["IQ_STEPS"]
+    assert step["archive"] == "B.rar"
+    assert step["records"] == ["rfuav-b-s2-pack1-00", "rfuav-b-s2-pack1-02"]
+    config, subset = step_files(step)
+    assert config["smoke"] is True and subset["smoke_records"] == step["records"]
+
+
+def test_scenes_kernel_needs_the_raw_input(tmp_path, fake_scene_read):
+    repo = make_iq_repo(tmp_path / "repo")
+    write_scenes_config(repo, drop="  - rftrace-raw@v1\n")
+    cfg = kaggle_run.load_config(repo / "configs" / "scenes_test.yaml")
+    with pytest.raises(ValueError, match="add the rftrace-raw input"):
+        kaggle_run.build(
+            repo, "configs/scenes_test.yaml", cfg, "scenes", "me", "c0ffee1", tmp_path / "b",
+            "configs/read_test.yaml",
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("config", "archives"),
+    [
+        ("configs/scenes_v0.yaml", None),
+        ("configs/scenes_v0_smoke.yaml", ["Herelink Hx4.rar", "YUNZHUO H16.rar"]),
+    ],
+)
+def test_real_scenes_configs_render(tmp_path, config, archives):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    kernel_dir = kaggle_run.build(
+        root, config, cfg, "scenes", "me", "c0ffee1", tmp_path, "configs/read_rfuav_subset.yaml"
+    )
+    steps = runner_constants(kernel_dir)["IQ_STEPS"]
+    subset = yaml.safe_load((root / "configs" / "data_rfuav_subset.yaml").read_text("utf-8"))
+    if archives is None:
+        assert len(steps) == len(subset["models"])
+    else:
+        assert sorted(s["archive"] for s in steps) == archives
+        assert sorted(r for s in steps for r in s["records"]) == sorted(cfg.scenes.smoke_records)
+
+
+def test_a_kernel_output_read_without_its_version_is_flagged_in_the_diagnostics(tmp_path):
+    script = (build(tmp_path) / "runner.py").read_text(encoding="utf-8")
+    assert "(kagglehub, that exact version)" in script
+    assert 'diag / "input_warnings.txt"' in script and "whose version is not" in script

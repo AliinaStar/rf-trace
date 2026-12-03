@@ -77,17 +77,18 @@ are not logged: the manifest is pulled and checked, no entry is written.
   `<dir>/<output folder>/` (docs/contracts.md) and exit non-zero on failure;
 - with `smoke: true`, process only `rftrace.runtime.smoke_records(record_ids, cfg.smoke)`
   (the first `SMOKE_RECORDS` record_ids, sorted) and train 1 epoch. A stage that trains and
-  tests applies it per split, so every split is present (stage 3 yolo:
-  `rftrace.detect.yolo_data.pick_records`, stage 5: `rftrace.classify.data.select_records`);
+  tests applies it per split, so every split is present (`rftrace.runtime.smoke_per_split`,
+  used by stage 3 yolo and stage 5); training refuses CPU (`rftrace.runtime.train_on_cuda`);
 - if it evaluates: `rftrace.runtime.write_metrics({...})` with the stage's metric names and the
   required diagnostics into `rftrace.runtime.diagnostics_dir()` (both no-ops off Kaggle).
 
 **Raw IQ** ([roadmap D11](../docs/roadmap.md#decisions-waiting-on-data)). `raw/*.npy` (about
-78 GB for the subset) is in no dataset, so a stage whose `StageCli` has `needs_iq` (stage 2;
-stage 6 with the `cnn1d` backend, `rftrace.pipeline.stage_cli`) rebuilds it in the kernel. `--raw-config` names the stage 1 config whose
-subset and `read.threshold` to use; its inputs (`kitofrank/RFUAV@<revision>`) must be in the run
-config's inputs, `rftrace-raw` must not (the kernel writes `data/raw/` itself), and the manifest
-and the journal entry record it as `raw_config`. `kaggle_run.py` splits the subset by archive:
+78 GB for the subset) is in no dataset, so a stage whose `StageCli` has `needs_iq` (stage 2, the
+scene generator, and stage 6 with the `cnn1d` backend: `rftrace.pipeline.stage_cli`) rebuilds it
+in the kernel. `--raw-config` names the stage 1 config whose subset and `read.threshold` to use;
+its inputs (`kitofrank/RFUAV@<revision>`) must be in the run config's inputs, `rftrace-raw` must
+not (the kernel writes `data/raw/` itself; the scene generator, below, is the exception), and the
+manifest and the journal entry record it as `raw_config`. `kaggle_run.py` splits the subset by archive:
 one stage 1 config and subset per archive, with the run's `smoke` (a smoke run rebuilds only the
 archive of the subset's `smoke_records`). For each archive, in subset order, the kernel:
 
@@ -120,11 +121,38 @@ in the config's `inputs` as `[owner/]<kernel slug>@k<version>` (e.g.
 dataset input already gave (datasets win). A dataset made from a whole output is read too: it is
 named `rftrace-<folder>-<suffix>` and the files are taken from `data/<folder>/` inside it.
 
-The scene generator runs the same way (`--stage scenes`, config with `stage: scenes`): it reads
-`data/raw/` (input `rftrace-raw@v<N>`) and writes `data/scenes/raw/`, a raw-format folder. Saved
-as `rftrace-scenes`, the stages read it with `--data-dir data/scenes`. Not solved yet: a
-`rftrace-raw` of `.json` only (D11) has no IQ for it, and a scene mixes recordings of several
-archives, so the per-archive rebuild above does not fit it as it is.
+**The scene generator** (`--stage scenes`, config with `stage: scenes`) reads raw IQ too, but a
+scene mixes recordings of several archives, so it cannot finish a scene per archive. It runs
+like stage 2 above, with `--raw-config`, and differs in three ways (`StageCli.plans_from_meta`):
+
+```bash
+uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0_smoke.yaml \
+    --raw-config configs/read_rfuav_subset.yaml
+```
+
+- **Plan first.** Its inputs list `rftrace-raw@v<N>` as well (refused for stage 2): the `.json`
+  of every record, so the generator plans all scenes from the seed before any IQ is there. The
+  plan cannot depend on the archive order. Stage 1 rewrites the `.json` of each archive it
+  rebuilds; if a later call plans other scenes (that `rftrace-raw` came from another subset,
+  threshold or code), the generator fails.
+- **Render when complete.** After each archive the generator writes every scene whose sources
+  all have IQ. For a scene still waiting it keeps only the samples that scene reads of the
+  sources here now (0.2 s per source, not the whole 1 s record), plus each source's mean power,
+  in `/tmp/data/_scenes_cache/`, and drops them once no waiting scene needs them. The kernel sets
+  `RFTRACE_IQ_PENDING` to the archives still to come; at 0 (the last), a scene that still waits
+  is an error. The scenes are the same, bit for bit, as from one call on a whole `raw/` (tested).
+- **Output.** `data/scenes/raw/` (written straight into `/kaggle/working`), `iq_cache.csv`, the
+  manifest; no `data/raw/*.json` (they came from the input). Save it as `rftrace-scenes`; the
+  stages read it with `--data-dir data/scenes`.
+
+Cost, measured by planning `configs/scenes_v0.yaml` on the real subset (100 scenes of 0.2 s):
+each archive is downloaded once, as for stage 2; the cache holds at most about 6 GB (keeping the
+waiting sources' whole `.npy` instead: 14-19 GB); the scenes add up to 16 GB of output. The peak
+is still stage 1 on the biggest archive (DJI AVATA2) plus that. With `smoke: true` and
+`scenes.smoke_records` only the archives of those records are rebuilt
+(`configs/scenes_v0_smoke.yaml`: YUNZHUO H16 and Herelink Hx4). `iq_cache.csv` also has
+`stage_peak_gb` (disk growth while the stage ran) and `used_gb` (disk used since the loop began,
+after the archive's IQ is deleted: cache plus output).
 
 ## Running a notebook
 

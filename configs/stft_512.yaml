@@ -1,0 +1,20 @@
+# Stage 2 for P1-7 (#12): STFT frames of the subset. Run with
+#   --stage 2 --config <this file> --raw-config configs/read_rfuav_subset.yaml
+# The kernel rebuilds the IQ per archive (D11) and also outputs raw/*.json: save that as
+# rftrace-raw and the frames as rftrace-frames.
+run_id: 2026-12-01-mh-2-stft-512
+stage: 2
+question: does stage 2 write frames of every subset record on Kaggle?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: false
+stft:
+  n_fft: 512
+  hop_length: 512    # 512/512: ~0.74 MB per frame (#46)
+  window: hann
+  scale: dB
+  vmin: -100.0       # dB of pixel 0, global; from H16 statistics
+  vmax: -40.0        # dB of pixel 255, global
+  frame_duration: 0.010
+  frame_overlap: 0.002

@@ -47,3 +47,20 @@ def test_iq_pending_refuses_a_bad_count(monkeypatch, value):
     monkeypatch.setenv(runtime.IQ_PENDING_ENV, value)
     with pytest.raises(ValueError, match=runtime.IQ_PENDING_ENV):
         runtime.iq_pending()
+
+
+def test_smoke_per_split_takes_a_handful_of_every_split():
+    splits = {f"{s}-{i}": s for s in ("train", "val", "test") for i in range(5)}
+    picked = runtime.smoke_per_split(splits, smoke=True)
+    assert sorted(picked) == picked and len(picked) == 3 * runtime.SMOKE_RECORDS
+    assert {splits[r] for r in picked} == {"train", "val", "test"}
+    assert runtime.smoke_per_split(splits, smoke=False) == sorted(splits)
+
+
+def test_training_refuses_cpu_unless_the_tests_allow_it(monkeypatch):
+    assert runtime.train_on_cuda(True) is True
+    monkeypatch.delenv(runtime.ALLOW_CPU_TRAINING_ENV, raising=False)
+    with pytest.raises(SystemExit, match="refusing to train on CPU"):
+        runtime.train_on_cuda(False)
+    monkeypatch.setenv(runtime.ALLOW_CPU_TRAINING_ENV, "1")
+    assert runtime.train_on_cuda(False) is False

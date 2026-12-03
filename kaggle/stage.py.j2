@@ -8,8 +8,10 @@ input datasets at their exact versions into /tmp/data/<folder>,
 runs `python -m {{ module }} --config {{ config }} --data-dir /tmp/data` and leaves in
 /kaggle/working: data/{{ out_folder }}/**, metrics.json, diagnostics/** and manifest.json.
 A stage that reads raw IQ (IQ_STEPS, D11) runs once per archive instead: stage 1 rebuilds that
-archive's data/raw/*.npy and .json in /tmp/data, the stage runs, the .npy is deleted; the output
-also keeps data/raw/*.json and diagnostics/iq_cache.csv (time and disk per archive).
+archive's data/raw/*.npy and .json in /tmp/data, the stage runs (IQ_PENDING_ENV = archives still
+to come), the .npy is deleted; the output also keeps diagnostics/iq_cache.csv (time and disk
+per archive) and, unless the stage planned from the rftrace-raw input, data/raw/*.json.
+data/<out folder> is written straight into /kaggle/working (a symlink) when no input gives it.
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
 
@@ -46,6 +48,10 @@ FILES = {{ files | py }}  # repo-relative path -> text (configs/, pyproject.toml
 RAW_CONFIG = {{ raw_config | py }}
 IQ_MODULE = {{ iq_module | py }}
 IQ_STEPS = {{ iq_steps | py }}
+IQ_PENDING_ENV = {{ iq_pending_env | py }}  # archives still to come, for the stage (D11)
+# Keep data/raw/*.json in the output (the rftrace-raw dataset); not for a stage that planned
+# from the rftrace-raw input (the scene generator).
+KEEP_RAW_META = {{ keep_raw_meta | py }}
 
 # Overridable only to try the kernel off Kaggle (tests). DRY: no install (rftrace comes from the
 # environment) and inputs are read from RFTRACE_RUNNER_INPUTS/<name> instead of kagglehub.
@@ -89,13 +95,27 @@ def kernel_output(mount: dict) -> Path:
     import kagglehub
 
     try:
-        return Path(kagglehub.notebook_output_download(mount["handle"]))
+        path = Path(kagglehub.notebook_output_download(mount["handle"]))
+        print(f"input {mount['handle']}: {path} (kagglehub, that exact version)")
+        return path
     except Exception as exc:  # older kagglehub, or another mount layout: find it under input/
         slug = mount["handle"].split("/")[1]
         hits = sorted(p for p in Path("/kaggle/input").rglob(slug) if p.is_dir())
-        if hits:
-            return hits[0]
-        raise SystemExit(f"kernel output {mount['handle']} is not attached: {exc}") from exc
+        if not hits:
+            raise SystemExit(f"kernel output {mount['handle']} is not attached: {exc}") from exc
+        # The mount is the kernel's version attached at push time, which need not be the one the
+        # config names: say so loudly, in the log and in the run's diagnostics (manifest).
+        note = (
+            f"WARNING: kernel output {mount['handle']} could not be fetched at that version "
+            f"({exc}); read the attached output at {hits[0]} instead, whose version is not "
+            "checked. The manifest's inputs name the version of the config."
+        )
+        print(note, file=sys.stderr)
+        diag = OUT / "diagnostics"
+        diag.mkdir(parents=True, exist_ok=True)
+        with (diag / "input_warnings.txt").open("a", encoding="utf-8") as f:
+            f.write(note + "\n")
+        return hits[0]
 
 
 def folder_in(dataset: Path, folder: str) -> Path:
@@ -127,16 +147,32 @@ DATA.mkdir(parents=True, exist_ok=True)
 if not DRY:  # DRY (tests): no install and no download; 7-Zip is not needed off Kaggle
     install()
     ensure_7zz()
+def writable(folder: str) -> bool:
+    """Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy, and
+    so does data/raw when stage 1 writes into it (the rftrace-raw input of an IQ stage)."""
+    return folder == OUT_FOLDER or (folder == "raw" and bool(IQ_STEPS))
+
+
 for mount in MOUNTS:  # datasets first, so a folder a dataset gives wins over a kernel output's
-    # Inputs are read-only on Kaggle; a stage that updates its input in place gets a copy.
     if mount["kind"] == "kernel":
         data = fetch(mount) / "data"
         for sub in sorted(data.iterdir()) if data.is_dir() else []:
             if sub.is_dir() and not (DATA / sub.name).exists():
-                link(sub, DATA / sub.name, writable=sub.name == OUT_FOLDER)
+                link(sub, DATA / sub.name, writable=writable(sub.name))
         continue
     src = folder_in(fetch(mount), mount["folder"])
-    link(src, DATA / mount["folder"], writable=mount["folder"] == OUT_FOLDER)
+    link(src, DATA / mount["folder"], writable=writable(mount["folder"]))
+
+# The stage writes its output straight into OUT, so a big output (16 GB of scenes) is not on
+# the disk twice; where symlinks fail it is copied at the end instead.
+produced = DATA / OUT_FOLDER
+if not produced.exists():
+    kept = OUT / "data" / OUT_FOLDER
+    kept.mkdir(parents=True, exist_ok=True)
+    try:
+        produced.symlink_to(kept, target_is_directory=True)
+    except OSError:
+        kept.rmdir()
 
 def run_cli(
     module: str, config: str, run_dir: bool, iq_pending: int | None = None
@@ -146,14 +182,14 @@ def run_cli(
     `run_dir`: the stage's metrics and diagnostics go to OUT. Stage 1 runs without, so nothing
     it might write there mixes with the stage's own. Disk use of DATA is sampled every second.
     `iq_pending`: for a stage run after an archive, the archives still to come
-    (RFTRACE_IQ_PENDING, rftrace.runtime.iq_pending).
+    (IQ_PENDING_ENV, rftrace.runtime.iq_pending).
     """
     env = {**os.environ, "RFTRACE_RUN_DIR": str(OUT)}
     if not run_dir:
         env.pop("RFTRACE_RUN_DIR")
-    env.pop("RFTRACE_IQ_PENDING", None)
+    env.pop(IQ_PENDING_ENV, None)
     if iq_pending is not None:
-        env["RFTRACE_IQ_PENDING"] = str(iq_pending)
+        env[IQ_PENDING_ENV] = str(iq_pending)
     base = shutil.disk_usage(DATA).used
     peak = [base]
     done = threading.Event()
@@ -190,7 +226,12 @@ else:
     seconds["1"] = 0.0
     exit_code = 0
     raw = DATA / "raw"
-    rows = ["archive,records,stage1_s,stage_s,iq_gb,stage1_peak_gb,free_gb"]
+    used_at_start = shutil.disk_usage(DATA).used
+    # stage_peak_gb: disk growth while the stage ran; used_gb: disk used since the loop began,
+    # after the archive's IQ is deleted (what the stage keeps across archives, output included).
+    rows = [
+        "archive,records,stage1_s,stage_s,iq_gb,stage1_peak_gb,stage_peak_gb,used_gb,free_gb"
+    ]
     for n, step in enumerate(IQ_STEPS, start=1):
         for rel, text in step["files"].items():
             path = REPO / rel
@@ -201,19 +242,21 @@ else:
         seconds["1"] += s1
         iq_bytes = sum(p.stat().st_size for p in raw.glob("*.npy"))
         free = shutil.disk_usage(DATA).free
-        s2 = 0.0
+        s2, peak2 = 0.0, 0
         if code != 0:
             failed = f"stage 1 for {step['archive']!r}"
         else:
-            code, s2, _ = run_cli(MODULE, CONFIG, run_dir=True, iq_pending=len(IQ_STEPS) - n)
+            pending = len(IQ_STEPS) - n
+            code, s2, peak2 = run_cli(MODULE, CONFIG, run_dir=True, iq_pending=pending)
             seconds[STAGE] = seconds.get(STAGE, 0.0) + s2
             if code != 0:
                 failed = f"stage {STAGE} after {step['archive']!r}"
         for npy in raw.glob("*.npy"):  # the IQ is a cache: free the disk for the next archive
             npy.unlink()
+        used = shutil.disk_usage(DATA).used - used_at_start
         rows.append(
             f'"{step["archive"]}",{len(step["records"])},{s1:.1f},{s2:.1f},'
-            f"{gb(iq_bytes)},{gb(peak)},{gb(free)}"
+            f"{gb(iq_bytes)},{gb(peak)},{gb(peak2)},{gb(used)},{gb(free)}"
         )
         if code != 0:
             exit_code = code
@@ -221,15 +264,14 @@ else:
     diag_csv = OUT / "diagnostics" / "iq_cache.csv"
     diag_csv.parent.mkdir(parents=True, exist_ok=True)
     diag_csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    if exit_code == 0:  # meta and boxes of every rebuilt record: the rftrace-raw dataset
+    if exit_code == 0 and KEEP_RAW_META:  # meta and boxes of every rebuilt record: rftrace-raw
         kept = OUT / "data" / "raw"  # (not after a failure: json without the stage's output)
         kept.mkdir(parents=True, exist_ok=True)
         for meta in raw.glob("*.json"):
             shutil.copy2(meta, kept / meta.name)
 seconds = {k: round(v, 1) for k, v in seconds.items()}
 
-produced = DATA / OUT_FOLDER
-if produced.is_dir():
+if produced.is_dir() and not produced.is_symlink():  # a symlink already points into OUT
     shutil.copytree(produced, OUT / "data" / OUT_FOLDER, dirs_exist_ok=True)
 
 importlib.invalidate_caches()  # rftrace was installed after this interpreter started

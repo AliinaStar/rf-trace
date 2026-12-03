@@ -236,14 +236,17 @@ record_id, frame_idx, t_start, t_end, f_low, f_high, x, y, w, h, confidence, cla
 
 | field | meaning |
 |---|---|
-| `t_start`, `t_end` | seconds from recording start; `t_end ≥ t_start` (a one-instant box is allowed) |
+| `t_start`, `t_end` | seconds from recording start; `t_end ≥ t_start` (the model allows a one-instant box; the oracle never writes one, see below) |
 | `f_low`, `f_high` | Hz, absolute; `f_low > 0`, `f_high > f_low` (strict) |
 | `x, y, w, h` | pixels on the frame, for drawing and crops only; `x, y` is the **top-left corner** of the box, `w, h > 0`. Fractional, not rounded |
 | `confidence` | 0..1; the `oracle` backend writes 1.0 |
 | `class_id` | detector class; 0 = "a signal". The detector has one class now; the field stays so that naming the type later needs no format change |
 
-A box is cut to the time the frame's picture shows: `length // hop_length` columns, which can be a
-little less than `frame_duration` (10 ms at 100 MS/s is 1953.125 columns; the picture shows 1953).
+A box is cut to the time the frame's picture shows: `length // hop_length` columns, where
+`length = round(frame_duration · fs)` samples, which can be a little less than `frame_duration`
+(10 ms at 100 MS/s is 1953.125 columns; the picture shows 1953). A piece of a labelled box
+narrower than one column is not on the picture and is dropped, so the `oracle` backend and the
+fixtures write boxes at least one column wide.
 
 Both pixel and physical coordinates are stored. The tracker works in Hz and seconds, while
 drawing works in pixels. A YOLO backend that predicts box centres converts to the top-left

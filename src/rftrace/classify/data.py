@@ -3,9 +3,7 @@
 from collections.abc import Mapping
 
 from rftrace.contracts import RawMeta
-from rftrace.runtime import smoke_records
-
-SPLITS = ("train", "val", "test")
+from rftrace.runtime import SPLITS, smoke_per_split
 
 
 def model_classes(subset: Mapping) -> list[str]:
@@ -25,10 +23,7 @@ def model_classes(subset: Mapping) -> list[str]:
 def select_records(metas: Mapping[str, RawMeta], smoke: bool) -> list[str]:
     """Record ids to use, sorted. A smoke run takes `smoke_records` of **each** split, so train,
     val and test are all present (the first SMOKE_RECORDS overall could all be train)."""
-    picked: list[str] = []
-    for split in SPLITS:
-        picked += smoke_records((rid for rid, m in metas.items() if m.split == split), smoke)
-    return sorted(picked)
+    return smoke_per_split({rid: m.split for rid, m in metas.items()}, smoke)
 
 
 def records_of(metas: Mapping[str, RawMeta], ids: list[str], split: str) -> list[str]:

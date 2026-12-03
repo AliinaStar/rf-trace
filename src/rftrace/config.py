@@ -215,6 +215,11 @@ class ScenesSettings(_Schema):
     snr_db: list[float] = Field(
         min_length=1, description="dB; one level drawn per scene, noise vs the reference (D12)"
     )
+    smoke_records: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description="with smoke: the records to mix (default: the first SMOKE_RECORDS of raw/)",
+    )
 
     @model_validator(mode="after")
     def _ranges_are_sane(self) -> Self:

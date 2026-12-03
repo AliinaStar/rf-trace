@@ -1,0 +1,24 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-01-mh-2-stft-512
+date: 2026-12-01
+who: mh
+stage: 2
+question: does stage 2 write frames of every subset record on Kaggle?
+commit: 56b4447badae92014c4880016adda229e7a27d61
+config: configs/stft_512.yaml
+raw_config: configs/read_rfuav_subset.yaml
+inputs:
+- kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+metrics: null
+baseline: null
+artifacts: kaggle:martahr/rftrace-2026-12-01-mh-2-stft-512@v1
+status: done
+conclusion: >-
+  Full subset on Kaggle: 98 records (42 train, 19 val, 37 test) from 9 archives, 12 028 frames
+  of 512 x 1953 px (n_fft = hop = 512, 10 ms frames with 2 ms overlap, -100..-40 dB). The IQ was
+  rebuilt per archive in /tmp (D11): stage 1 took 30 min in total, the frames 26 min; the largest
+  /tmp growth was 37.6 GB, for DJI AVATA2 (diagnostics/iq_cache.csv in the kernel output), with
+  2.7 TB free. raw/*.json is saved as rftrace-raw v2. The frames stay in the kernel output and the
+  later stages read it as an input (@k1): pulling 10 GB through a laptop was too slow and the Kaggle
+  UI makes a dataset of only the first 500 files of an output.

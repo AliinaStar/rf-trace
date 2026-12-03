@@ -2,7 +2,8 @@
 
     uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy.yaml
     uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy.yaml --dry-run
-    uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0.yaml
+    uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0.yaml \
+        --raw-config configs/read_rfuav_subset.yaml
     uv run python scripts/kaggle_run.py --stage 2 --config configs/example_stft.yaml \
         --raw-config configs/example_read.yaml
 
@@ -12,10 +13,12 @@ kaggle/_build/<run_id>/ and pushes it as the private kernel <user>/rftrace-<run_
 stops after rendering and needs no Kaggle credentials. Bring the result back with
 scripts/kaggle_pull.py <run_id>.
 
-A stage that reads raw IQ (`needs_iq`, D11: stage 2, stage 6 cnn1d) needs --raw-config: the
-stage 1 config whose subset and threshold rebuild the IQ. The kernel runs stage 1 into /tmp one
-archive at a time, runs its own stage after each archive (telling it how many archives are still
-to come, RFTRACE_IQ_PENDING) and deletes the IQ before the next one.
+A stage that reads raw IQ (`needs_iq`, D11: stage 2, stage 6 cnn1d, the scene generator) needs
+--raw-config: the stage 1 config whose subset and threshold rebuild the IQ. The kernel runs stage
+1 into /tmp one archive at a time, runs its own stage after each archive (telling it how many
+archives are still to come, RFTRACE_IQ_PENDING) and deletes the IQ before the next one. The scene
+generator (`plans_from_meta`) also needs the rftrace-raw input: it plans every scene from
+raw/*.json first.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ from kaggle_common import BUILD, ROOT, dirty, git, is_pushed, kaggle_user, rende
 from rftrace.config import ConfigError, RunConfig, load_config
 from rftrace.io.rfuav import list_jobs
 from rftrace.pipeline import STAGES, StageCli, stage_cli  # noqa: F401 (StageCli: test fakes)
-from rftrace.runtime import smoke_records
+from rftrace.runtime import IQ_PENDING_ENV, smoke_records
 
 REPO_URL = "github.com/AliinaStar/rf-trace"
 DRY_RUN_USER = "kaggle-user"  # kernel owner in a --dry-run without --user or Kaggle credentials
@@ -48,6 +51,7 @@ KERNEL_VERSION = re.compile(r"^k(\d+)$")  # a kernel output version: `owner/slug
 STAGE_FOLDERS = frozenset({"raw", "frames", "detections", "tracks", "results", "scenes"})
 SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the commit a kernel runs
 SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
+SRC_POLL_S = 10  # seconds between two checks of it
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
 
 
@@ -113,15 +117,19 @@ def kernel_sources(mount_list: list[dict]) -> list[str]:
     return [m["handle"].split("/versions/")[0] for m in mount_list if m["kind"] == "kernel"]
 
 
-def chosen_by_archive(subset: dict, smoke: bool) -> dict[str, list[str]]:
+def chosen_by_archive(
+    subset: dict, smoke: bool, records: list[str] | None = None
+) -> dict[str, list[str]]:
     """Archive -> the record_ids stage 1 converts from it, archives and records in subset order.
 
     Picks records as stage 1 does (`_chosen` in rftrace.io.rfuav): with smoke the subset's
-    `smoke_records`, else the first `runtime.smoke_records`; without smoke all of them.
+    `smoke_records`, else the first `runtime.smoke_records`; without smoke all of them. With
+    smoke, `records` (the run's own smoke list, e.g. `scenes.smoke_records`) replaces the
+    subset's list.
     """
     jobs = list_jobs(subset)
     ids = [j.record_id for j in jobs]
-    listed = subset.get("smoke_records")
+    listed = records or subset.get("smoke_records")
     if smoke and listed:
         unknown = sorted(set(listed) - set(ids))
         if unknown:
@@ -136,12 +144,15 @@ def chosen_by_archive(subset: dict, smoke: bool) -> dict[str, list[str]]:
     return out
 
 
-def iq_steps(root: Path, raw_config: str, smoke: bool) -> list[dict]:
+def iq_steps(
+    root: Path, raw_config: str, smoke: bool, smoke_list: list[str] | None = None
+) -> list[dict]:
     """One step per archive: the stage 1 config and subset that rebuild only that archive's IQ.
 
     Stage 1 is driven from the outside: each step's subset keeps only the models of its archive
-    (and, with smoke, its smoke records), and its config is the raw config pointing at that
-    subset, with the run's `smoke`. Files are repo-relative under IQ_DIR, written by the kernel.
+    (and, with smoke, its smoke records: `smoke_list` if given, see `chosen_by_archive`), and its
+    config is the raw config pointing at that subset, with the run's `smoke`. Files are
+    repo-relative under IQ_DIR, written by the kernel.
     """
     data = yaml.safe_load((root / raw_config).read_text(encoding="utf-8"))
     subset_path = data["read"]["subset"]
@@ -150,7 +161,8 @@ def iq_steps(root: Path, raw_config: str, smoke: bool) -> list[dict]:
     subset = yaml.safe_load((root / subset_path).read_text(encoding="utf-8"))
     dump = {"sort_keys": False, "allow_unicode": True}
     steps = []
-    for n, (archive, records) in enumerate(chosen_by_archive(subset, smoke).items(), start=1):
+    chosen = chosen_by_archive(subset, smoke, smoke_list)
+    for n, (archive, records) in enumerate(chosen.items(), start=1):
         part = {k: v for k, v in subset.items() if k not in ("models", "smoke_records")}
         part["models"] = [m for m in subset["models"] if m["archive"] == archive]
         if smoke:
@@ -188,12 +200,19 @@ def raw_plan(
     missing = [spec for spec in raw_cfg.inputs if spec not in cfg.inputs]
     if missing:
         raise ValueError(f"inputs must list {missing}: the kernel rebuilds the IQ from them")
-    if any(m["folder"] == "raw" for m in mounts(cfg.inputs, user)):
+    raw_input = any(m["folder"] == "raw" for m in mounts(cfg.inputs, user))
+    if STAGES[stage].plans_from_meta and not raw_input:
+        raise ValueError(
+            f"stage {stage} plans from data/raw/*.json before any IQ comes: add the rftrace-raw "
+            "input (the .json of the same subset and threshold)"
+        )
+    if raw_input and not STAGES[stage].plans_from_meta:
         raise ValueError(
             "drop the rftrace-raw input: the kernel rebuilds data/raw/ with stage 1 and keeps "
             "its .json in the output"
         )
-    steps = iq_steps(root, raw_config, cfg.smoke)
+    listed = cfg.scenes.smoke_records if cfg.smoke and cfg.scenes else None
+    steps = iq_steps(root, raw_config, cfg.smoke, listed)
     if not steps:
         raise ValueError(f"{raw_config}: its subset selects no records, so there is no IQ to read")
     return steps
@@ -238,6 +257,8 @@ def build(
         raw_config=raw_config,
         iq_module=STAGES["1"].module,
         iq_steps=steps,
+        iq_pending_env=IQ_PENDING_ENV,
+        keep_raw_meta=not cli.plans_from_meta,
     )
     kernel = f"{user}/{slug}"
     kernel_dir = write_kernel(
@@ -314,7 +335,12 @@ def build_wheel(root: Path, commit: str, out: Path) -> Path:
 
 def publish_src(root: Path, commit: str, user: str) -> None:
     """Upload the wheel of `commit` as a new version of the private dataset <user>/rftrace-src
-    and wait until it is ready, so the kernel pushed next attaches it (no GitHub token)."""
+    and wait until that version is the one a kernel gets, so the kernel pushed next attaches it
+    (no GitHub token).
+
+    `ready` alone is not enough: right after `datasets version` the status can still describe
+    the previous version. So it also waits until the dataset's `COMMIT` file is this commit.
+    """
     handle = f"{user}/{SRC_DATASET}"
     with tempfile.TemporaryDirectory(prefix="rftrace-src-ds-") as tmp:
         folder = Path(tmp)
@@ -329,13 +355,32 @@ def publish_src(root: Path, commit: str, user: str) -> None:
         if proc.returncode != 0:
             raise SystemExit(f"uploading {handle} failed:\n{proc.stdout}{proc.stderr}")
     deadline = time.time() + SRC_WAIT_S
+    seen = None
     while time.time() < deadline:
         status = kaggle("datasets", "status", handle, cwd=root).stdout.strip().splitlines()
         if status and status[-1] == "ready":
-            print(f"{handle}: wheel of {commit[:7]} is ready")
-            return
-        time.sleep(10)
-    raise SystemExit(f"{handle} is not ready after {SRC_WAIT_S} s; push the kernel again later")
+            seen = published_commit(handle)
+            if seen == commit:
+                print(f"{handle}: wheel of {commit[:7]} is ready")
+                return
+        time.sleep(SRC_POLL_S)
+    raise SystemExit(
+        f"{handle} does not serve the wheel of {commit[:7]} after {SRC_WAIT_S} s (its COMMIT: "
+        f"{seen}); push the kernel again later"
+    )
+
+
+def published_commit(handle: str) -> str | None:
+    """The `COMMIT` of the dataset's current version: what a kernel attaching it now gets."""
+    with tempfile.TemporaryDirectory(prefix="rftrace-src-check-") as tmp:
+        folder = Path(tmp)
+        proc = kaggle(
+            "datasets", "download", handle, "-f", "COMMIT", "-p", ".", "-o", "-q", cwd=folder
+        )
+        path = folder / "COMMIT"
+        if proc.returncode != 0 or not path.exists():
+            return None
+        return path.read_text(encoding="utf-8").strip()
 
 
 def repo_path(arg: str) -> str:
@@ -352,7 +397,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--config", required=True, help="repo-relative path of the run config")
     p.add_argument(
         "--raw-config",
-        help="stage 1 config that rebuilds the raw IQ, for a stage that reads it (2, 6 cnn1d)",
+        help="stage 1 config that rebuilds the raw IQ, for a stage that reads it (2, 6, scenes)",
     )
     p.add_argument("--user", help="Kaggle user that owns the kernel; default: your Kaggle API user")
     p.add_argument("--dry-run", action="store_true", help="render only, do not push")

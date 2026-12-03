@@ -36,11 +36,16 @@ class StageCli:
     # overwritten per call: an evaluating stage must score all records (done ones included) on
     # every call, so the last one counts. The local pipeline ignores it: there raw/ is whole.
     needs_iq: bool = False
+    # With needs_iq: reads every data/raw/*.json before any IQ comes (the scene generator plans
+    # all scenes first, then renders each once its sources' IQ is there, rftrace.scenes).
+    # The kernel takes data/raw/*.json from the rftrace-raw input, which other IQ stages refuse,
+    # and stage 1 rewrites the .json of each archive it rebuilds.
+    plans_from_meta: bool = False
 
 
 # Stage code -> its CLI. Stage 1 reads Hugging Face itself; stage 6 updates results/ in place.
-# The generator reads IQ too (D11) but mixes archives, so it has no needs_iq yet
-# (kaggle/README.md). A stage whose kernel depends on its backend: `stage_cli`.
+# Stage 2, stage 6 cnn1d and the generator read IQ (D11). A stage whose kernel depends on its
+# backend (stage 3 oracle, stage 6 stub): `stage_cli`.
 STAGES: dict[str, StageCli] = {
     "1": StageCli("rftrace.io", "raw", gpu=False),
     "2": StageCli("rftrace.spectrogram", "frames", gpu=False, needs_iq=True),
@@ -51,8 +56,10 @@ STAGES: dict[str, StageCli] = {
     "6": StageCli("rftrace.fingerprint", "results", gpu=True, needs_iq=True),
     # The generator reads data/raw and writes a raw-format folder data/scenes/raw. It runs as a
     # kernel of its own (scripts/kaggle_run.py --stage scenes), not as a step of the chain.
-    "scenes": StageCli("rftrace.scenes", "scenes", gpu=False),
+    "scenes": StageCli("rftrace.scenes", "scenes", gpu=False, needs_iq=True, plans_from_meta=True),
 }
+# Stage 3 with `detect.backend: oracle` cuts the labelled boxes: no model, so no GPU.
+ORACLE_3 = StageCli("rftrace.detect", "detections", gpu=False)
 # Stage 6 with `fingerprint.backend: stub` copies stage 5's answer: no model, no IQ.
 STUB_6 = StageCli("rftrace.fingerprint", "results", gpu=False)
 # The stages the pipeline chains, in order; `scenes` is not one of them.
@@ -62,8 +69,11 @@ REPO_MARKER = Path("configs/data_rfuav_subset.yaml")
 
 
 def stage_cli(stage: str, cfg: RunConfig | None = None) -> StageCli:
-    """The CLI of `stage` as the run config `cfg` drives it: `STAGES[stage]`, except stage 6
-    with the stub backend, whose kernel needs neither a GPU nor the raw IQ."""
+    """The CLI of `stage` as the run config `cfg` drives it: `STAGES[stage]`, except stage 3
+    with the oracle backend (no GPU) and stage 6 with the stub backend (neither a GPU nor the
+    raw IQ)."""
+    if stage == "3" and cfg is not None and cfg.detect and cfg.detect.backend == "oracle":
+        return ORACLE_3
     if stage == "6" and cfg is not None and cfg.fingerprint and cfg.fingerprint.backend == "stub":
         return STUB_6
     return STAGES[stage]

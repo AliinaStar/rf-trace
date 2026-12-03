@@ -47,20 +47,23 @@ from rftrace.contracts import (
 from rftrace.detect.oracle import oracle_detections
 from rftrace.detect.yolo_data import (
     CLASS_NAMES,
-    SPLITS,
     BoxCounts,
     geometry,
     label_lines,
     match_record,
-    pick_records,
     shift_fraction,
     to_detections,
 )
-from rftrace.runtime import diagnostics_dir, run_dir, write_metrics
+from rftrace.runtime import (
+    SPLITS,
+    diagnostics_dir,
+    run_dir,
+    smoke_per_split,
+    train_on_cuda,
+    write_metrics,
+)
 
 WEIGHTS_FILE = "yolo.pt"
-# Training on the laptop is against the project rules (CLAUDE.md); tests may set it to 1.
-ALLOW_CPU_ENV = "RFTRACE_ALLOW_CPU_TRAINING"
 PREDICT_BATCH = 32  # frames per ultralytics predict call
 
 
@@ -98,7 +101,7 @@ def load_inputs(data_dir: Path) -> Inputs:
 
 
 def chosen(metas: dict[str, RawMeta], smoke: bool, split: str | None = None) -> list[str]:
-    ids = pick_records({rid: m.split for rid, m in metas.items()}, smoke)
+    ids = smoke_per_split({rid: m.split for rid, m in metas.items()}, smoke)
     return [rid for rid in ids if split is None or metas[rid].split == split]
 
 
@@ -158,17 +161,10 @@ def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]
 
 
 def training_device() -> str:
-    """CUDA device 0, or CPU only when ALLOW_CPU_ENV=1 (tests). Never train on the laptop."""
+    """CUDA device 0, or CPU only when the tests allow it (`runtime.train_on_cuda`)."""
     import torch
 
-    if torch.cuda.is_available():
-        return "0"
-    if os.environ.get(ALLOW_CPU_ENV) == "1":
-        return "cpu"
-    raise StageError(
-        "refusing to train on CPU: training runs on Kaggle (CLAUDE.md). "
-        f"Tests may set {ALLOW_CPU_ENV}=1."
-    )
+    return "0" if train_on_cuda(torch.cuda.is_available()) else "cpu"
 
 
 def inference_device() -> str:

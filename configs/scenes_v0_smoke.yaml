@@ -1,0 +1,31 @@
+# Smoke run of configs/scenes_v0.yaml (same mixing), before the full run:
+#   uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0_smoke.yaml \
+#       --raw-config configs/read_rfuav_subset.yaml
+# smoke_records: one record per split of YUNZHUO H16 and of Herelink Hx4, the two smallest
+# archives of the subset at 2440 MHz (two sessions, so 2-source scenes that need the IQ of both
+# archives). The kernel rebuilds only these two archives; at most 3 scenes per split.
+run_id: 2026-12-02-as-scenes-v0-smoke
+stage: scenes
+question: does the scenes kernel rebuild the IQ per archive and write scenes of every split?
+inputs:
+  - martahr/rftrace-raw@v2
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: true
+scenes:
+  n_scenes: {train: 70, val: 15, test: 15}
+  duration_s: 0.2
+  n_sources: {1: 0.2, 2: 0.4, 3: 0.4}
+  empty_share: 0.1
+  time_shift_s: [-0.8, 0.05]
+  freq_shift_hz: [-20000000, 20000000]
+  edge_margin_hz: 3000000
+  power_ratio_db: [0, 10]
+  snr_db: [0, 10]
+  smoke_records:
+    - rfuav-yunzhuo-h16-s00047-pack1-00    # train
+    - rfuav-yunzhuo-h16-s00047-pack2-00    # val (0.5 s)
+    - rfuav-yunzhuo-h16-s00047-pack2-01    # test (0.5 s)
+    - rfuav-herelink-hx4-s00027-pack1-00   # train
+    - rfuav-herelink-hx4-s00027-pack2-01   # val
+    - rfuav-herelink-hx4-s00027-pack2-03   # test

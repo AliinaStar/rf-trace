@@ -1,0 +1,12 @@
+# Stage 3 for P1-7 (#12): the oracle backend (labelled boxes cut to frames). Set the input
+# versions to the datasets saved from the stage 2 run.
+run_id: 2026-12-01-mh-3-oracle
+stage: 3
+question: does the oracle write detections for every record with frames?
+inputs:
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
+  - rftrace-raw@v2
+seed: 0
+smoke: false
+detect:
+  backend: oracle
