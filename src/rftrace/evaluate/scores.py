@@ -307,7 +307,8 @@ def evaluate_e2e(
     results: Mapping[str, Sequence[TrackResult]],
     records: Mapping[str, RecordTruth],
 ) -> tuple[dict, dict]:
-    """`acc_e2e` = correct tracks / true drones (+ `acc_e2e_by_snr`), and its counts."""
+    """`acc_e2e` = true drones whose assigned track names their model / true drones
+    (+ `acc_e2e_by_snr`), and its counts."""
     per = {
         rid: e2e_counts(ts, results.get(rid, []), records[rid].pieces) for rid, ts in tracks.items()
     }

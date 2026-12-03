@@ -90,7 +90,7 @@ dataset has no SNR level.
 | `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks | > `acc_vote` |
 | `gain_pp` | 5 | how much does deciding per track help? | best track accuracy − `acc_frame`, in percentage points | > 2 |
 | `acc_fp` | 6 fingerprint | how often does the raw-signal model name the drone model right? | correct tracks / all tracks | reported |
-| `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | correct tracks / true drones in the recordings | reported |
+| `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | true drones whose assigned track (IDF1 assignment) names their model / true drones in the recordings | reported |
 
 Any of these can also be given as a curve over noise level. Add `_by_snr` to the name and give a
 map from SNR in dB to the value, e.g. `acc_vote_by_snr: {0: 0.71, 10: 0.93}`.
