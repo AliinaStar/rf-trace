@@ -2,10 +2,19 @@
 run_id: 2026-10-12-as-6-example-fingerprint
 stage: 6
 question: does the raw-signal model name the drone model of each track?
-inputs:   # raw IQ: rebuilt from Hugging Face (D11) once stage 6 reads it (needs_iq)
+inputs:   # raw IQ: no dataset; the kernel rebuilds it per archive from Hugging Face (D11)
   - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
   - rftrace-tracks@v1
+  - rftrace-results@v1
 seed: 0
 smoke: true
 fingerprint:
+  backend: cnn1d     # 1D CNN on one IQ piece per detection; the pieces of a track vote
   level: model       # RFUAV has no device id, so `device` cannot be trained on it
+  cnn1d:
+    piece_len: 1024  # samples after resampling
+    fs_out: 25000000 # Hz, every piece is resampled to this rate
+    width: 32        # channels of the first conv layer
+    epochs: 1
+    batch_size: 256
+    lr: 0.001

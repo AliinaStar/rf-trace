@@ -1,0 +1,29 @@
+# Stage 6, P2-7 (#19): smoke run of fp_cnn1d.yaml. The kernel rebuilds the IQ of the subset's
+# smoke_records only (3 YUNZHUO H16 slices, one per split), trains 1 epoch and scores them; the
+# other records of rftrace-results are skipped (no raw/*.json). Smoke runs are not logged.
+# Run on Kaggle only; the IQ is rebuilt per archive in the kernel (D11):
+#   uv run python scripts/kaggle_run.py --stage 6 --config configs/fp_cnn1d_smoke.yaml \
+#       --raw-config configs/read_rfuav_subset.yaml
+# read_rfuav_subset.yaml comes with the P1-7 full run (#12, branch 12-full-run). No rftrace-raw
+# input: the kernel writes raw/ itself. Versions are placeholders: P1-7 saves the stage 4 and 5
+# outputs as rftrace-tracks@v2 and rftrace-results@v2; set the exact versions before running.
+# Settings are those of fp_cnn1d.yaml.
+run_id: 2026-12-02-as-6-fp-cnn1d-smoke
+stage: 6
+question: does stage 6 cnn1d cut, train, predict and score end to end on Kaggle?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+  - rftrace-tracks@v1
+  - rftrace-results@v1
+seed: 0
+smoke: true
+fingerprint:
+  backend: cnn1d
+  level: model
+  cnn1d:
+    piece_len: 1024    # samples at fs_out: 41 us from the box start
+    fs_out: 25000000   # Hz; a box wider than 25 MHz is cut to its central 25 MHz
+    width: 32          # conv channels 32, 64, 64, 128
+    epochs: 20         # a smoke run trains 1 epoch whatever this says
+    batch_size: 256
+    lr: 0.001

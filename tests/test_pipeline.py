@@ -17,7 +17,17 @@ from rftrace.contracts import (
     read_tracks,
     write_results,
 )
-from rftrace.pipeline import STAGES, PipelineError, StageCli, Step, main, missing_modules, plan, run
+from rftrace.pipeline import (
+    STAGES,
+    PipelineError,
+    StageCli,
+    Step,
+    main,
+    missing_modules,
+    plan,
+    run,
+    stage_cli,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -134,8 +144,13 @@ def test_missing_dependency_of_a_stage_is_not_a_missing_cli(tmp_path, monkeypatc
         missing_modules(plan([as_pair("3")]))
 
 
-def test_stage6_stub_kernel_needs_no_gpu():
-    assert STAGES["6"].gpu is False
+def test_stage6_kernel_shape_follows_the_backend():
+    _, stub = as_pair("6")  # the example_e2e block: backend stub
+    assert stub.fingerprint is not None and stub.fingerprint.backend == "stub"
+    assert (stage_cli("6", stub).gpu, stage_cli("6", stub).needs_iq) == (False, False)
+    assert (STAGES["6"].gpu, STAGES["6"].needs_iq) == (True, True)  # cnn1d trains on raw IQ
+    assert stage_cli("6", stub).module == STAGES["6"].module == "rftrace.fingerprint"
+    assert stage_cli("4", None) is STAGES["4"]
 
 
 # --- run ---------------------------------------------------------------------------------------

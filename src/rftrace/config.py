@@ -150,10 +150,37 @@ class ClassifySettings(_Schema):
         return self
 
 
+class Cnn1dSettings(_Schema):
+    """Stage 6 `cnn1d`: the IQ piece cut per detection and the 1D CNN trained on it."""
+
+    piece_len: int = Field(gt=0, description="samples per piece after resampling to fs_out")
+    fs_out: float = Field(
+        gt=0, description="Hz, rate every piece is resampled to; a wider box is cut to it"
+    )
+    width: int = Field(gt=0, description="channels of the first conv layer (then 2w, 2w, 4w)")
+    epochs: int = Field(gt=0)
+    batch_size: int = Field(ge=2, description="batch norm needs batches of at least 2")
+    lr: float = Field(gt=0)
+
+
 class FingerprintSettings(_Schema):
     """Stage 6: raw-IQ classifier; `device` needs a dataset with device ids (not RFUAV)."""
 
+    backend: Literal["stub", "cnn1d"] = Field(
+        description="stub: device_* = type_* (no IQ); cnn1d: 1D CNN on IQ pieces, pieces vote"
+    )
     level: Literal["model", "device"] = "model"
+    cnn1d: Cnn1dSettings | None = Field(default=None, description="only with backend: cnn1d")
+
+    @model_validator(mode="after")
+    def _cnn1d_block_matches_backend(self) -> Self:
+        if self.backend == "stub" and self.cnn1d is not None:
+            raise ValueError("cnn1d settings are given but backend is stub")
+        if self.backend == "cnn1d" and self.cnn1d is None:
+            raise ValueError("backend cnn1d needs a cnn1d block")
+        if self.backend == "cnn1d" and self.level != "model":
+            raise ValueError("backend cnn1d names drone models: level must be model (D2)")
+        return self
 
 
 # --- Scene generator (not a pipeline stage; stage code `scenes`) ------------------------------
@@ -187,6 +214,11 @@ class ScenesSettings(_Schema):
     power_ratio_db: Span = Field(description="dB below the reference source, for sources 2 and 3")
     snr_db: list[float] = Field(
         min_length=1, description="dB; one level drawn per scene, noise vs the reference (D12)"
+    )
+    smoke_records: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description="with smoke: the records to mix (default: the first SMOKE_RECORDS of raw/)",
     )
 
     @model_validator(mode="after")
