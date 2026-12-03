@@ -1,0 +1,21 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-01-mh-3-oracle
+date: 2026-12-01
+who: mh
+stage: 3
+question: does the oracle write detections for every record with frames?
+commit: da6cd254949bcaf5265d4b994eb37c278739e4c7
+config: configs/det_oracle.yaml
+inputs:
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- rftrace-raw@v2
+metrics:
+  map50: null
+baseline: null
+artifacts: kaggle:martahr/rftrace-2026-12-01-mh-3-oracle@v1
+status: done
+conclusion: >-
+  152 203 detections on all 98 records, in 18.5 s, read from the stage 2 kernel output (@k1)
+  and rftrace-raw v2. Oracle boxes are the labels cut to frames, so map50 is 1 by construction and
+  not computed; saved as rftrace-detections v2.

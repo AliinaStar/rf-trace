@@ -1,0 +1,23 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-01-mh-4-greedy
+date: 2026-12-01
+who: mh
+stage: 4
+question: does the greedy tracker write tracks for every record?
+commit: da6cd254949bcaf5265d4b994eb37c278739e4c7
+config: configs/trk_greedy.yaml
+inputs:
+- rftrace-detections@v2
+metrics:
+  idf1: null
+baseline: null
+artifacts: kaggle:martahr/rftrace-2026-12-01-mh-4-greedy@v1
+status: done
+conclusion: >-
+  928 tracks over all 152 203 oracle detections of the 98 records, in 11.2 s; saved as
+  rftrace-tracks v2. The stage 4 CLI writes no metric yet; scored afterwards with rftrace.evaluate
+  (PR #58, commit 8139a4a) against the labelled boxes: idf1 0.63 on test (0.66 on all records),
+  MOTA 0.52 on all, 72 483 ID switches over 152 203 true pieces. One true transmitter is usually
+  split into 4-15 tracks (up to 29): max_df 15 MHz / max_gap 3 are the starting point of #41, not
+  tuned, and P2-5 starts from this number.

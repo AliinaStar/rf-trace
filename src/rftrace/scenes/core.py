@@ -63,9 +63,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from rftrace.contracts import Box, Labels, RawMeta
+from rftrace.runtime import SPLITS
 
 MAX_SOURCES = 3  # docs/contracts.md: 1-3 drones per scene
-SPLITS = ("train", "val", "test")
 CHUNK = 1 << 20  # samples per step; keeps float64 temporaries small on 1 s @ 100 MS/s sources
 
 

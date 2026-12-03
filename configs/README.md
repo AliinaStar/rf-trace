@@ -34,7 +34,7 @@ settings that do nothing.
 | stage | block | fields |
 |---|---|---|
 | 1 read | `read` | `subset`: path to the subset config (`configs/data_rfuav_subset.yaml`) |
-| 2 STFT | `stft` | `n_fft`, `hop_length` (≤ `n_fft`), `window: hann \| hamming \| blackman` (scipy names), `scale: dB`, `frame_duration` (s, default 0.010), `frame_overlap` (s, default 0.002, shorter than the frame) |
+| 2 STFT | `stft` | `n_fft`, `hop_length` (≤ `n_fft`), `window: hann \| hamming \| blackman` (scipy names), `scale: dB`, `vmin`, `vmax` (dB of pixels 0 and 255, global, required; `vmax > vmin`), `frame_duration` (s, default 0.010), `frame_overlap` (s, default 0.002, shorter than the frame) |
 | 3 detector | `detect` | `backend: oracle \| yolo`; with `yolo` also a `yolo` block: `weights`, `epochs`, `imgsz`, `batch_size`, `conf` (0..1, confidence threshold), `iou` (0..1, NMS IoU threshold) |
 | 4 tracker | `track` | `method: greedy`, `max_df` (Hz, largest centre distance from a box to the nearest box of a track's last frame), `max_gap` (frames a track may miss) |
 | 5 track classifier | `classify` | `backend: vote \| lstm`; `cell: lstm \| gru` only with `lstm` (default `lstm`); `crop_size` (px); `cnn`: `arch: resnet18`, `pretrained`, `epochs`, `batch_size`, `lr` |
