@@ -4,11 +4,14 @@ import numpy as np
 import pytest
 
 from rftrace.contracts import Box, Labels, RawMeta
+from rftrace.scenes import core
 from rftrace.scenes.core import (
     Mix,
     SceneError,
     ScenePlan,
     SourceMix,
+    can_join,
+    check_sources,
     draw_mix,
     freq_shift_range,
     mean_power,
@@ -204,17 +207,32 @@ def test_mixing_two_splits_is_refused():
 
 
 @pytest.mark.parametrize(
-    "other",
+    ("other", "match"),
     [
-        dict(sample_rate=2 * FS),
-        dict(center_freq=CF + 1e6),
-        dict(session="a"),
+        (dict(sample_rate=2 * FS), "sample_rate"),
+        (dict(center_freq=CF + FS), "do not overlap"),  # bands only touch
+        (dict(center_freq=CF - 3 * FS), "do not overlap"),
+        (dict(session="a"), "session"),
     ],
 )
-def test_sources_must_share_band_and_differ_in_session(other):
+def test_sources_must_share_rate_and_overlap_and_differ_in_session(other, match):
     a, b = source("a", 0.0), source("b", 0.0, **other)
-    with pytest.raises(SceneError):
+    with pytest.raises(SceneError, match=match):
         draw_mix([a, b], np.random.default_rng(0), duration_s=0.015, **MIX_RANGES)
+
+
+def test_sources_must_share_receiver():
+    a = source("a", 0.0)
+    b = source("b", 0.0).model_copy(update={"receiver": "other"})  # one receiver in the contract
+    with pytest.raises(SceneError, match="receiver"):
+        check_sources([a, b])
+
+
+def test_overlapping_centres_are_accepted():
+    a, b = source("a", 0.0), source("b", 0.0, center_freq=CF + 300e3)
+    check_sources([a, b])
+    mix = draw_mix([a, b], np.random.default_rng(0), duration_s=0.015, **MIX_RANGES)
+    assert len(mix.sources) == 2
 
 
 def test_drawn_freq_shift_keeps_boxes_inside_the_band():
@@ -346,3 +364,155 @@ def test_cached_powers_give_the_same_scene():
     meta1, iq1 = render_scene(p, srcs)
     meta2, iq2 = render_scene(p, srcs, powers=powers)
     assert meta1 == meta2 and np.array_equal(iq1, iq2)
+
+
+# --- Sources recorded at another centre frequency (#50) ----------------------------------------
+
+
+def noise(n: int = N, seed: int = 0) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
+
+
+def band_power(iq: np.ndarray, lo_hz: float, hi_hz: float) -> float:
+    """Mean |FFT|^2 over the bins in `[CF + lo_hz, CF + hi_hz)`."""
+    spec = np.abs(np.fft.fft(iq)) ** 2
+    freqs = np.fft.fftfreq(len(iq), 1 / FS)
+    return float(np.mean(spec[(freqs >= lo_hz) & (freqs < hi_hz)]))
+
+
+def test_centre_shift_puts_a_tone_at_its_absolute_frequency():
+    a = source("a", -300e3)
+    b = source("b", 100e3, center_freq=CF + 200e3)  # tone and box at CF + 300 kHz
+    mix = Mix(QUIET, (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, 0.0, 0.0)))
+    scene, iq = render_scene(plan([a, b], mix), [(a, tone(-300e3)), (b, tone(100e3))])
+
+    assert scene.center_freq == CF
+    box_a, box_b = scene.labels.boxes
+    # absolute frequencies are kept: relative to the scene centre the box moved by Δfc
+    assert (box_b.f_low, box_b.f_high) == pytest.approx((CF + 290e3, CF + 310e3))
+    assert box_b.f_low - scene.center_freq == pytest.approx(100e3 + 200e3 - 10e3)
+    assert (box_b.source_record, box_b.gt_track_id) == ("b", 1)
+    assert (box_a.source_record, box_a.gt_track_id) == ("a", 0)
+    assert scene.labels.mix["center_shift_hz_1"] == 200e3
+    assert scene.labels.mix["center_shift_hz_0"] == 0.0
+    assert spectrum_db(iq, 300e3) == pytest.approx(spectrum_db(iq, -300e3), abs=0.01)
+    assert spectrum_db(iq, 100e3) < spectrum_db(iq, 300e3) - 100
+
+
+def test_centre_shift_adds_to_the_drawn_shift():
+    a = source("a", 0.0)
+    b = source("b", 100e3, center_freq=CF - 200e3)  # tone at CF - 100 kHz
+    mix = Mix(QUIET, (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, 50e3, 0.0)))
+    scene, iq = render_scene(plan([a, b], mix), [(a, tone(0.0)), (b, tone(100e3))])
+    box_b = scene.labels.boxes[1]
+    assert (box_b.f_low + box_b.f_high) / 2 == pytest.approx(CF - 50e3)
+    assert spectrum_db(iq, -50e3) == pytest.approx(spectrum_db(iq, 0.0), abs=0.01)
+
+
+def test_wrapped_tone_leaves_nothing_in_the_strip():
+    a = source("a", -300e3)
+    # the band of b is CF - 300 .. CF + 700 kHz; its tone at CF + 600 kHz is outside the scene
+    # band and would wrap to CF - 400 kHz; its boxed tone at CF + 100 kHz is inside
+    b = source("b", -100e3, center_freq=CF + 200e3)
+    b_iq = tone(-100e3) + tone(400e3)
+    mix = Mix(QUIET, (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, 0.0, 0.0)))
+    _, iq = render_scene(plan([a, b], mix), [(a, tone(-300e3)), (b, b_iq)])
+    assert spectrum_db(iq, 100e3) > spectrum_db(iq, -300e3) - 10  # the boxed tone stays
+    assert spectrum_db(iq, -400e3) < spectrum_db(iq, 100e3) - 100  # its wrap is gone
+
+
+@pytest.mark.parametrize(
+    ("centre_hz", "df_hz", "strip"),
+    [
+        (200e3, 0.0, (-500e3, -300e3)),  # Δfc > 0: the top wraps to the bottom
+        (-150e3, 0.0, (350e3, 500e3)),  # Δfc < 0: the bottom wraps to the top
+        (0.0, 100e3, (-500e3, -400e3)),  # same centre, drawn shift only
+        (200e3, -50e3, (-500e3, -350e3)),  # both add up
+    ],
+)
+def test_no_source_power_in_the_wrapped_strip(centre_hz, df_hz, strip):
+    # a silent source 0 fixes the scene centre; b, white noise, is scaled to its nominal power 1
+    ref, meta = source("a", 0.0), source("b", 0.0, center_freq=CF + centre_hz)
+    srcs = [(ref, np.zeros(N, np.complex64)), (meta, noise())]
+    sms = (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, df_hz, 0.0))
+    powers = {"a": 1.0, "b": mean_power(noise())}
+    _, iq = render_scene(plan([ref, meta], Mix(QUIET, sms)), srcs, powers=powers)
+
+    lo, hi = (strip[1], 500e3) if strip[0] < 0 else (-500e3, strip[0])
+    covered = band_power(iq, lo, hi)
+    assert band_power(iq, *strip) < covered * 1e-10
+    # the covered part keeps the source's level (white noise: flat)
+    assert covered == pytest.approx(band_power(noise() / np.sqrt(2), lo, hi), rel=0.1)
+
+
+def test_freq_shift_range_uses_the_scene_band():
+    # box at CF + 390 .. 410 kHz; scene band edge CF + 500 kHz, margin 50 kHz
+    meta = source("b", 100e3, center_freq=CF + 300e3)
+    assert freq_shift_range(meta, (-200e3, 200e3), 50e3, CF) == (-200e3, pytest.approx(40e3))
+    # inside its own band but outside the scene band: never exempt, must move down
+    far = source("c", 190e3, center_freq=CF + 400e3)  # box up to CF + 600 kHz
+    assert freq_shift_range(far, (-200e3, 200e3), 50e3, CF) == (-200e3, pytest.approx(-150e3))
+    with pytest.raises(SceneError, match="around"):
+        freq_shift_range(far, (-100e3, 100e3), 50e3, CF)
+    ref = source("a", 0.0)
+    assert can_join(meta, ref, freq_shift_hz=(-200e3, 200e3), edge_margin_hz=50e3)
+    assert not can_join(far, ref, freq_shift_hz=(-100e3, 100e3), edge_margin_hz=50e3)
+
+
+def test_plan_pairs_overlapping_centres_and_keeps_boxes_in_the_scene_band():
+    margin = MIX_RANGES["edge_margin_hz"]
+    metas = [
+        source("tr-a1", -200e3, session="tr-a"),
+        source("tr-b1", 100e3, session="tr-b", center_freq=CF + 300e3, model="DJI Avata 2"),
+        source("tr-c1", -50e3, session="tr-c", center_freq=CF - 250e3, model="FRSKY X14"),
+        source("tr-d1", 0.0, session="tr-d", center_freq=CF + 5 * FS),  # another band
+        # overlaps the band of tr-a1, but its box (up to CF + 960 kHz) never fits that band
+        source("tr-e1", 400e3, session="tr-e", center_freq=CF + 550e3),
+    ]
+    by_id = {m.record_id: m for m in metas}
+    args = PLAN_ARGS | {"n_scenes": {"train": 60, "val": 0, "test": 0}, "empty_share": 0.0}
+    plans = plan_scenes(metas, **args)
+    paired = set()
+    for p in plans:
+        chosen = [by_id[s] for s in p.sources]
+        if "tr-d1" in p.sources:
+            assert p.sources == ("tr-d1",)
+        if "tr-e1" in p.sources:
+            assert p.sources[0] == "tr-e1"
+        paired |= {m.center_freq - chosen[0].center_freq for m in chosen[1:]}
+        scene, _ = render_scene(p, [(m, tone(0.0)) for m in chosen])
+        for box in scene.labels.boxes:
+            assert scene.center_freq - FS / 2 + margin <= box.f_low + 1e-6
+            assert box.f_high <= scene.center_freq + FS / 2 - margin + 1e-6
+    assert {300e3, -250e3} <= paired  # sources from other centres were paired with tr-a1
+
+
+def test_boxes_outside_the_covered_band_are_clipped_or_dropped():
+    a = source("a", 0.0)
+    b = source("b", 0.0, center_freq=CF + 300e3)
+    wide = Box(
+        t_start=0.0,
+        t_end=0.01,
+        f_low=CF + 400e3,
+        f_high=CF + 600e3,
+        model="DJI Mini 3",
+        source_record="b",
+        gt_track_id=0,
+    )
+    gone = wide.model_copy(update={"f_low": CF + 700e3, "f_high": CF + 750e3})
+    b = b.model_copy(update={"labels": Labels(model="DJI Mini 3", boxes=[wide, gone])})
+    mix = Mix(QUIET, (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, 0.0, 0.0)))  # hand-made plan
+    scene, _ = render_scene(plan([a, b], mix), [(a, tone(0.0)), (b, tone(0.0))])
+    clipped = [x for x in scene.labels.boxes if x.source_record == "b"]
+    assert [(x.f_low, x.f_high) for x in clipped] == [(CF + 400e3, CF + 500e3)]
+
+
+def test_mask_per_chunk_leaks_little_at_chunk_edges(monkeypatch):
+    monkeypatch.setattr(core, "CHUNK", 4096)  # 5 chunks; the real 1 << 20 leaks far less
+    ref, meta = source("a", 0.0), source("b", 0.0, center_freq=CF + 200e3)
+    srcs = [(ref, np.zeros(N, np.complex64)), (meta, noise())]
+    sms = (SourceMix(0.0, 0.0, 0.0), SourceMix(0.0, 0.0, 0.0))
+    powers = {"a": 1.0, "b": mean_power(noise())}
+    _, iq = render_scene(plan([ref, meta], Mix(QUIET, sms)), srcs, powers=powers)
+    assert band_power(iq, -500e3, -300e3) < 1e-3 * band_power(iq, -300e3, 500e3)

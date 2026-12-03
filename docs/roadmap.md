@@ -145,6 +145,17 @@ One issue per study, one notebook per question. Code moves to `src/` by the
   box ([contracts](contracts.md#scene-generator)).
 - **Done when:** a scenes dataset is on Kaggle and Marta can train on it.
 
+### P2-1b · Scene generator: mix different centre frequencies · Alina · before the scenes dataset ([#50](https://github.com/AliinaStar/rf-trace/issues/50))
+- **Why:** with one centre frequency per scene only AVATA2 + FPV COMBO (5760/5765 MHz) make a
+  scene of two real drones; stage 4 (`idf1`) and stage 5 need such scenes far more often.
+- **In:** a source recorded at another centre is put on the scene's axis by Δfc =
+  `source.center_freq − scene.center_freq`, so its boxes keep their absolute frequencies; bands
+  must overlap (2.4 and 5.8 GHz never mix). The strip that circular mixing wraps is zeroed, and a
+  source joins only when its boxes fit `edge_margin_hz` inside the scene band (option 3 of #50,
+  both approve in the PR).
+- **Done when:** merged, with tests on synthetic tones; the first scenes notebook checks the
+  wrapped strip and which pairs occur.
+
 ### P2-2 · Frame vs track on oracle tracks · both · meeting Fri 30 Oct
 - **In:** stage 3 `oracle` → stage 4 → stage 5 (`vote`) on RFUAV test + scenes; `acc_frame` vs
   `acc_vote` at several SNR levels.
