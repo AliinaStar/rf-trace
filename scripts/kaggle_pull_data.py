@@ -11,7 +11,7 @@ Downloads from each kernel output only what evaluation reads: `data/raw/*.json` 
 `data/frames/<id>/meta.json` (frame geometry; never the pictures), and every file of
 `data/detections/`, `data/tracks/`, `data/results/`. A folder comes from the first kernel listed
 that has it, as in the stage kernel, so list the chain's own kernels, not an input it read
-weights from (whose `data/results/` is another run's). The Kaggle CLI serves the latest version
+weights from (whose `data/results/` is another run's). Kaggle serves the latest version
 of a kernel's output; the folder records which kernels it came from in `sources.txt`.
 """
 

@@ -9,20 +9,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import jinja2
 
 ROOT = Path(__file__).resolve().parents[1]
-# Kaggle answers 429 (Too Many Requests) to the listing of a large kernel output (thousands of
-# frames) for a while after the last call; it passes once it is left alone.
-OUTPUT_TRIES = 6
-OUTPUT_WAIT_S = 60.0  # first wait after a 429; doubles each time (about an hour over 6 tries)
 KAGGLE = ROOT / "kaggle"
 BUILD = KAGGLE / "_build"
+# The listing of a kernel output comes in pages; the Kaggle CLI asks for all of them back to back
+# and Kaggle answers 429 (Too Many Requests) to a large output (thousands of frames). So pages
+# are asked one at a time with a pause, and a page that gets 429 is asked again after a wait.
+OUTPUT_PAGE = 200  # files a page, the API's max
+OUTPUT_PAUSE_S = 2.0  # between two pages
+OUTPUT_TRIES = 6  # per page
+OUTPUT_WAIT_S = 60.0  # first wait after a 429; doubles each time
 
 
 def git(*args: str, root: Path = ROOT) -> str:
@@ -103,33 +106,89 @@ def write_kernel(
     return kernel_dir
 
 
-def kernel_output(
-    kernel: str, dest: Path, pattern: str, tries: int = OUTPUT_TRIES, wait_s: float = OUTPUT_WAIT_S
-) -> None:
-    """`kaggle kernels output` of the files matching `pattern` into `dest`, tried again after
-    a 429 (waiting `wait_s`, then twice as long each time); any other failure is raised.
+class TooManyRequests(Exception):
+    """Kaggle answered 429 to a listing page."""
 
-    200 a page, the CLI's max: the listing pages through the whole output to match the pattern.
-    PYTHONUTF8: the CLI also saves the kernel log, and on Windows a non-cp1252 character in it
-    crashes the CLI ("'charmap' codec can't encode") after the files are saved.
+
+def list_output_page(kernel: str, token: str | None) -> tuple[list[tuple[str, str]], str, str]:
+    """One page of a kernel output's listing: ([(file name, download url)], log, next token).
+
+    Raises TooManyRequests on a 429. Imports the Kaggle client only here (CI has no credentials).
     """
-    cmd = ["kaggle", "kernels", "output", kernel, "-p", str(dest), "-o", "-q"]
-    cmd += ["--page-size", "200", "--file-pattern", pattern]
-    for attempt in range(tries):
-        try:
-            subprocess.run(
-                cmd,
-                check=True,
-                capture_output=True,
-                text=True,
-                env={**os.environ, "PYTHONUTF8": "1"},
-            )
-            return
-        except subprocess.CalledProcessError as exc:
-            said = f"{exc.stdout or ''}{exc.stderr or ''}"
-            if "429" not in said or attempt == tries - 1:
-                sys.stderr.write(said)
-                raise
-            wait = wait_s * 2**attempt
-            print(f"{kernel}: Kaggle answered 429 (too many requests), next try in {wait:.0f} s")
-            time.sleep(wait)
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    from kagglesdk.kernels.types.kernels_api_service import ApiListKernelSessionOutputRequest
+    from requests import HTTPError
+
+    owner, slug = kernel.split("/")[:2]
+    api = KaggleApi()
+    api.authenticate()
+    request = ApiListKernelSessionOutputRequest()
+    request.user_name, request.kernel_slug = owner, slug
+    request.page_size = OUTPUT_PAGE
+    request.page_token = token or ""
+    try:
+        with api.build_kaggle_client() as client:
+            response = client.kernels.kernels_api_client.list_kernel_session_output(request)
+    except HTTPError as exc:
+        if exc.response is not None and exc.response.status_code == 429:
+            raise TooManyRequests(str(exc)) from exc
+        raise
+    files = [(f.file_name, f.url) for f in response.files or []]
+    return files, response.log or "", response.next_page_token or ""
+
+
+def fetch_file(url: str, path: Path) -> None:
+    import requests
+
+    response = requests.get(url, timeout=600)
+    response.raise_for_status()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(response.content)
+
+
+def kernel_output(
+    kernel: str,
+    dest: Path,
+    pattern: str,
+    *,
+    list_page=list_output_page,
+    fetch=fetch_file,
+    pause_s: float = OUTPUT_PAUSE_S,
+    tries: int = OUTPUT_TRIES,
+    wait_s: float = OUTPUT_WAIT_S,
+) -> list[Path]:
+    """Save the files of `kernel`'s output whose name matches `pattern` (re.search) under `dest`,
+    and the kernel log as `<slug>.log`, as `kaggle kernels output` does; returns the saved files.
+
+    The listing is read a page at a time with `pause_s` between pages; a page that gets 429 is
+    asked again after `wait_s`, then twice as long each time, `tries` times at most.
+    """
+    rx = re.compile(pattern)
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    saved: list[Path] = []
+    token: str | None = None
+    first = True
+    while first or token:
+        for attempt in range(tries):
+            try:
+                files, log, token = list_page(kernel, token)
+                break
+            except TooManyRequests:
+                if attempt == tries - 1:
+                    raise
+                wait = wait_s * 2**attempt
+                print(
+                    f"{kernel}: Kaggle answered 429 (too many requests), next try in {wait:.0f} s"
+                )
+                time.sleep(wait)
+        if first and log:
+            (dest / f"{kernel.split('/')[1]}.log").write_text(log, encoding="utf-8")
+        first = False
+        for name, url in files:
+            if rx.search(name):
+                fetch(url, dest / name)
+                saved.append(dest / name)
+        if token:
+            time.sleep(pause_s)
+    return saved
