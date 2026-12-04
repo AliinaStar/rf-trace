@@ -1,5 +1,5 @@
 # Smoke run of configs/stft_512_noise.yaml (same settings): the one test record of the subset's
-# smoke_records (YUNZHUO H16 pack2-01), seven copies.
+# smoke_records (YUNZHUO H16 pack2-01), five copies (the levels of the full run).
 #   uv run python scripts/kaggle_run.py --stage 2 --config configs/stft_512_noise_smoke.yaml \
 #       --raw-config configs/read_rfuav_subset.yaml
 run_id: 2026-12-04-mh-2-stft-512-noise-smoke
@@ -19,5 +19,5 @@ stft:
   frame_duration: 0.010
   frame_overlap: 0.002
   noise:
-    snr_db: [-20, -15, -10, -5, 0, 5, 10]   # 0 and 10 are the scene levels (scenes_v0)
+    snr_db: [-10, -5, 0, 5, 10]   # 0 and 10 are the scene levels (scenes_v0)
     splits: [test]
