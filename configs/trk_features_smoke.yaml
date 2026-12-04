@@ -1,0 +1,20 @@
+# Smoke run of configs/trk_features.yaml (same settings): the first smoke records.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_features_smoke.yaml
+run_id: 2026-12-04-mh-4-features-smoke
+stage: 4
+question: does association by bandwidth, duration and period keep a link in fewer tracks than greedy?
+inputs:
+  - rftrace-detections@v2
+seed: 0
+smoke: true
+track:
+  method: features
+  max_df: 15000000   # Hz, scale of the frequency term (greedy's gate)
+  max_gap: 3         # frames
+  features:
+    w_freq: 1.0      # a jump of max_df or more costs this much, never more
+    w_bw: 1.0
+    w_dur: 0.5
+    w_period: 0.5
+    max_cost: 1.5
+    history: 8       # recent detections a track's medians use

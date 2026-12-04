@@ -1103,3 +1103,14 @@ def test_a_kernel_output_read_without_its_version_is_flagged_in_the_diagnostics(
     script = (build(tmp_path) / "runner.py").read_text(encoding="utf-8")
     assert "(kagglehub, that exact version)" in script
     assert 'diag / "input_warnings.txt"' in script and "whose version is not" in script
+
+
+@pytest.mark.parametrize("config", ["configs/trk_features_smoke.yaml", "configs/trk_features.yaml"])
+def test_real_features_tracker_configs_render_on_cpu(tmp_path, config):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    assert cfg.track.method == "features"
+    kernel_dir = kaggle_run.build(root, config, cfg, "4", "martahr", "c0ffee1", tmp_path)
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["enable_gpu"] is False
+    assert "martahr/rftrace-detections" in meta["dataset_sources"]
