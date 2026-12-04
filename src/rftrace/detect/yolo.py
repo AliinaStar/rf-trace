@@ -14,6 +14,8 @@ for every record with frames, all splits (stage 4 tracks them all).
   `runs/<run_id>/weights/yolo.pt`. Refuses to train without CUDA (training runs on Kaggle).
   The frequency shift of docs/contracts.md (at least +-20 MHz, train only) is YOLO's
   `translate`, sized from the band and the frame's shape (`yolo_data.shift_fraction`).
+- `yolo.trained`: weights of an earlier run; `run` then skips training (predict -> evaluate),
+  e.g. the detector of the clean frames on noisy copies (P2-4).
 - `predict`: one `Detection` per kept box (`yolo.conf`, NMS at `yolo.iou`).
 - `yolo.tiles` (P2-3): frames are cut along time into tiles about as wide as they are tall, so
   YOLO's square canvas does not squeeze them; the dataset holds the tiles with the boxes each
@@ -92,7 +94,10 @@ def yolo_settings(cfg: RunConfig) -> YoloSettings:
     return cfg.detect.yolo
 
 
-def default_weights(cfg: RunConfig) -> Path:
+def default_weights(cfg: RunConfig, data_dir: Path) -> Path:
+    """`yolo.trained` under the data dir if set, else where `train` saves them."""
+    if yolo_settings(cfg).trained is not None:
+        return Path(data_dir) / yolo_settings(cfg).trained
     root = run_dir() or Path("runs") / cfg.run_id
     return root / "weights" / WEIGHTS_FILE
 

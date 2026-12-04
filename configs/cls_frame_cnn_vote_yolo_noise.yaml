@@ -1,0 +1,25 @@
+# Stage 5 of the YOLO chain on noisy copies (#16, #14, D8): the P1-7 frame CNN
+# (2026-12-01-mh-5-frame-cnn-vote, not retrained, the same weights as cls_frame_cnn_vote_noise)
+# predicts on the tracks of the YOLO boxes, so against the oracle chain only the detector
+# differs; acc_e2e by snr_db is the number R1 is checked against. Predict only: classify.weights
+# is set, so `run` skips training; the cnn block must match the weights.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_yolo_noise.yaml
+run_id: 2026-12-04-mh-5-frame-cnn-vote-yolo-noise
+stage: 5
+question: how does the accuracy of the YOLO chain fall with the SNR of noisy test copies?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-yolo-noise@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2   # frames + raw/*.json
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: vote
+  crop_size: 64      # px, as the weights were trained
+  weights: weights/frame_cnn.pt
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
