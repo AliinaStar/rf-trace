@@ -1,0 +1,27 @@
+# Stage 5 of the YOLO chain on scenes v0 (#15, P2-8 #20, D8, D12): the P1-7 frame CNN
+# (2026-12-01-mh-5-frame-cnn-vote, not retrained, as cls_frame_cnn_vote_scenes.yaml) on the
+# tracks of the YOLO boxes, so against the oracle chain on scenes only the detector differs.
+# Tracks are scored by their matched boxes (D10, PR #76); acc_e2e by snr_db gives the scene
+# levels 0 and 10 dB (nominal, D12). The LSTM (#18) adds its row once merged. Predict only:
+# classify.weights is set, so `run` skips training; the cnn block must match the weights.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_yolo_scenes.yaml
+run_id: 2026-12-04-mh-5-cnn-vote-yolo-scenes
+stage: 5
+question: how often is a track of a scene right when the boxes come from YOLO?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-yolo-scenes@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: vote
+  crop_size: 64      # px, as the weights were trained
+  weights: weights/frame_cnn.pt
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
