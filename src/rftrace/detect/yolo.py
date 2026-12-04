@@ -15,6 +15,11 @@ for every record with frames, all splits (stage 4 tracks them all).
   The frequency shift of docs/contracts.md (at least +-20 MHz, train only) is YOLO's
   `translate`, sized from the band and the frame's shape (`yolo_data.shift_fraction`).
 - `predict`: one `Detection` per kept box (`yolo.conf`, NMS at `yolo.iou`).
+- `yolo.tiles` (P2-3): frames are cut along time into tiles about as wide as they are tall, so
+  YOLO's square canvas does not squeeze them; the dataset holds the tiles with the boxes each
+  shows, and the boxes predicted on the tiles of a frame are joined back across tiles
+  (`yolo_data.merge_tile_boxes`). `map50` is then scored on whole frames by rftrace
+  (`frame_map50`), since ultralytics val would score tiles.
 - `evaluate`: `map50` (ultralytics val on one split, test by default) via `write_metrics`;
   diagnostics `diagnostics/detect_<split>.json`: precision, recall, mAP@0.5:0.95, mAP per
   class, and the missed and false boxes of the written detections against the oracle boxes,
@@ -31,9 +36,11 @@ from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 import yaml
+from PIL import Image
 
-from rftrace.config import RunConfig, YoloSettings
+from rftrace.config import RunConfig, TileSettings, YoloSettings
 from rftrace.contracts import (
     Detection,
     FramesMeta,
@@ -48,12 +55,17 @@ from rftrace.detect.oracle import oracle_detections
 from rftrace.detect.yolo_data import (
     CLASS_NAMES,
     BoxCounts,
+    average_precision,
     geometry,
     label_lines,
     match_record,
+    merge_tile_boxes,
     shift_fraction,
+    tile_label_lines,
+    tile_spans,
     to_detections,
 )
+from rftrace.evaluate.truth import match, true_pieces
 from rftrace.runtime import (
     SPLITS,
     diagnostics_dir,
@@ -65,6 +77,7 @@ from rftrace.runtime import (
 
 WEIGHTS_FILE = "yolo.pt"
 PREDICT_BATCH = 32  # frames per ultralytics predict call
+AP_CONF = 0.001  # keep almost every box when scoring AP, as ultralytics val does
 
 
 class StageError(Exception):
@@ -122,13 +135,20 @@ def link_or_copy(src: Path, dst: Path) -> None:
         shutil.copyfile(src, dst)
 
 
-def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]) -> Path:
+def build_dataset(
+    root: Path,
+    data_dir: Path,
+    inputs: Inputs,
+    ids: Sequence[str],
+    tiles: TileSettings | None = None,
+) -> Path:
     """Frames of `ids` with their oracle boxes as a YOLO dataset under `root`; its data.yaml.
 
     `images/<split>/<record_id>__<frame>.png` and `labels/<split>/<same>.txt`, the split of the
     recording. A frame without boxes gets an empty label file (a background image). A split with
     no records points at another one, so ultralytics finds every key; only the splits the caller
-    uses matter.
+    uses matter. With `tiles`, each frame is cut into its tiles (`<name>__t<i>.png`, written:
+    a crop cannot be a link), each with the boxes it shows.
     """
     metas, frames = inputs
     used = set()
@@ -141,11 +161,22 @@ def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]
         images, labels = root / "images" / raw.split, root / "labels" / raw.split
         images.mkdir(parents=True, exist_ok=True)
         labels.mkdir(parents=True, exist_ok=True)
+        spans = tile_spans(geo.width, tiles.width, tiles.overlap) if tiles else None
         for k, src in enumerate(frame_files(data_dir, rid, fm)):
             name = f"{rid}__{k:06d}"
-            link_or_copy(src, images / f"{name}.png")
-            lines = label_lines(by_frame.get(k, []), geo.width, geo.height)
-            (labels / f"{name}.txt").write_text("".join(f"{x}\n" for x in lines), "utf-8")
+            dets = by_frame.get(k, [])
+            if spans is None:
+                link_or_copy(src, images / f"{name}.png")
+                lines = label_lines(dets, geo.width, geo.height)
+                (labels / f"{name}.txt").write_text("".join(f"{x}\n" for x in lines), "utf-8")
+                continue
+            pixels = read_frame(src)
+            for i, span in enumerate(spans):
+                Image.fromarray(np.ascontiguousarray(pixels[:, span[0] : span[1]])).save(
+                    images / f"{name}__t{i}.png", compress_level=1
+                )
+                lines = tile_label_lines(dets, span, geo.height)
+                (labels / f"{name}__t{i}.txt").write_text("".join(f"{x}\n" for x in lines), "utf-8")
         used.add(raw.split)
     if not used:
         raise StageError("no records to build a YOLO dataset from")
@@ -158,6 +189,11 @@ def build_dataset(root: Path, data_dir: Path, inputs: Inputs, ids: Sequence[str]
     data_yaml = root / "data.yaml"
     data_yaml.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
     return data_yaml
+
+
+def read_frame(path: Path) -> np.ndarray:
+    with Image.open(path) as img:
+        return np.asarray(img.convert("L"), dtype=np.uint8)
 
 
 def training_device() -> str:
@@ -188,9 +224,13 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
     if not {"train", "val"} <= splits:
         raise StageError(f"training needs train and val records, the inputs have {sorted(splits)}")
     geos = [geometry(metas[rid], frames[rid]) for rid in ids]
-    translate = max(shift_fraction(g.band, g.height, g.width) for g in geos)
+    # what YOLO's canvas holds: a tile when tiling, else the whole frame
+    translate = max(
+        shift_fraction(g.band, g.height, min(g.width, s.tiles.width) if s.tiles else g.width)
+        for g in geos
+    )
     with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
-        data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids)
+        data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids, s.tiles)
         model = YOLO(s.weights)
         model.train(
             data=str(data_yaml),
@@ -220,15 +260,42 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
     return weights
 
 
-def predict_frames(model, files: Sequence[Path], s: YoloSettings, device: str) -> list[tuple]:
-    """(xyxy boxes, confidences) per frame, in order, as plain lists."""
+def predict_frames(
+    model,
+    files: Sequence[Path],
+    s: YoloSettings,
+    device: str,
+    width: int,
+    conf: float | None = None,
+) -> list[tuple]:
+    """(xyxy boxes, confidences) per frame, in order, as plain lists, in frame pixels.
+
+    With `s.tiles`, each frame (`width` columns) is cut into its tiles, YOLO sees the tiles, and
+    their boxes are joined back (`merge_tile_boxes`). `conf` overrides `s.conf` (AP scoring).
+    """
+    kw = {"imgsz": s.imgsz, "conf": s.conf if conf is None else conf, "iou": s.iou}
     out = []
-    for start in range(0, len(files), PREDICT_BATCH):
-        batch = [str(p) for p in files[start : start + PREDICT_BATCH]]
-        for r in model.predict(
-            batch, imgsz=s.imgsz, conf=s.conf, iou=s.iou, device=device, verbose=False
-        ):
-            out.append((r.boxes.xyxy.cpu().tolist(), r.boxes.conf.cpu().tolist()))
+    if s.tiles is None:
+        for start in range(0, len(files), PREDICT_BATCH):
+            batch = [str(p) for p in files[start : start + PREDICT_BATCH]]
+            for r in model.predict(batch, device=device, verbose=False, **kw):
+                out.append((r.boxes.xyxy.cpu().tolist(), r.boxes.conf.cpu().tolist()))
+        return out
+    spans = tile_spans(width, s.tiles.width, s.tiles.overlap)
+    per_batch = max(1, PREDICT_BATCH // len(spans))
+    for start in range(0, len(files), per_batch):
+        crops = []
+        for path in files[start : start + per_batch]:
+            pixels = read_frame(path)
+            for x0, x1 in spans:  # grey to the 3 channels ultralytics expects
+                crops.append(np.repeat(pixels[:, x0:x1, None], 3, axis=2))
+        results = model.predict(crops, device=device, verbose=False, **kw)
+        for f in range(len(results) // len(spans)):
+            parts = []
+            for i, (x0, _) in enumerate(spans):
+                r = results[f * len(spans) + i]
+                parts.append((x0, r.boxes.xyxy.cpu().tolist(), r.boxes.conf.cpu().tolist()))
+            out.append(merge_tile_boxes(parts, s.tiles.merge_y_iou))
     return out
 
 
@@ -246,7 +313,8 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> dict[str, int]:
     total = 0
     for rid in ids:
         geo = geometry(metas[rid], frames[rid])
-        per_frame = predict_frames(model, frame_files(data_dir, rid, frames[rid]), s, device)
+        files = frame_files(data_dir, rid, frames[rid])
+        per_frame = predict_frames(model, files, s, device, geo.width)
         detections = [
             d
             for k, (boxes, confs) in enumerate(per_frame)
@@ -298,6 +366,31 @@ def box_counts(data_dir: Path, inputs: Inputs, ids: Sequence[str]) -> dict:
     }
 
 
+def frame_map50(
+    model, data_dir: Path, inputs: Inputs, ids: Sequence[str], s: YoloSettings
+) -> float:
+    """AP50 over whole frames: every box above AP_CONF (joined across tiles when tiling) matched
+    to the oracle boxes of its frame at IoU >= 0.5 (`rftrace.evaluate.truth.match`)."""
+    metas, frames = inputs
+    scored, n_true = [], 0
+    device = inference_device()
+    for rid in ids:
+        geo = geometry(metas[rid], frames[rid])
+        files = frame_files(data_dir, rid, frames[rid])
+        per_frame = predict_frames(model, files, s, device, geo.width, conf=AP_CONF)
+        dets = [
+            d
+            for k, (boxes, confs) in enumerate(per_frame)
+            for d in to_detections(rid, k, boxes, confs, geo)
+        ]
+        pieces = true_pieces(metas[rid], frames[rid])
+        n_true += len(pieces)
+        scored += [
+            (d.confidence, p is not None) for d, p in zip(dets, match(dets, pieces), strict=True)
+        ]
+    return average_precision(scored, n_true)
+
+
 def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
     """`map50` (also via write_metrics) and the stage 3 diagnostics of one split."""
     from ultralytics import YOLO
@@ -310,8 +403,9 @@ def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
     if not ids:
         raise StageError(f"no records in split {split!r}")
     counts = box_counts(data_dir, inputs, ids)
+    frame_ap50 = frame_map50(YOLO(str(weights)), data_dir, inputs, ids, s)
     with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
-        data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids)
+        data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids, s.tiles)
         result = YOLO(str(weights)).val(
             data=str(data_yaml),
             split=split,
@@ -333,12 +427,16 @@ def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
                 CLASS_NAMES[i]: float(v) for i, v in enumerate(box.maps) if i in CLASS_NAMES
             },
         }
-    metrics = {"map50": val["map50"]}
+    # Tiled, ultralytics val scores tiles, not frames: map50 is then the frame-level AP50.
+    metrics = {"map50": frame_ap50 if s.tiles else val["map50"]}
     write_metrics(metrics)
     report = {
         "split": split,
         "n_records": len(ids),
-        "val": val,  # ultralytics val: all boxes above its own low confidence
+        "map50_source": "frames, rftrace" if s.tiles else "frames, ultralytics val",
+        "frame_ap50": frame_ap50,  # whole frames, boxes joined across tiles, our matching
+        # ultralytics val: all boxes above its own low confidence; on tiles when tiling
+        "val_tiles" if s.tiles else "val": val,
         "kept_boxes": {"conf": s.conf, "iou": s.iou, **counts},  # the written detections
     }
     print(json.dumps(report, indent=2))

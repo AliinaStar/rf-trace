@@ -1,0 +1,30 @@
+# Stage 3, P2-3 (#15): YOLOv8n on frames cut into tiles along time, against the baseline
+# 2026-12-02-mh-3-yolov8n-base (map50 0.52, imgsz 640 squeezing 512 x 1953 frames 3x in time).
+# Smoke run of det_yolov8n_tiles.yaml (1 epoch, the smoke records).
+# Run on Kaggle only: uv run python scripts/kaggle_run.py --stage 3 --config <this file>.
+# Tiles of 512 x 512 px (5 per frame), shown to YOLO at their own size (imgsz 512): no squeeze,
+# no padding. Bursts up to ~1000 px wide (FPV COMBO, 5 ms) cross tile edges; their pieces are
+# joined back across tiles (merge_y_iou). map50 is scored on whole frames (rftrace), as the
+# baseline's on whole frames (ultralytics). 15 epochs: the baseline's val map50 plateaued by
+# epoch 4, and 5x as many images per epoch make each epoch longer.
+run_id: 2026-12-04-mh-3-yolov8n-tiles-smoke
+stage: 3
+question: does cutting frames into square tiles let YOLOv8n find more bursts than the squeezed whole frame?
+inputs:
+  - rftrace-frames@v1   # the P1-7 smoke frames (3 H16 records)
+  - rftrace-raw@v2
+seed: 0
+smoke: true
+detect:
+  backend: yolo
+  yolo:
+    weights: yolov8n.pt
+    epochs: 15
+    imgsz: 512            # px, a tile's own size
+    batch_size: 16
+    conf: 0.25            # kept boxes in detections/
+    iou: 0.7              # NMS
+    tiles:
+      width: 512          # px (frame columns) per tile
+      overlap: 128        # px, at least, between neighbouring tiles
+      merge_y_iou: 0.7    # pieces of one burst: overlap in time and this IoU in frequency

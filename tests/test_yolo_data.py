@@ -167,3 +167,69 @@ def test_match_record_keeps_frames_apart():
     truth = [_det(0, 0, 10, 10, frame_idx=0)]
     preds = [_det(0, 0, 10, 10, frame_idx=1)]
     assert match_record(preds, truth) == BoxCounts(found=0, missed=1, false=1)
+
+
+# --- tiles -------------------------------------------------------------------------------------
+
+
+def test_tile_spans_cover_the_frame_evenly_with_at_least_the_overlap():
+    from rftrace.detect.yolo_data import tile_spans
+
+    spans = tile_spans(1953, 512, 128)
+    assert spans[0][0] == 0 and spans[-1][1] == 1953
+    assert all(x1 - x0 == 512 for x0, x1 in spans)
+    overlaps = [a[1] - b[0] for a, b in zip(spans, spans[1:], strict=False)]
+    assert min(overlaps) >= 128 and len(spans) == 5
+    assert tile_spans(300, 512, 128) == [(0, 300)]
+
+
+def test_tile_labels_move_and_clip_the_boxes_into_the_tile():
+    from rftrace.detect.yolo_data import tile_label_lines
+
+    (line,) = tile_label_lines([_det(90, 0, 20, 10)], (100, 200), height=100)
+    _, xc, _, w, _ = line.split()
+    assert (float(xc), float(w)) == pytest.approx((0.05, 0.1))  # 100..110 of the tile
+    assert tile_label_lines([_det(10, 0, 20, 10)], (100, 200), height=100) == []
+
+
+def test_merge_joins_a_burst_cut_by_tile_edges_across_three_tiles():
+    from rftrace.detect.yolo_data import merge_tile_boxes
+
+    # one burst at columns 300..1100, rows 10..20, seen in tiles starting at 0, 360 and 720
+    parts = [
+        (0, [[300, 10, 512, 20]], [0.6]),
+        (360, [[0, 10, 512, 20]], [0.9]),
+        (720, [[0, 10, 380, 21]], [0.7]),
+    ]
+    boxes, confs = merge_tile_boxes(parts, min_y_iou=0.7)
+    assert boxes == [[300.0, 10.0, 1100.0, 21.0]] and confs == [0.9]
+
+
+def test_merge_keeps_apart_what_is_not_one_burst():
+    from rftrace.detect.yolo_data import merge_tile_boxes
+
+    parts = [
+        (0, [[400, 10, 512, 20], [400, 60, 512, 70]], [0.9, 0.8]),  # two bands in one tile
+        (360, [[60, 40, 120, 50], [160, 60, 200, 70]], [0.7, 0.6]),  # other band; after a gap
+    ]
+    boxes, _ = merge_tile_boxes(parts, min_y_iou=0.7)
+    assert len(boxes) == 4
+
+
+def test_merge_checks_boxes_against_confidences():
+    from rftrace.detect.yolo_data import merge_tile_boxes
+
+    with pytest.raises(ValueError, match="confidences"):
+        merge_tile_boxes([(0, [[0, 0, 1, 1]], [])], 0.7)
+
+
+def test_average_precision_on_101_recall_points():
+    from rftrace.detect.yolo_data import average_precision
+
+    assert average_precision([(0.9, True), (0.8, True)], 2) == pytest.approx(1.0)
+    # half the boxes found, all right: precision 1 up to recall 0.5 (51 of 101 points)
+    assert average_precision([(0.9, True)], 2) == pytest.approx(51 / 101)
+    # a false box ranked first halves the precision everywhere
+    assert average_precision([(0.9, False), (0.5, True)], 1) == pytest.approx(0.5)
+    with pytest.raises(ValueError):
+        average_precision([], 0)

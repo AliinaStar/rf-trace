@@ -105,6 +105,30 @@ class StftSettings(_Schema):
         return self
 
 
+class TileSettings(_Schema):
+    """Cut each frame along time into tiles before YOLO sees it (P2-3).
+
+    A 512 x 1953 frame on YOLO's square canvas is squeezed about 3x in time at imgsz 640; tiles
+    about as wide as they are tall are not. Boxes of a burst cut by a tile edge are joined again
+    across tiles (`merge_y_iou`).
+    """
+
+    width: int = Field(gt=0, description="px (frame columns) per tile")
+    overlap: int = Field(ge=0, description="px shared by neighbouring tiles, at least")
+    merge_y_iou: float = Field(
+        gt=0,
+        le=1,
+        description="boxes of two tiles that overlap in time and have at least this IoU in "
+        "frequency are one burst",
+    )
+
+    @model_validator(mode="after")
+    def _overlap_fits(self) -> Self:
+        if self.overlap >= self.width:
+            raise ValueError(f"tile overlap {self.overlap} px must be below its width {self.width}")
+        return self
+
+
 class YoloSettings(_Schema):
     weights: str = Field(description="starting weights, e.g. yolov8n.pt")
     epochs: int = Field(gt=0)
@@ -112,6 +136,9 @@ class YoloSettings(_Schema):
     batch_size: int = Field(gt=0)
     conf: float = Field(ge=0, le=1, description="confidence threshold of a kept box")
     iou: float = Field(ge=0, le=1, description="IoU threshold of non-maximum suppression")
+    tiles: TileSettings | None = Field(
+        default=None, description="cut frames into tiles along time; null: the whole frame"
+    )
 
 
 class DetectSettings(_Schema):
