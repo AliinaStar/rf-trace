@@ -1103,3 +1103,21 @@ def test_a_kernel_output_read_without_its_version_is_flagged_in_the_diagnostics(
     script = (build(tmp_path) / "runner.py").read_text(encoding="utf-8")
     assert "(kagglehub, that exact version)" in script
     assert 'diag / "input_warnings.txt"' in script and "whose version is not" in script
+
+
+@pytest.mark.parametrize(
+    ("config", "weights_from"),
+    [
+        ("configs/cls_frame_cnn_lstm_smoke.yaml", "rftrace-2026-12-01-mh-5-frame-cnn-vote"),
+        ("configs/cls_frame_cnn_lstm.yaml", "rftrace-2026-12-01-mh-5-frame-cnn-vote"),
+        ("configs/cls_frame_cnn_lstm_yolo.yaml", "rftrace-2026-12-04-mh-5-frame-cnn-lstm"),
+    ],
+)
+def test_real_lstm_configs_render_on_a_gpu_with_one_weights_source(tmp_path, config, weights_from):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    kernel_dir = kaggle_run.build(root, config, cfg, "5", "martahr", "c0ffee1", tmp_path)
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["enable_gpu"] is True
+    assert f"martahr/{weights_from}" in meta["kernel_sources"]
+    assert runner_constants(kernel_dir)["IQ_STEPS"] == []
