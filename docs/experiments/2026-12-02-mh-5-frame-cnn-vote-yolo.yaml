@@ -1,0 +1,63 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-02-mh-5-frame-cnn-vote-yolo
+date: 2026-12-02
+who: mh
+stage: 5
+question: how often is a track right when the boxes come from YOLO instead of the
+  labels?
+commit: 60b2296f3d3fa37077f4819b181a3038f2042276
+config: configs/cls_frame_cnn_vote_yolo.yaml
+inputs:
+- rftrace-raw@v2
+- martahr/rftrace-2026-12-02-mh-4-greedy-yolo@k1
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+metrics:
+  acc_frame: 0.6631759698171616
+  acc_vote: 0.7855670103092783
+  gain_pp: 12.239104049211669
+  acc_frame_by_snr:
+    1: 0.48555829517435717
+    6: 0.5704562641794807
+    15: 0.9889807162534435
+    22: 0.9340974212034384
+    25: 0.9360036832412523
+    30: 0.36893903024483915
+    31: 0.6772896500372301
+    36: 0.7443543356207112
+    46: 0.9578207381370826
+  acc_vote_by_snr:
+    1: 0.8627450980392157
+    6: 0.9256198347107438
+    15: 1.0
+    22: 0.7272727272727273
+    25: 1.0
+    30: 0.7875
+    31: 0.8787878787878788
+    36: 0.3191489361702128
+    46: 1.0
+  gain_pp_by_snr:
+    1: 37.718680286485856
+    6: 35.51635705312631
+    15: 1.1019283746556474
+    22: -20.682469393071113
+    25: 6.399631675874772
+    30: 41.85609697551608
+    31: 20.14982287506487
+    36: -42.52053994504984
+    46: 4.217926186291743
+baseline: 2026-12-01-mh-5-frame-cnn-vote
+artifacts: kaggle:martahr/rftrace-2026-12-02-mh-5-frame-cnn-vote-yolo@v1
+status: done
+conclusion: >-
+  Stage 5 on the YOLO chain (YOLOv8n boxes -> greedy tracks), CNN trained again on the crops
+  of those boxes; 25 min on a Kaggle GPU. The metrics above score each track against its
+  recording's model, so the 31 false tracks (no true box under them) count too. Against the
+  labelled boxes (rftrace.evaluate, D10) on test: acc_frame 0.66, acc_vote 0.80, gain_pp +13
+  over 454 tracks, of which 31 are false. The e2e comparison with the oracle chain
+  (rftrace.evaluate --stage e2e --reference-dir, #64), test, model vs oracle: detection recall
+  0.49 vs 1 (-51 pp), precision 0.73 vs 1, idf1 0.38 vs 0.63 (-25 pp), acc_vote 0.80 vs 0.83
+  (-3 pp), acc_e2e 0.59 vs 0.70 (22 vs 26 of 37 drones, -11 pp). So the detector costs most, the
+  tracker next, and the classifier barely notices the YOLO boxes; voting over a track still adds
+  about 12 pp. Not a journal metric here (stage 5 allows acc_*), and no e2e run config exists:
+  the e2e numbers are recorded in this conclusion.
