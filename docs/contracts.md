@@ -281,7 +281,9 @@ each detection. The classifier looks at those crops.
 1. Take the track's `detections`, sorted by `t_start`.
 2. For each detection, open `frames/<record_id>/<frame_idx:06d>.png` and cut the box `x, y, w, h`.
 3. The frame CNN names a drone model for each crop. That is one vote, **one per detection**.
-4. `vote` counts the votes. `lstm` reads the CNN's feature vectors in time order.
+4. `vote` counts the votes. `lstm` reads the CNN's feature vectors in time order, each next
+   to four relative numbers of its box (Δ centre frequency, bandwidth, duration, Δ start;
+   never the absolute frequency), in windows of `classify.lstm.max_len` detections.
 5. Write one answer per track, and keep every single vote in `votes`.
 
 **Why one vote per detection.** One frame holds many boxes: a hopping or bursting transmitter

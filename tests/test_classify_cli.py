@@ -67,13 +67,17 @@ LSTM_BLOCK = """  lstm:
 """
 
 
-def make_config(tmp_path: Path, backend="vote", smoke=False, weights=None) -> Path:
+def make_config(
+    tmp_path: Path, backend="vote", smoke=False, weights=None, lstm_weights=None
+) -> Path:
     path = tmp_path / "cls.yaml"
     text = CONFIG.format(backend=backend, smoke=str(smoke).lower())
     if weights is not None:
         text += f"  weights: {weights}\n"
     if backend == "lstm":
         text += LSTM_BLOCK
+        if lstm_weights is not None:
+            text += f"    weights: {lstm_weights}\n"
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -163,14 +167,6 @@ def args(tmp_path: Path, data: Path, *extra: str) -> list[str]:
         "--weights",
         str(tmp_path / "w" / "cnn.pt"),
     ]
-
-
-def test_lstm_backend_is_refused(tmp_path, capsys):
-    rc = cli.main(
-        ["--config", str(make_config(tmp_path, backend="lstm")), "--data-dir", str(tmp_path)]
-    )
-    assert rc == 1
-    assert "lstm is not implemented in P1" in capsys.readouterr().err
 
 
 def test_evaluate_without_torch(tmp_path, monkeypatch):
@@ -329,3 +325,99 @@ def test_missing_config_weights_are_an_error(tmp_path, monkeypatch, capsys):
     argv = ["--config", str(cfg), "--data-dir", str(data), "--subset", str(make_subset(tmp_path))]
     assert cli.main(argv) == 1
     assert "frame_cnn.pt not found" in capsys.readouterr().err
+
+
+# --- backend lstm (torch) --------------------------------------------------------------------
+
+
+def lstm_argv(tmp_path: Path, data: Path, *extra: str, **config) -> list[str]:
+    return [
+        *extra,
+        "--config",
+        str(make_config(tmp_path, backend="lstm", **config)),
+        "--data-dir",
+        str(data),
+        "--subset",
+        str(make_subset(tmp_path)),
+    ]
+
+
+def test_lstm_run_trains_both_and_reports_three_accuracies(tmp_path, monkeypatch):
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    data = make_data(tmp_path / "data")
+
+    assert cli.main(lstm_argv(tmp_path, data)) == 0
+
+    weights = run / "weights"
+    assert sorted(p.name for p in weights.iterdir()) == ["frame_cnn.pt", "track_lstm.pt"]
+    for rid in RECORDS:
+        for r in read_results(data / "results" / f"{rid}.json"):
+            assert [v.det_idx for v in r.votes] == [0, 1, 2]  # the frame CNN still votes
+            assert r.type_pred in {"A", "B"} and 0 <= r.type_conf <= 1
+    metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    assert set(metrics) >= {"acc_frame", "acc_vote", "acc_lstm", "gain_pp"}
+    assert metric_problems("5", metrics) == []
+    diag = run / "diagnostics"
+    assert "lstm" in json.loads((diag / "classify_test.json").read_text(encoding="utf-8"))
+    history = json.loads((diag / "lstm_history.json").read_text(encoding="utf-8"))
+    assert len(history["history"]) == 2 and "val_track_acc" in history["history"][0]
+
+
+def test_lstm_reads_a_given_cnn_and_keeps_a_copy_next_to_the_lstm(tmp_path, monkeypatch):
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    data = make_data(tmp_path / "data")
+    assert cli.main(args(tmp_path, data, "train")) == 0  # a vote run's CNN
+    (data / "weights").mkdir()
+    (data / "weights" / "frame_cnn.pt").write_bytes((tmp_path / "w" / "cnn.pt").read_bytes())
+
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    monkeypatch.setattr(cli, "train", lambda *a: pytest.fail("trained the CNN despite weights"))
+    assert cli.main(lstm_argv(tmp_path, data, weights="weights/frame_cnn.pt")) == 0
+    kept = run / "weights"
+    assert (kept / "track_lstm.pt").exists()
+    assert (kept / "frame_cnn.pt").read_bytes() == (data / "weights" / "frame_cnn.pt").read_bytes()
+
+
+def test_lstm_with_both_weights_trains_nothing(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    first = tmp_path / "first"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(first))
+    data = make_data(tmp_path / "data")
+    assert cli.main(lstm_argv(tmp_path, data, "train")) == 0
+    (data / "weights").mkdir()
+    for name in ("frame_cnn.pt", "track_lstm.pt"):
+        (data / "weights" / name).write_bytes((first / "weights" / name).read_bytes())
+
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    monkeypatch.setattr(cli, "train", lambda *a: pytest.fail("trained the CNN"))
+    monkeypatch.setattr(cli, "train_lstm", lambda *a: pytest.fail("trained the LSTM"))
+    given = {"weights": "weights/frame_cnn.pt", "lstm_weights": "weights/track_lstm.pt"}
+    assert cli.main(lstm_argv(tmp_path, data, **given)) == 0
+    assert "acc_lstm" in json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    info = json.loads((run / "diagnostics" / "lstm_weights.json").read_text(encoding="utf-8"))
+    assert info["cell"] == "lstm" and info["max_len"] == 2
+    assert cli.main(lstm_argv(tmp_path, data, "train", **given)) == 1
+    assert "classify.lstm.weights" in capsys.readouterr().err
+
+
+def test_lstm_training_is_seeded(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    data = make_data(tmp_path / "data")
+    states = []
+    for name in ("a", "b"):
+        monkeypatch.setenv("RFTRACE_RUN_DIR", str(tmp_path / name))
+        assert cli.main(lstm_argv(tmp_path, data, "train")) == 0
+        ckpt = torch.load(tmp_path / name / "weights" / "track_lstm.pt", weights_only=True)
+        states.append(ckpt["state_dict"])
+    assert states[0].keys() == states[1].keys()
+    assert all(torch.equal(states[0][k], states[1][k]) for k in states[0])
