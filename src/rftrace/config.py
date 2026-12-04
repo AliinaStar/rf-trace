@@ -60,6 +60,25 @@ class ReadSettings(_Schema):
     threshold: ThresholdSettings
 
 
+class NoiseSettings(_Schema):
+    """Stage 2: noisy copies at known SNR levels, for a dataset without them (P2-4).
+
+    Each record of `splits` becomes one copy per level, `<record_id>-snr<level>`, with white noise
+    added as in the scene generator: a one-source scene without shifts (D12).
+    """
+
+    snr_db: list[float] = Field(min_length=1, description="dB; noise vs the record's mean power")
+    splits: list[Literal["train", "val", "test"]] = Field(
+        default=["test"], min_length=1, description="splits whose records get copies"
+    )
+
+    @model_validator(mode="after")
+    def _levels_differ(self) -> Self:
+        if len(set(self.snr_db)) != len(self.snr_db):
+            raise ValueError(f"snr_db has a level twice: {self.snr_db}")
+        return self
+
+
 class StftSettings(_Schema):
     """Stage 2: IQ -> spectrogram frames (the settings that end up in FramesMeta)."""
 
@@ -71,6 +90,9 @@ class StftSettings(_Schema):
     vmax: float = Field(description="dB of pixel value 255; global, the same for all recordings")
     frame_duration: float = Field(default=0.010, gt=0, description="s, contracts seam 2 -> 3")
     frame_overlap: float = Field(default=0.002, ge=0, description="s, contracts seam 2 -> 3")
+    noise: NoiseSettings | None = Field(
+        default=None, description="write only noisy copies of these splits, not the records"
+    )
 
     @model_validator(mode="after")
     def _settings_are_consistent(self) -> Self:
@@ -161,6 +183,13 @@ class ClassifySettings(_Schema):
     )
     crop_size: int = Field(gt=0, description="px, side of the square crop fed to the CNN")
     cnn: CnnSettings
+    weights: str | None = Field(
+        default=None,
+        description=(
+            "trained frame CNN, relative to the data dir (on Kaggle: `weights/frame_cnn.pt` of"
+            " a stage 5 kernel output listed in inputs); set, `run` skips training"
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod

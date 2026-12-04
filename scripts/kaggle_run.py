@@ -79,8 +79,9 @@ def mounts(inputs: list[str], user: str) -> list[dict]:
 
     Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there. A kernel
     output (too big to pass through a laptop, e.g. the frames of the whole subset) gives every
-    `data/<folder>/` it has that no dataset gave. Inputs with another version (e.g.
-    `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
+    `data/<folder>/` it has that no dataset gave, except the stage's own output folder, and its
+    `weights/` as `data/weights/` (trained weights, e.g. stage 5 `classify.weights`). Inputs with
+    another version (e.g. `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
     """
     datasets, kernels = [], []
     for spec in inputs:

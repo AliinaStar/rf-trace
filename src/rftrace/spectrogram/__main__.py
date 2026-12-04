@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.data_dir / "raw").is_dir():
         raise SystemExit(f"{args.data_dir / 'raw'} not found: run stage 1 first")
 
-    counts = convert_frames(args.data_dir, cfg.stft, smoke=cfg.smoke)
+    counts = convert_frames(args.data_dir, cfg.stft, smoke=cfg.smoke, seed=cfg.seed)
     print(
         f"stage 2: {counts['records']} records, {counts['written']} written, "
         f"{counts['skipped']} already there"
