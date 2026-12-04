@@ -57,11 +57,23 @@ classify:
 """
 
 
+LSTM_BLOCK = """  lstm:
+    hidden: 8
+    layers: 1
+    max_len: 2
+    epochs: 2
+    batch_size: 4
+    lr: 0.01
+"""
+
+
 def make_config(tmp_path: Path, backend="vote", smoke=False, weights=None) -> Path:
     path = tmp_path / "cls.yaml"
     text = CONFIG.format(backend=backend, smoke=str(smoke).lower())
     if weights is not None:
         text += f"  weights: {weights}\n"
+    if backend == "lstm":
+        text += LSTM_BLOCK
     path.write_text(text, encoding="utf-8")
     return path
 

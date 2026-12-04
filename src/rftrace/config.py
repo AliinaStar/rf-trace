@@ -174,6 +174,26 @@ class CnnSettings(_Schema):
     lr: float = Field(gt=0)
 
 
+class LstmSettings(_Schema):
+    """Stage 5 `lstm`: the recurrent model that reads a track's detections in time order."""
+
+    hidden: int = Field(gt=0, description="units of the recurrent cell")
+    layers: int = Field(gt=0, description="stacked recurrent layers")
+    max_len: int = Field(
+        gt=0, description="detections per window; a track is read as consecutive windows"
+    )
+    epochs: int = Field(gt=0)
+    batch_size: int = Field(gt=0, description="windows per batch")
+    lr: float = Field(gt=0)
+    weights: str | None = Field(
+        default=None,
+        description=(
+            "trained LSTM, relative to the data dir (on Kaggle: `weights/track_lstm.pt` of a"
+            " stage 5 lstm kernel output listed in inputs); set, `run` skips training it"
+        ),
+    )
+
+
 class ClassifySettings(_Schema):
     """Stage 5: per-track classifier."""
 
@@ -190,6 +210,7 @@ class ClassifySettings(_Schema):
             " a stage 5 kernel output listed in inputs); set, `run` skips training"
         ),
     )
+    lstm: LstmSettings | None = Field(default=None, description="required with backend: lstm")
 
     @model_validator(mode="before")
     @classmethod
@@ -203,6 +224,10 @@ class ClassifySettings(_Schema):
     def _cell_only_with_lstm(self) -> Self:
         if self.backend == "vote" and self.cell is not None:
             raise ValueError("cell is set but backend is vote")
+        if self.backend == "vote" and self.lstm is not None:
+            raise ValueError("an lstm block is set but backend is vote")
+        if self.backend == "lstm" and self.lstm is None:
+            raise ValueError("backend lstm needs an lstm block")
         return self
 
 

@@ -106,13 +106,20 @@ def test_input_must_be_versioned(tmp_path):
     assert ": inputs.0: " in line
 
 
+LSTM = {"hidden": 16, "layers": 1, "max_len": 8, "epochs": 1, "batch_size": 4, "lr": 1e-3}
+
+
 def classify(**over):
     block = {
         "backend": "lstm",
         "crop_size": 64,
         "cnn": {"arch": "resnet18", "pretrained": True, "epochs": 1, "batch_size": 8, "lr": 1e-3},
     }
-    data = base(stage=5, inputs=["rftrace-tracks@v1"], classify=block | over)
+    block |= over
+    if block["backend"] == "lstm" and "lstm" not in over:
+        block["lstm"] = LSTM
+    block = {k: v for k, v in block.items() if v is not None}  # lstm=None: no lstm block
+    data = base(stage=5, inputs=["rftrace-tracks@v1"], classify=block)
     del data["track"]
     return data
 
@@ -281,3 +288,13 @@ def test_stage6_cnn1d_loads(tmp_path):
     cfg = load_config(write(tmp_path, stage6(backend="cnn1d", cnn1d=CNN1D)))
     assert cfg.fingerprint is not None and cfg.fingerprint.level == "model"
     assert cfg.fingerprint.cnn1d is not None and cfg.fingerprint.cnn1d.piece_len == 64
+
+
+def test_lstm_block_goes_with_the_lstm_backend(tmp_path):
+    cfg = load_config(write(tmp_path, classify()))
+    assert cfg.classify.lstm.max_len == 8 and cfg.classify.lstm.weights is None
+    (line,) = errors_of(tmp_path, classify(lstm=None))
+    assert "backend lstm needs an lstm block" in line
+    (line,) = errors_of(tmp_path, classify(backend="vote", lstm=LSTM))
+    assert "an lstm block is set but backend is vote" in line
+    assert load_config(write(tmp_path, classify(backend="vote"))).classify.lstm is None
