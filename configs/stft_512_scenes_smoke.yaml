@@ -1,6 +1,6 @@
 # Smoke run of configs/stft_512_scenes.yaml (same settings): the first scenes of the dataset.
 #   uv run python scripts/kaggle_run.py --stage 2 --config configs/stft_512_scenes_smoke.yaml
-run_id: 2026-12-04-as-2-stft-512-scenes-smoke
+run_id: 2026-12-04-mh-2-stft-512-scenes-smoke
 stage: 2
 question: does stage 2 read scenes from a scenes dataset on Kaggle?
 inputs:

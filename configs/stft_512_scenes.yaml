@@ -6,7 +6,7 @@
 # "Stages on scenes"). Fix @v<N> once that dataset exists. Save the frames as
 # rftrace-frames-scenes. Settings as configs/stft_512.yaml, so RFUAV and scene frames match.
 # About 25 frames per 0.2 s scene, ~0.74 MB each: ~1.9 GB for 100 scenes.
-run_id: 2026-12-04-as-2-stft-512-scenes
+run_id: 2026-12-04-mh-2-stft-512-scenes
 stage: 2
 question: does stage 2 write frames of every scene of scenes v0 on Kaggle?
 inputs:
