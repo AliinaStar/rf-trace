@@ -1,0 +1,29 @@
+# Stage 2, noisy copies (P2-4, #16): the test records of the P1-7 subset with white noise added
+# at known levels, frames of the copies only. RFUAV's own SNR levels (ReferenceSNRLevel) are few
+# and high; the copies give a curve down to where the chain breaks (D8). A level is the noise
+# relative to a record's mean power, its own noise floor included: the scenes' assumption (D12),
+# not on RFUAV's scale, so the copies are scored in their own folder. Run (smoke first:
+# configs/stft_512_noise_smoke.yaml):
+#   uv run python scripts/kaggle_run.py --stage 2 --config configs/stft_512_noise.yaml \
+#       --raw-config configs/read_rfuav_subset.yaml
+# The output is frames/<record>-snr<level>/ and raw/*.json (the copies' and the records');
+# stages 3-5 read the records that have frames, so only the copies.
+run_id: 2026-12-04-mh-2-stft-512-noise
+stage: 2
+question: at which added-noise level do the oracle chain's frame and vote accuracy break down?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: false
+stft:
+  n_fft: 512
+  hop_length: 512
+  window: hann
+  scale: dB
+  vmin: -100.0
+  vmax: -40.0
+  frame_duration: 0.010
+  frame_overlap: 0.002
+  noise:
+    snr_db: [-20, -15, -10, -5, 0, 5, 10]   # 0 and 10 are the scene levels (scenes_v0)
+    splits: [test]
