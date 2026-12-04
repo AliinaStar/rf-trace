@@ -172,4 +172,3 @@ Phases, dates and task cards: [roadmap.md](roadmap.md).
 ## Planned
 
 - `kaggle-run` skill: steps 1–4 of §4 as one command, ending with the journal entry (task P1-6).
-- `contract-change` skill: the procedure in §3, including the list of downstream consumers to warn.
