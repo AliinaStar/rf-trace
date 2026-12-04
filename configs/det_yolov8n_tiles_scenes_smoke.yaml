@@ -1,0 +1,32 @@
+# Stage 3, P2-3 (#15): the tiled YOLOv8n trained on RFUAV (2026-12-04-mh-3-yolov8n-tiles, map50
+# 0.538 on RFUAV test), not retrained, predicts on the frames of scenes v0: map50 on scenes
+# before any training on them, the baseline of fine-tuning on RFUAV + scenes. Predict only:
+# detect.yolo.trained is set, so `run` skips training; the yolo block must match the weights.
+# Inputs as det_oracle_scenes_smoke.yaml (PR #76): the stage 2 scenes kernel gives the frames, the
+# scenes dataset raw/*.json (labels, split, snr_db; read as data/raw, PR #71); evaluate scores
+# the test split.
+# Smoke run of det_yolov8n_tiles_scenes.yaml on the scenes smoke chain.
+#   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_scenes_smoke.yaml
+run_id: 2026-12-04-mh-3-yolov8n-tiles-scenes-smoke
+stage: 3
+question: how many bursts of the scenes does the tiled YOLOv8n trained on RFUAV find?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes-smoke@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes (labels, split, snr_db)
+  - martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1   # weights/yolo.pt
+seed: 0
+smoke: true
+detect:
+  backend: yolo
+  yolo:
+    weights: yolov8n.pt   # what the trained weights started from; not read here
+    trained: weights/yolo.pt
+    epochs: 15
+    imgsz: 512            # px, a tile's own size, as trained
+    batch_size: 16
+    conf: 0.25            # kept boxes in detections/
+    iou: 0.7              # NMS
+    tiles:
+      width: 512
+      overlap: 128
+      merge_y_iou: 0.7
