@@ -1,4 +1,5 @@
-"""Shared by the kernel builders (kaggle_notebook.py, kaggle_run.py): git checks and rendering.
+"""Shared by the kernel builders (kaggle_notebook.py, kaggle_run.py): git checks and rendering;
+and by the pull scripts (kaggle_pull.py, kaggle_pull_data.py): reading a kernel's output.
 
 A kernel folder is `runner.py` (a template from kaggle/ rendered with jinja2, values inlined as
 Python literals) plus `kernel-metadata.json` for `kaggle kernels push`.
@@ -9,11 +10,17 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import jinja2
 
 ROOT = Path(__file__).resolve().parents[1]
+# Kaggle answers 429 (Too Many Requests) to the listing of a large kernel output (thousands of
+# frames) for a while after the last call; it passes once it is left alone.
+OUTPUT_TRIES = 6
+OUTPUT_WAIT_S = 60.0  # first wait after a 429; doubles each time (about an hour over 6 tries)
 KAGGLE = ROOT / "kaggle"
 BUILD = KAGGLE / "_build"
 
@@ -94,3 +101,35 @@ def write_kernel(
     }
     (kernel_dir / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return kernel_dir
+
+
+def kernel_output(
+    kernel: str, dest: Path, pattern: str, tries: int = OUTPUT_TRIES, wait_s: float = OUTPUT_WAIT_S
+) -> None:
+    """`kaggle kernels output` of the files matching `pattern` into `dest`, tried again after
+    a 429 (waiting `wait_s`, then twice as long each time); any other failure is raised.
+
+    200 a page, the CLI's max: the listing pages through the whole output to match the pattern.
+    PYTHONUTF8: the CLI also saves the kernel log, and on Windows a non-cp1252 character in it
+    crashes the CLI ("'charmap' codec can't encode") after the files are saved.
+    """
+    cmd = ["kaggle", "kernels", "output", kernel, "-p", str(dest), "-o", "-q"]
+    cmd += ["--page-size", "200", "--file-pattern", pattern]
+    for attempt in range(tries):
+        try:
+            subprocess.run(
+                cmd,
+                check=True,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PYTHONUTF8": "1"},
+            )
+            return
+        except subprocess.CalledProcessError as exc:
+            said = f"{exc.stdout or ''}{exc.stderr or ''}"
+            if "429" not in said or attempt == tries - 1:
+                sys.stderr.write(said)
+                raise
+            wait = wait_s * 2**attempt
+            print(f"{kernel}: Kaggle answered 429 (too many requests), next try in {wait:.0f} s")
+            time.sleep(wait)
