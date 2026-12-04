@@ -1,0 +1,26 @@
+run_id: 2026-12-04-mh-3-yolov8n-tiles
+date: 2026-12-03
+who: mh
+stage: 3
+question: does cutting frames into square tiles let YOLOv8n find more bursts than
+  the squeezed whole frame?
+commit: 323709e23ae94190d6dda7b97c7e5909a4303ae4
+config: configs/det_yolov8n_tiles.yaml
+inputs:
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- rftrace-raw@v2
+metrics:
+  map50: 0.538137950643611
+baseline: 2026-12-02-mh-3-yolov8n-base
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@v1
+status: done
+conclusion: >-
+  Tiles help a little (P2-3, #15): map50 on whole test frames 0.54 against 0.52 for the squeezed
+  frame of the baseline, mAP@0.5:0.95 on test tiles 0.39 against 0.33. The written detections
+  (conf 0.25): 35 039 of 61 276 true pieces found (baseline 30 189), 26 237 missed, 14 684 false
+  boxes (11 159), so recall 0.57 (0.49) at precision 0.70 (0.73). Val map50 on tiles climbs to
+  0.79 and is still rising at the last of 15 epochs, unlike the baseline's plateau, so more
+  epochs may help; test tiles stay at 0.59, a gap between val and test records. Recall per SNR
+  level runs from 0.19 to 0.99 (1 and 25 dB at 0.19); each level is one or two packs of one
+  model, so this reads per model, not as a noise curve. 1 h 46 min on a Kaggle GPU (48 min of
+  training); frames from the P1-7 stage 2 kernel output.

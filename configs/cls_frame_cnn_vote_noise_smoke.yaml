@@ -1,0 +1,22 @@
+# Smoke run of configs/cls_frame_cnn_vote_noise.yaml (same settings) on the noise smoke chain: a handful of
+# the seven copies of the smoke test record.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_noise_smoke.yaml
+run_id: 2026-12-04-mh-5-frame-cnn-vote-noise-smoke
+stage: 5
+question: how does the P1-7 classifier's accuracy fall with the SNR of noisy test copies?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-noise-smoke@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise-smoke@k1   # frames + raw/*.json
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
+seed: 0
+smoke: true
+classify:
+  backend: vote
+  crop_size: 64      # px, as the weights were trained
+  weights: weights/frame_cnn.pt
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001

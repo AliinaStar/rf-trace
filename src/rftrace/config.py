@@ -60,6 +60,25 @@ class ReadSettings(_Schema):
     threshold: ThresholdSettings
 
 
+class NoiseSettings(_Schema):
+    """Stage 2: noisy copies at known SNR levels, for a dataset without them (P2-4).
+
+    Each record of `splits` becomes one copy per level, `<record_id>-snr<level>`, with white noise
+    added as in the scene generator: a one-source scene without shifts (D12).
+    """
+
+    snr_db: list[float] = Field(min_length=1, description="dB; noise vs the record's mean power")
+    splits: list[Literal["train", "val", "test"]] = Field(
+        default=["test"], min_length=1, description="splits whose records get copies"
+    )
+
+    @model_validator(mode="after")
+    def _levels_differ(self) -> Self:
+        if len(set(self.snr_db)) != len(self.snr_db):
+            raise ValueError(f"snr_db has a level twice: {self.snr_db}")
+        return self
+
+
 class StftSettings(_Schema):
     """Stage 2: IQ -> spectrogram frames (the settings that end up in FramesMeta)."""
 
@@ -71,6 +90,9 @@ class StftSettings(_Schema):
     vmax: float = Field(description="dB of pixel value 255; global, the same for all recordings")
     frame_duration: float = Field(default=0.010, gt=0, description="s, contracts seam 2 -> 3")
     frame_overlap: float = Field(default=0.002, ge=0, description="s, contracts seam 2 -> 3")
+    noise: NoiseSettings | None = Field(
+        default=None, description="write only noisy copies of these splits, not the records"
+    )
 
     @model_validator(mode="after")
     def _settings_are_consistent(self) -> Self:
@@ -83,6 +105,30 @@ class StftSettings(_Schema):
         return self
 
 
+class TileSettings(_Schema):
+    """Cut each frame along time into tiles before YOLO sees it (P2-3).
+
+    A 512 x 1953 frame on YOLO's square canvas is squeezed about 3x in time at imgsz 640; tiles
+    about as wide as they are tall are not. Boxes of a burst cut by a tile edge are joined again
+    across tiles (`merge_y_iou`).
+    """
+
+    width: int = Field(gt=0, description="px (frame columns) per tile")
+    overlap: int = Field(ge=0, description="px shared by neighbouring tiles, at least")
+    merge_y_iou: float = Field(
+        gt=0,
+        le=1,
+        description="boxes of two tiles that overlap in time and have at least this IoU in "
+        "frequency are one burst",
+    )
+
+    @model_validator(mode="after")
+    def _overlap_fits(self) -> Self:
+        if self.overlap >= self.width:
+            raise ValueError(f"tile overlap {self.overlap} px must be below its width {self.width}")
+        return self
+
+
 class YoloSettings(_Schema):
     weights: str = Field(description="starting weights, e.g. yolov8n.pt")
     epochs: int = Field(gt=0)
@@ -90,6 +136,9 @@ class YoloSettings(_Schema):
     batch_size: int = Field(gt=0)
     conf: float = Field(ge=0, le=1, description="confidence threshold of a kept box")
     iou: float = Field(ge=0, le=1, description="IoU threshold of non-maximum suppression")
+    tiles: TileSettings | None = Field(
+        default=None, description="cut frames into tiles along time; null: the whole frame"
+    )
 
 
 class DetectSettings(_Schema):
@@ -134,6 +183,13 @@ class ClassifySettings(_Schema):
     )
     crop_size: int = Field(gt=0, description="px, side of the square crop fed to the CNN")
     cnn: CnnSettings
+    weights: str | None = Field(
+        default=None,
+        description=(
+            "trained frame CNN, relative to the data dir (on Kaggle: `weights/frame_cnn.pt` of"
+            " a stage 5 kernel output listed in inputs); set, `run` skips training"
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
