@@ -1225,3 +1225,15 @@ def test_a_scenes_dataset_without_raw_fails_the_kernel(tmp_path):
     )
     assert proc.returncode != 0
     assert "no raw/ folder in it" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "config", ["configs/stft_512_scenes.yaml", "configs/stft_512_scenes_smoke.yaml"]
+)
+def test_real_scenes_stft_configs_render_without_iq_steps(tmp_path, config):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    const = runner_constants(kaggle_run.build(root, config, cfg, "2", "me", "c0ffee1", tmp_path))
+    assert (const["IQ_STEPS"], const["RAW_CONFIG"]) == ([], None)
+    (m,) = const["MOUNTS"]
+    assert (m["folder"], m["src_folder"], m["sub"]) == ("raw", "scenes", "raw")

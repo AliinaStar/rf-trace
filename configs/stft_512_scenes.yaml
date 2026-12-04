@@ -1,0 +1,24 @@
+# Stage 2 on scenes v0 (P2-1, #13): STFT frames of every scene, for YOLO on scenes (P2-3, #15).
+# Smoke first: configs/stft_512_scenes_smoke.yaml. Run with no --raw-config:
+#   uv run python scripts/kaggle_run.py --stage 2 --config configs/stft_512_scenes.yaml
+# The input is the kernel output of the scene generator run mh-scenes-v0 (configs/scenes_v0.yaml),
+# saved as a dataset in the Kaggle UI; its data/scenes/raw/ is read as data/raw (kaggle/README.md
+# "Stages on scenes"). Fix @v<N> once that dataset exists. Save the frames as
+# rftrace-frames-scenes. Settings as configs/stft_512.yaml, so RFUAV and scene frames match.
+# About 25 frames per 0.2 s scene, ~0.74 MB each: ~1.9 GB for 100 scenes.
+run_id: 2026-12-04-as-2-stft-512-scenes
+stage: 2
+question: does stage 2 write frames of every scene of scenes v0 on Kaggle?
+inputs:
+  - martahr/rftrace-scenes-v0@v1
+seed: 0
+smoke: false
+stft:
+  n_fft: 512
+  hop_length: 512
+  window: hann
+  scale: dB
+  vmin: -100.0
+  vmax: -40.0
+  frame_duration: 0.010
+  frame_overlap: 0.002
