@@ -5,7 +5,7 @@
 # is set, so `run` skips training; the cnn block must match the weights.
 # Smoke run of cls_frame_cnn_vote_yolo_noise.yaml (the smoke records).
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_yolo_noise_smoke.yaml
-run_id: 2026-12-04-mh-5-frame-cnn-vote-yolo-noise-smoke
+run_id: 2026-12-04-mh-5-cnn-vote-yolo-noise-smoke
 stage: 5
 question: how does the accuracy of the YOLO chain fall with the SNR of noisy test copies?
 inputs:
