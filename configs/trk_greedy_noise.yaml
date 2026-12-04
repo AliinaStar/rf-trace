@@ -1,0 +1,14 @@
+# Stage 4 of the oracle chain on noisy copies (#16): greedy tracker, the settings of
+# trk_greedy.yaml (P1-7), on the oracle detections of the copies.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy_noise.yaml
+run_id: 2026-12-04-mh-4-greedy-noise
+stage: 4
+question: does the greedy tracker write tracks for every noisy copy?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-oracle-noise@k1   # detections
+seed: 0
+smoke: false
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames

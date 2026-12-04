@@ -838,6 +838,28 @@ def test_kernel_links_every_folder_of_a_kernel_output_no_dataset_gave(tmp_path, 
     assert (tmp_path / "kdata" / "frames" / "from-dataset").exists()
 
 
+def test_kernel_output_gives_its_weights_but_never_the_stage_output_folder(tmp_path, fake_stage):
+    """A stage 5 output read for its weights: weights/ is linked, its data/<out folder> is not."""
+    repo = make_repo(tmp_path / "repo")
+    cfg_path = repo / "configs" / "trk_test.yaml"
+    text = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(text.replace("  - marta/rftrace-frames@v1\n", "  - me/cls-out@k3\n"))
+    cfg = kaggle_run.load_config(cfg_path)
+    kernel_dir = kaggle_run.build(
+        repo, "configs/trk_test.yaml", cfg, "4", "me", "abc1234", tmp_path / "build"
+    )
+    kernel_out = tmp_path / "inputs" / "me" / "cls-out"
+    (kernel_out / "weights").mkdir(parents=True)
+    (kernel_out / "weights" / "frame_cnn.pt").write_text("w")
+    (kernel_out / "data" / "tracks").mkdir(parents=True)  # the stage's own output folder
+    (kernel_out / "data" / "tracks" / "old-run.json").write_text("[]")
+    code, out = run_kernel(tmp_path, kernel_dir, fake_stage)
+    assert code == 0
+    assert (tmp_path / "kdata" / "weights" / "frame_cnn.pt").read_text() == "w"
+    kept = {p.name for p in (out / "data" / "tracks").iterdir()}
+    assert kept and "old-run.json" not in kept  # only what this run wrote
+
+
 STAGE6 = """run_id: 2026-12-02-as-6-fp-test
 stage: 6
 inputs:

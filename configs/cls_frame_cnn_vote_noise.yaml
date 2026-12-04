@@ -1,0 +1,24 @@
+# Stage 5 of the oracle chain on noisy copies (#16, #14, D8): the P1-7 frame CNN
+# (2026-12-01-mh-5-frame-cnn-vote, not retrained) predicts on the copies' tracks, so acc_frame
+# and acc_vote by snr_db give the accuracy against a known SNR (nominal, D12). Predict only:
+# classify.weights is set, so `run` skips training; the cnn block must match the weights.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_noise.yaml
+run_id: 2026-12-04-mh-5-frame-cnn-vote-noise
+stage: 5
+question: how does the P1-7 classifier's accuracy fall with the SNR of noisy test copies?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k1   # frames + raw/*.json
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: vote
+  crop_size: 64      # px, as the weights were trained
+  weights: weights/frame_cnn.pt
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001

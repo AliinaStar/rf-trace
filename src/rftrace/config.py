@@ -156,6 +156,13 @@ class ClassifySettings(_Schema):
     )
     crop_size: int = Field(gt=0, description="px, side of the square crop fed to the CNN")
     cnn: CnnSettings
+    weights: str | None = Field(
+        default=None,
+        description=(
+            "trained frame CNN, relative to the data dir (on Kaggle: `weights/frame_cnn.pt` of"
+            " a stage 5 kernel output listed in inputs); set, `run` skips training"
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod

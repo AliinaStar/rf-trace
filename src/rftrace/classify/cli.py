@@ -2,12 +2,15 @@
 
     python -m rftrace.classify [run|train|predict|evaluate] --config <cfg> --data-dir <dir>
 
-`run` (the default, what the Kaggle stage kernel calls) = train -> predict -> evaluate.
+`run` (the default, what the Kaggle stage kernel calls) = train -> predict -> evaluate; with
+`classify.weights` in the config it skips training and predicts with those weights (e.g. a frame
+CNN trained by an earlier run, on data it has never seen: noisy copies, scenes).
 
 Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` and
 `<dir>/raw/<record_id>.json` (split, `labels.model`, `snr_db`); writes
 `<dir>/results/<record_id>.json`. Weights go to `<run dir>/weights/frame_cnn.pt` (Kaggle:
-`RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle.
+`RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle; `--weights`
+overrides both that and `classify.weights`.
 """
 
 import argparse
@@ -71,7 +74,11 @@ def load_classes(subset: Path) -> list[str]:
         raise StageError(f"{subset}: cannot read the model list: {exc}") from exc
 
 
-def default_weights(cfg: RunConfig) -> Path:
+def default_weights(cfg: RunConfig, data_dir: Path) -> Path:
+    """`classify.weights` under the data dir if set, else where `train` saves them."""
+    assert cfg.classify is not None
+    if cfg.classify.weights is not None:
+        return data_dir / cfg.classify.weights
     root = run_dir() or Path("runs") / cfg.run_id
     return root / "weights" / WEIGHTS_FILE
 
@@ -224,6 +231,11 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
             f" the config says {cfg.classify.crop_size}"
         )
     classes = list(ckpt["classes"])
+    print(f"weights {weights}: run {ckpt.get('run_id')}, best epoch {ckpt.get('best_epoch')}")
+    diag = diagnostics_dir()
+    if diag is not None:  # which trained CNN made these results, for a run that did not train it
+        info = {k: ckpt.get(k) for k in ("run_id", "best_epoch", "arch", "crop_size", "classes")}
+        (diag / "weights.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     model = cnn.build_model(len(classes), pretrained=False)
     model.load_state_dict(ckpt["state_dict"])
     device = cnn.inference_device()
@@ -286,7 +298,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("command", nargs="?", choices=COMMANDS, default="run")
     p.add_argument("--config", type=Path, required=True)
     p.add_argument("--data-dir", type=Path, required=True)
-    p.add_argument("--weights", type=Path, help="default: <run dir>/weights/" + WEIGHTS_FILE)
+    p.add_argument(
+        "--weights",
+        type=Path,
+        help=f"default: classify.weights under --data-dir, else <run dir>/weights/{WEIGHTS_FILE}",
+    )
     p.add_argument("--subset", type=Path, default=Path(DEFAULT_SUBSET), help="model list")
     p.add_argument("--split", choices=SPLITS, default="test", help="split to evaluate")
     return p.parse_args(argv)
@@ -296,8 +312,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         cfg = load_stage_config(args.config)
-        weights = args.weights or default_weights(cfg)
-        if args.command in ("run", "train"):
+        assert cfg.classify is not None
+        given = cfg.classify.weights is not None
+        if args.command == "train" and given:
+            raise StageError(
+                f"{args.config}: classify.weights is set, the config predicts with trained"
+                " weights; drop it to train"
+            )
+        weights = args.weights or default_weights(cfg, args.data_dir)
+        if args.command == "train" or (args.command == "run" and not given):
             train(cfg, args.data_dir, weights, args.subset)
         if args.command in ("run", "predict"):
             predict(cfg, args.data_dir, weights)
