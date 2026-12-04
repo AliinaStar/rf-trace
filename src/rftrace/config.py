@@ -156,12 +156,43 @@ class DetectSettings(_Schema):
         return self
 
 
-class TrackSettings(_Schema):
-    """Stage 4: greedy association by nearest frequency."""
+class FeatureCost(_Schema):
+    """Stage 4 `features`: weights of the association cost and the largest cost that joins."""
 
-    method: Literal["greedy"]
-    max_df: float = Field(gt=0, description="Hz, the largest frequency jump inside a track")
+    w_freq: float = Field(ge=0, description="weight of min(centre distance / max_df, 1)")
+    w_bw: float = Field(ge=0, description="weight of |ln(bandwidth / track median)|")
+    w_dur: float = Field(ge=0, description="weight of |ln(burst duration / track median)|")
+    w_period: float = Field(ge=0, description="weight of |ln(gap to last start / track median)|")
+    max_cost: float = Field(gt=0, description="a detection joins a track only at or below it")
+    history: int = Field(gt=0, description="recent detections of a track its medians use")
+
+
+class TrackSettings(_Schema):
+    """Stage 4: `greedy` association by nearest frequency, or `features` (#17): frequency,
+    bandwidth, burst duration and period together."""
+
+    method: Literal["greedy", "features"]
+    max_df: float = Field(
+        gt=0,
+        description="Hz: greedy, the largest centre jump inside a track; features, the scale"
+        " of the frequency term",
+    )
     max_gap: int = Field(ge=0, description="frames a track may miss and still continue")
+    features: FeatureCost | None = Field(default=None, description="required with features")
+    max_gap_share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="drop tracks whose missing frames / spanned frames is above it (any method)",
+    )
+
+    @model_validator(mode="after")
+    def _features_block_matches_method(self) -> Self:
+        if self.method == "greedy" and self.features is not None:
+            raise ValueError("a features block is set but method is greedy")
+        if self.method == "features" and self.features is None:
+            raise ValueError("method features needs a features block")
+        return self
 
 
 class CnnSettings(_Schema):
