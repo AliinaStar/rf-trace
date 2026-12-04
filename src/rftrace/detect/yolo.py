@@ -23,7 +23,8 @@ for every record with frames, all splits (stage 4 tracks them all).
 - `evaluate`: `map50` (ultralytics val on one split, test by default) via `write_metrics`;
   diagnostics `diagnostics/detect_<split>.json`: precision, recall, mAP@0.5:0.95, mAP per
   class, and the missed and false boxes of the written detections against the oracle boxes,
-  overall and per SNR.
+  overall and per SNR. Tiled, also `frame_ap50_join_above_conf`: the frame AP50 when only boxes
+  at or above `yolo.conf` join across tiles, next to `frame_ap50` (every box joins).
 """
 
 from __future__ import annotations
@@ -281,6 +282,18 @@ def predict_frames(
             for r in model.predict(batch, device=device, verbose=False, **kw):
                 out.append((r.boxes.xyxy.cpu().tolist(), r.boxes.conf.cpu().tolist()))
         return out
+    parts = predict_tile_parts(model, files, s, device, width, kw["conf"])
+    return [merge_tile_boxes(p, s.tiles.merge_y_iou) for p in parts]
+
+
+def predict_tile_parts(
+    model, files: Sequence[Path], s: YoloSettings, device: str, width: int, conf: float
+) -> list[list[tuple]]:
+    """Per frame, the boxes YOLO finds on each of its tiles, `(x0, xyxy, confidences)`, not
+    joined yet (`merge_tile_boxes` joins them)."""
+    assert s.tiles is not None
+    kw = {"imgsz": s.imgsz, "conf": conf, "iou": s.iou}
+    out = []
     spans = tile_spans(width, s.tiles.width, s.tiles.overlap)
     per_batch = max(1, PREDICT_BATCH // len(spans))
     for start in range(0, len(files), per_batch):
@@ -295,7 +308,7 @@ def predict_frames(
             for i, (x0, _) in enumerate(spans):
                 r = results[f * len(spans) + i]
                 parts.append((x0, r.boxes.xyxy.cpu().tolist(), r.boxes.conf.cpu().tolist()))
-            out.append(merge_tile_boxes(parts, s.tiles.merge_y_iou))
+            out.append(parts)
     return out
 
 
@@ -368,27 +381,47 @@ def box_counts(data_dir: Path, inputs: Inputs, ids: Sequence[str]) -> dict:
 
 def frame_map50(
     model, data_dir: Path, inputs: Inputs, ids: Sequence[str], s: YoloSettings
-) -> float:
+) -> dict[str, float | int]:
     """AP50 over whole frames: every box above AP_CONF (joined across tiles when tiling) matched
-    to the oracle boxes of its frame at IoU >= 0.5 (`rftrace.evaluate.truth.match`)."""
+    to the oracle boxes of its frame at IoU >= 0.5 (`rftrace.evaluate.truth.match`).
+
+    Returns `frame_ap50` and `matched` (true pieces some box matched). Tiled, the same boxes are
+    also joined with only the boxes at or above `yolo.conf` taking part (`*_join_above_conf`): a
+    weak box of a neighbouring tile can widen a true box past IoU 0.5 when it joins it, and the
+    difference says how much AP that costs (review of #67)."""
     metas, frames = inputs
-    scored, n_true = [], 0
+    variants = {"": 0.0} if s.tiles is None else {"": 0.0, "_join_above_conf": s.conf}
+    scored: dict[str, list[tuple[float, bool]]] = {v: [] for v in variants}
+    matched = dict.fromkeys(variants, 0)
+    n_true = 0
     device = inference_device()
     for rid in ids:
         geo = geometry(metas[rid], frames[rid])
         files = frame_files(data_dir, rid, frames[rid])
-        per_frame = predict_frames(model, files, s, device, geo.width, conf=AP_CONF)
-        dets = [
-            d
-            for k, (boxes, confs) in enumerate(per_frame)
-            for d in to_detections(rid, k, boxes, confs, geo)
-        ]
         pieces = true_pieces(metas[rid], frames[rid])
         n_true += len(pieces)
-        scored += [
-            (d.confidence, p is not None) for d, p in zip(dets, match(dets, pieces), strict=True)
-        ]
-    return average_precision(scored, n_true)
+        if s.tiles is None:
+            frames_by = {"": predict_frames(model, files, s, device, geo.width, conf=AP_CONF)}
+        else:
+            parts = predict_tile_parts(model, files, s, device, geo.width, AP_CONF)
+            frames_by = {
+                v: [merge_tile_boxes(p, s.tiles.merge_y_iou, min_conf) for p in parts]
+                for v, min_conf in variants.items()
+            }
+        for v, per_frame in frames_by.items():
+            dets = [
+                d
+                for k, (boxes, confs) in enumerate(per_frame)
+                for d in to_detections(rid, k, boxes, confs, geo)
+            ]
+            hits = match(dets, pieces)
+            scored[v] += [(d.confidence, p is not None) for d, p in zip(dets, hits, strict=True)]
+            matched[v] += sum(p is not None for p in hits)  # one detection per piece at most
+    out: dict[str, float | int] = {}
+    for v in variants:
+        out[f"frame_ap50{v}"] = average_precision(scored[v], n_true)
+        out[f"matched{v}"] = matched[v]
+    return out
 
 
 def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
@@ -403,7 +436,7 @@ def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
     if not ids:
         raise StageError(f"no records in split {split!r}")
     counts = box_counts(data_dir, inputs, ids)
-    frame_ap50 = frame_map50(YOLO(str(weights)), data_dir, inputs, ids, s)
+    frame = frame_map50(YOLO(str(weights)), data_dir, inputs, ids, s)
     with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
         data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids, s.tiles)
         result = YOLO(str(weights)).val(
@@ -428,13 +461,15 @@ def evaluate(cfg: RunConfig, data_dir: Path, weights: Path, split: str) -> dict:
             },
         }
     # Tiled, ultralytics val scores tiles, not frames: map50 is then the frame-level AP50.
-    metrics = {"map50": frame_ap50 if s.tiles else val["map50"]}
+    metrics = {"map50": frame["frame_ap50"] if s.tiles else val["map50"]}
     write_metrics(metrics)
     report = {
         "split": split,
         "n_records": len(ids),
         "map50_source": "frames, rftrace" if s.tiles else "frames, ultralytics val",
-        "frame_ap50": frame_ap50,  # whole frames, boxes joined across tiles, our matching
+        # whole frames, boxes joined across tiles, our matching; tiled, also with only the
+        # boxes at or above yolo.conf joining (`*_join_above_conf`, review of #67)
+        **frame,
         # ultralytics val: all boxes above its own low confidence; on tiles when tiling
         "val_tiles" if s.tiles else "val": val,
         "kept_boxes": {"conf": s.conf, "iou": s.iou, **counts},  # the written detections
