@@ -110,10 +110,16 @@ for chain, curves in chains.items():
     x_vote = lowest_level_above(curves["acc_vote (stage 5)"], R1_ACC)
     x_e2e = lowest_level_above(curves["acc_e2e"], R1_ACC)
     x[chain] = {"x_acc_vote_db": x_vote, "x_acc_e2e_db": x_e2e}
-    print(f"{chain}: " + (f"acc_vote > {R1_ACC} from {x_vote} dB up" if x_vote is not None else
-          f"acc_vote is not above {R1_ACC} at the top level: no X from this run"))  # fmt: skip
-    print(f"{chain}: " + (f"acc_e2e > {R1_ACC} from {x_e2e} dB up" if x_e2e is not None else
-          f"acc_e2e is not above {R1_ACC} at the top level"))  # fmt: skip
+    for name, label, level in (
+        ("acc_vote", "acc_vote (stage 5)", x_vote),
+        ("acc_e2e", "acc_e2e", x_e2e),
+    ):
+        if not curves[label]:
+            print(f"{chain}: no {name} yet, so no X from it")
+        elif level is None:
+            print(f"{chain}: {name} is not above {R1_ACC} at the top level: no X from this run")
+        else:
+            print(f"{chain}: {name} > {R1_ACC} from {level:g} dB up")
 
 # %% [markdown]
 # With several chains: `acc_e2e` of the first chain minus each other's, per level. On the oracle
