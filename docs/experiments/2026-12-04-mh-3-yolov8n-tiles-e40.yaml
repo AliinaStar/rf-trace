@@ -1,0 +1,26 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-3-yolov8n-tiles-e40
+date: 2026-12-04
+who: mh
+stage: 3
+question: does training on tiles for 40 epochs instead of 15 raise map50 on whole
+  frames?
+commit: e9cceceaf91320540124509761b3fb18b5843421
+config: configs/det_yolov8n_tiles_e40.yaml
+inputs:
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- rftrace-raw@v2
+metrics:
+  map50: 0.5254480891092927
+baseline: 2026-12-04-mh-3-yolov8n-tiles
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles-e40@v1
+status: done
+conclusion: >-
+  No: 40 epochs do not beat 15. map50 on whole test frames 0.525 against 0.538, mAP@0.5:0.95 on
+  test tiles 0.37 against 0.39, map50 on test tiles 0.57 against 0.59. Val map50 on tiles creeps
+  from 0.75 to 0.79 and flattens after about epoch 30, so the 15-epoch run was not far from its
+  ceiling and the val-test gap stays. The written detections (conf 0.25): 35 275 found, 26 001
+  missed, 15 255 false (35 039 / 26 237 / 14 684), recall 0.58 at precision 0.70, the same as
+  before. The weakest level (1 dB, recall 0.18 against 0.19) does not move with more training.
+  3 h 49 min on a Kaggle GPU. Keep the 15-epoch weights; the 1024 px config stays at 15 epochs.
