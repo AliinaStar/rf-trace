@@ -19,10 +19,8 @@ from itertools import groupby
 
 from rftrace.config import TrackSettings
 from rftrace.contracts import Detection, Track
-
-
-def _centre(d: Detection) -> float:
-    return (d.f_low + d.f_high) / 2
+from rftrace.track.common import centre as _centre
+from rftrace.track.common import to_track
 
 
 @dataclass
@@ -38,21 +36,6 @@ class _Open:
         """Centres of the detections in the track's last frame."""
         last = self.last_frame
         return [_centre(d) for d in self.detections if d.frame_idx == last]
-
-
-def _to_track(t: _Open) -> Track:
-    dets = sorted(t.detections, key=lambda d: (d.t_start, d.frame_idx))
-    frames = {d.frame_idx for d in t.detections}
-    n_frames = len(frames)
-    return Track(
-        track_id=t.track_id,
-        record_id=dets[0].record_id,
-        t_start=min(d.t_start for d in dets),
-        t_end=max(d.t_end for d in dets),
-        n_frames=n_frames,
-        gaps=max(frames) - min(frames) + 1 - n_frames,
-        detections=dets,
-    )
 
 
 def _nearest(c: float, live: list[_Open], refs: dict[int, list[float]], max_df: float):
@@ -110,4 +93,4 @@ def track(detections: list[Detection], cfg: TrackSettings) -> list[Track]:
             new = _Open(track_id=len(tracks), detections=g)
             tracks.append(new)
             live.append(new)
-    return [_to_track(t) for t in tracks]
+    return [to_track(t.track_id, t.detections) for t in tracks]
