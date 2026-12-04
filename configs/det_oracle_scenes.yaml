@@ -1,0 +1,16 @@
+# Stage 3 of the oracle chain on scenes v0 (P2-2, #14): the labelled boxes of every scene, cut to
+# its frames. Chain, smoke first (each *_smoke.yaml reads the smoke outputs):
+#   stft_512_scenes (PR #71) -> det_oracle_scenes -> trk_greedy_scenes -> cls_frame_cnn_vote_scenes
+# The scenes dataset gives raw/*.json (its raw/ is read as data/raw, kaggle/README.md "Stages on
+# scenes"); no --raw-config: the oracle reads no IQ.
+#   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_oracle_scenes.yaml
+run_id: 2026-12-04-mh-3-oracle-scenes
+stage: 3
+question: does the oracle write detections for every scene?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes (labels, split, snr_db)
+seed: 0
+smoke: false
+detect:
+  backend: oracle

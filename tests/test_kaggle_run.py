@@ -1237,3 +1237,34 @@ def test_real_scenes_stft_configs_render_without_iq_steps(tmp_path, config):
     assert (const["IQ_STEPS"], const["RAW_CONFIG"]) == ([], None)
     (m,) = const["MOUNTS"]
     assert (m["folder"], m["src_folder"], m["sub"]) == ("raw", "scenes", "raw")
+
+
+SCENES_CHAIN = [
+    ("3", "configs/det_oracle_scenes.yaml"),
+    ("3", "configs/det_oracle_scenes_smoke.yaml"),
+    ("4", "configs/trk_greedy_scenes.yaml"),
+    ("4", "configs/trk_greedy_scenes_smoke.yaml"),
+    ("5", "configs/cls_frame_cnn_vote_scenes.yaml"),
+    ("5", "configs/cls_frame_cnn_vote_scenes_smoke.yaml"),
+]
+
+
+@pytest.mark.parametrize(("stage", "config"), SCENES_CHAIN)
+def test_real_oracle_chain_configs_on_scenes_render(tmp_path, stage, config):
+    """P2-2 (#14): stages 3-5 on scenes; where the scenes dataset is an input, its raw/ is
+    data/raw, and no stage takes a --raw-config. A smoke config reads only smoke outputs."""
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    assert cfg.run_id.split("-")[3] == "mh" and cfg.smoke == config.endswith("_smoke.yaml")
+    if cfg.smoke:
+        kernels = [i for i in cfg.inputs if "-mh-5-frame-cnn-vote@" not in i and "@k" in i]
+        assert kernels and all("-smoke@k" in i for i in kernels)
+    kernel_dir = kaggle_run.build(root, config, cfg, stage, "martahr", "c0ffee1", tmp_path)
+    const = runner_constants(kernel_dir)
+    assert (const["IQ_STEPS"], const["RAW_CONFIG"]) == ([], None)
+    scenes = [m for m in const["MOUNTS"] if m.get("src_folder") == "scenes"]
+    if stage == "4":
+        assert scenes == []
+    else:
+        (m,) = scenes
+        assert (m["folder"], m["sub"]) == ("raw", "raw")
