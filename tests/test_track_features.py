@@ -115,3 +115,46 @@ def test_empty_input_one_record_and_the_method_are_checked():
         features.track([det(0.0, 2.4e9, 1e6, 1e-3), det(0.0, 2.4e9, 1e6, 1e-3, rid="x")], FEATURES)
     with pytest.raises(ValueError, match="needs method features"):
         features.track(hopper(2), GREEDY)
+
+
+# --- gap filter and the stage 4 CLI ------------------------------------------------------------
+
+
+def test_the_gap_filter_drops_tracks_with_many_missing_frames():
+    from rftrace.track.common import filter_gaps, gap_share, to_track
+
+    full = to_track(0, [det(i * FRAME_STEP, 2.44e9, 1e6, 4e-4) for i in range(4)])
+    holey = to_track(1, [det(i * FRAME_STEP, 2.40e9, 1e6, 4e-4) for i in (0, 3)])  # 2 of 4 missing
+    assert (gap_share(full), gap_share(holey)) == (0.0, 0.5)
+    assert filter_gaps([full, holey], None) == [full, holey]
+    assert filter_gaps([full, holey], 0.5) == [full, holey]
+    assert [t.track_id for t in filter_gaps([full, holey], 0.4)] == [0]
+
+
+def test_cli_runs_the_configured_method_and_the_gap_filter(tmp_path, capsys):
+    import yaml
+
+    from rftrace.contracts import read_tracks, write_detections
+    from rftrace.track.__main__ import main
+
+    data = tmp_path / "data"
+    (data / "detections").mkdir(parents=True)
+    links = [hopper(30), video(8)]
+    write_detections(data / "detections" / f"{RID}.csv", [d for link in links for d in link])
+    block = {"method": "features", "max_df": 15e6, "max_gap": 3, "features": COST.model_dump()}
+    cfg = {
+        "run_id": "2026-12-04-as-4-features-test", "stage": 4,
+        "inputs": ["rftrace-detections@v1"], "seed": 0, "track": block,
+    }  # fmt: skip
+    path = tmp_path / "trk.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    assert main(["--config", str(path), "--data-dir", str(data)]) == 0
+    assert len(read_tracks(data / "tracks" / f"{RID}.json")) == 2
+
+    cfg["track"]["method"] = "greedy"  # other settings: the record is redone with greedy
+    del cfg["track"]["features"]
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["--config", str(path), "--data-dir", str(data)]) == 0
+    assert "1 written, 0 skipped" in capsys.readouterr().out
+    assert len(read_tracks(data / "tracks" / f"{RID}.json")) > 2
