@@ -147,6 +147,8 @@ def test_tiled_evaluate_scores_map50_on_whole_frames(tmp_path, bright):
     )
     assert report["map50_source"] == "frames, rftrace"
     assert report["frame_ap50"] == pytest.approx(1.0)
+    assert report["frame_ap50_join_above_conf"] == pytest.approx(1.0)  # one bright box: no change
+    assert report["matched"] == report["matched_join_above_conf"] == 1
     assert report["val_tiles"]["map50"] == 0.4  # ultralytics on tiles, a diagnostic only
     assert report["kept_boxes"]["found"] == 1 and report["kept_boxes"]["false"] == 0
     ap_calls = [c for c in BrightYOLO.calls if c[0] == "predict" and c[2]["conf"] == yolo.AP_CONF]

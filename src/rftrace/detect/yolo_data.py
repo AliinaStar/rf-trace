@@ -216,7 +216,9 @@ def _y_iou(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def merge_tile_boxes(
-    parts: Sequence[tuple[int, Sequence[Sequence[float]], Sequence[float]]], min_y_iou: float
+    parts: Sequence[tuple[int, Sequence[Sequence[float]], Sequence[float]]],
+    min_y_iou: float,
+    min_conf: float = 0.0,
 ) -> tuple[list[list[float]], list[float]]:
     """Boxes of a frame's tiles, `(x0, xyxy boxes in tile pixels, confidences)` per tile, as one
     list in frame pixels.
@@ -224,7 +226,12 @@ def merge_tile_boxes(
     Two boxes of different tiles that overlap in time and have at least `min_y_iou` IoU in
     frequency are pieces of one burst (cut by a tile edge, or seen twice in an overlap): they
     become one box, their union, with the higher confidence. Joining is transitive, so a burst
-    wider than a tile, seen in three tiles, ends as one box.
+    wider than a tile, seen in three tiles, ends as one box. A box below `min_conf` joins
+    nothing and is kept as it is (default 0: every box may join).
+
+    Boxes are swept in order of their left edge, so a box is compared only with the boxes that
+    start before it ends: the same groups as comparing every pair, without its O(n^2) cost at
+    the low confidence of AP scoring (hundreds of boxes per tile).
     """
     boxes, confs, tiles = [], [], []
     for t, (x0, xyxy, conf) in enumerate(parts):
@@ -242,11 +249,17 @@ def merge_tile_boxes(
             i = parent[i]
         return i
 
-    for i in range(len(boxes)):
-        for j in range(i + 1, len(boxes)):
+    order = sorted(
+        (i for i in range(len(boxes)) if confs[i] >= min_conf), key=lambda i: boxes[i][0]
+    )
+    for n, i in enumerate(order):
+        a = boxes[i]
+        for j in order[n + 1 :]:
+            b = boxes[j]
+            if b[0] >= a[2]:
+                break  # this and every later box start after `a` ends
             if tiles[i] == tiles[j]:
                 continue  # inside one tile YOLO's own NMS has decided
-            a, b = boxes[i], boxes[j]
             if min(a[2], b[2]) > max(a[0], b[0]) and _y_iou(a, b) >= min_y_iou:
                 parent[root(j)] = root(i)
     groups: dict[int, list[int]] = defaultdict(list)
