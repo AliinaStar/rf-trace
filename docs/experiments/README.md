@@ -23,7 +23,7 @@ for the same reason.
 | `question` | one plain line: what this run checks | the human description of the run |
 | `commit` | git SHA the Kaggle kernel installed | the exact code |
 | `config` | path to the YAML with every setting (STFT size, backend, learning rate…) | the exact settings |
-| `raw_config` | only for a stage that reads raw IQ: the stage 1 config its kernel rebuilt the IQ with (subset, threshold); written by `kaggle_pull.py` | the raw IQ is in no dataset (roadmap D11), so this names how it was made |
+| `raw_config` | only for a stage that reads raw IQ: the stage 1 config its kernel rebuilt the IQ with (subset, threshold); written by `kaggle_pull.py`; absent when the IQ came from a scenes dataset input | the raw IQ is in no dataset (roadmap D11), so this names how it was made |
 | `inputs` | exact data versions read, e.g. `rftrace-frames@v3` | the exact data. "RFUAV test" does not say which STFT made the frames; `@v3` does |
 | `metrics` | numbers, with names from the table below | |
 | `baseline` | `run_id` this run is compared against | without it a number means nothing |
