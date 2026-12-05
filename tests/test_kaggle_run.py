@@ -1255,6 +1255,8 @@ SCENES_CHAIN = [
     ("3", "configs/det_oracle_scenes_smoke.yaml"),
     ("4", "configs/trk_greedy_scenes.yaml"),
     ("4", "configs/trk_greedy_scenes_smoke.yaml"),
+    ("4", "configs/trk_features_scenes.yaml"),  # #17: the tracker comparison on scenes
+    ("4", "configs/trk_features_scenes_smoke.yaml"),
     ("5", "configs/cls_frame_cnn_vote_scenes.yaml"),
     ("5", "configs/cls_frame_cnn_vote_scenes_smoke.yaml"),
 ]
