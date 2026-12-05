@@ -475,7 +475,7 @@ function answerReal() {
           <p>${COPY.doubt()}</p>
         </div>
       </div>
-      ${T2 ? `<p class="answer__other">Трек 2 живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')} (${num(T2.t_start)} мс) на ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.</p>` : ''}
+      ${T2 ? `<p class="answer__other">Трек 2 з'являється на ${num(T2.t_start)}-й мс і живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')}, на частоті ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.</p>` : ''}
       <p class="answer__truth">${COPY.truth}</p>
       <div class="answer__actions">
         <button class="btn btn--primary" type="button" data-again>Переглянути ще раз</button>

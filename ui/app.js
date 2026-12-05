@@ -338,7 +338,7 @@ function renderAnswer() {
       ['Відбиток, крок 6', 'ще не навчено'],
     ]);
     $('#answer-doubt').textContent = COPY.doubt();
-    $('#answer-other').textContent = T2 ? `Трек 2 живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')} (${num(T2.t_start)} мс) на ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.` : '';
+    $('#answer-other').textContent = T2 ? `Трек 2 з'являється на ${num(T2.t_start)}-й мс і живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')}, на частоті ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.` : '';
     const truth = $('#answer-truth'); truth.hidden = false;
     truth.textContent = COPY.truth;
     return;
