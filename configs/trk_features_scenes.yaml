@@ -1,0 +1,26 @@
+# Stage 4, P2-5 (#17): the features tracker on the oracle detections of scenes v0, next to
+# trk_greedy_scenes.yaml (same detections, same max_df and max_gap). This is the verdict run of
+# #17: in a scene each drone is its own true transmitter (gt_track_id), so idf1 here rewards
+# keeping a link whole without gluing two drones together, unlike on RFUAV. Run from martahr (the
+# inputs are hers) after det_oracle_scenes; smoke first: trk_features_scenes_smoke.yaml.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_features_scenes.yaml
+# Score both trackers on the pulled tracks: rftrace.evaluate --stage 4 (idf1, idf1_by_snr at the
+# scene levels 0 and 10 dB, nominal, D12). Weights as trk_features.yaml, not tuned.
+run_id: 2026-12-05-mh-4-features-scenes
+stage: 4
+question: does the features tracker keep each drone of a scene under one id more often than greedy?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections
+seed: 0
+smoke: false
+track:
+  method: features
+  max_df: 15000000   # Hz, scale of the frequency term (greedy's gate)
+  max_gap: 3         # frames
+  features:
+    w_freq: 1.0      # a jump of max_df or more costs this much, never more
+    w_bw: 1.0
+    w_dur: 0.5
+    w_period: 0.5
+    max_cost: 1.5
+    history: 8       # recent detections a track's medians use

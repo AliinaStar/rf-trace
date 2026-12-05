@@ -1,0 +1,26 @@
+# Stage 4, P2-5 (#17): the features tracker on the P1-7 oracle detections, next to
+# 2026-12-01-mh-4-greedy (same detections, same max_df and max_gap). Run from martahr (the inputs
+# are hers); smoke first: trk_features_smoke.yaml.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_features.yaml
+# Score both with rftrace.evaluate --stage 4. On RFUAV every box of a record is one true
+# transmitter (gt_track_id 0), so idf1 here rewards gluing everything into one track: report it
+# with tracks_per_true_transmitter, but the verdict of #17 is idf1 on scenes. Weights are a first
+# guess, not tuned.
+run_id: 2026-12-04-mh-4-features
+stage: 4
+question: does association by bandwidth, duration and period keep a link in fewer tracks than greedy?
+inputs:
+  - rftrace-detections@v2
+seed: 0
+smoke: false
+track:
+  method: features
+  max_df: 15000000   # Hz, scale of the frequency term (greedy's gate)
+  max_gap: 3         # frames
+  features:
+    w_freq: 1.0      # a jump of max_df or more costs this much, never more
+    w_bw: 1.0
+    w_dur: 0.5
+    w_period: 0.5
+    max_cost: 1.5
+    history: 8       # recent detections a track's medians use

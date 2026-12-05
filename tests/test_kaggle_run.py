@@ -1109,6 +1109,17 @@ def test_a_kernel_output_read_without_its_version_is_flagged_in_the_diagnostics(
     assert 'diag / "input_warnings.txt"' in script and "whose version is not" in script
 
 
+@pytest.mark.parametrize("config", ["configs/trk_features_smoke.yaml", "configs/trk_features.yaml"])
+def test_real_features_tracker_configs_render_on_cpu(tmp_path, config):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    assert cfg.track.method == "features"
+    kernel_dir = kaggle_run.build(root, config, cfg, "4", "martahr", "c0ffee1", tmp_path)
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["enable_gpu"] is False
+    assert "martahr/rftrace-detections" in meta["dataset_sources"]
+
+
 @pytest.mark.parametrize(
     ("config", "weights_from"),
     [
@@ -1262,6 +1273,8 @@ SCENES_CHAIN = [
     ("3", "configs/det_oracle_scenes_smoke.yaml"),
     ("4", "configs/trk_greedy_scenes.yaml"),
     ("4", "configs/trk_greedy_scenes_smoke.yaml"),
+    ("4", "configs/trk_features_scenes.yaml"),  # #17: the tracker comparison on scenes
+    ("4", "configs/trk_features_scenes_smoke.yaml"),
     ("5", "configs/cls_frame_cnn_vote_scenes.yaml"),
     ("5", "configs/cls_frame_cnn_vote_scenes_smoke.yaml"),
     ("5", "configs/cls_frame_cnn_lstm_scenes.yaml"),  # #18: acc_lstm on the same tracks

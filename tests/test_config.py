@@ -290,6 +290,34 @@ def test_stage6_cnn1d_loads(tmp_path):
     assert cfg.fingerprint.cnn1d is not None and cfg.fingerprint.cnn1d.piece_len == 64
 
 
+FEATURES = {"w_freq": 1, "w_bw": 1, "w_dur": 0.5, "w_period": 0.5, "max_cost": 1.5, "history": 8}
+
+
+def track_cfg(**over):
+    block = {"method": "greedy", "max_df": 1e6, "max_gap": 2} | over
+    return base(stage=4, inputs=["rftrace-detections@v1"], track=block)
+
+
+def test_features_block_goes_with_the_features_method(tmp_path):
+    cfg = load_config(write(tmp_path, track_cfg(method="features", features=FEATURES)))
+    assert cfg.track.features.history == 8 and cfg.track.max_gap_share is None
+    (line,) = errors_of(tmp_path, track_cfg(method="features"))
+    assert "method features needs a features block" in line
+    (line,) = errors_of(tmp_path, track_cfg(features=FEATURES))
+    assert "a features block is set but method is greedy" in line
+    (line,) = errors_of(tmp_path, track_cfg(max_gap_share=0))
+    assert "max_gap_share" in line
+
+
+def test_old_greedy_settings_files_still_match():
+    """stage 4 skips a record whose settings file equals the run's settings: files written
+    before #17 have no features / max_gap_share and must still compare equal."""
+    from rftrace.config import TrackSettings
+
+    old = TrackSettings.model_validate_json('{"method": "greedy", "max_df": 1.0, "max_gap": 2}')
+    assert old == TrackSettings(method="greedy", max_df=1.0, max_gap=2)
+
+
 def test_lstm_block_goes_with_the_lstm_backend(tmp_path):
     cfg = load_config(write(tmp_path, classify()))
     assert cfg.classify.lstm.max_len == 8 and cfg.classify.lstm.weights is None

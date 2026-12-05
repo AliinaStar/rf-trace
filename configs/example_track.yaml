@@ -1,4 +1,5 @@
-# Example stage 4 config (greedy tracker). Fields: configs/README.md.
+# Example stage 4 config (greedy tracker). Fields: configs/README.md; the features tracker
+# (#17): configs/trk_features.yaml.
 # max_df and max_gap are placeholders until the tracker is tuned.
 run_id: 2026-10-12-as-4-example-track
 stage: 4

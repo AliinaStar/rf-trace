@@ -2,6 +2,9 @@
 
     python -m rftrace.track --config configs/example_track.yaml --data-dir data
 
+`track.method` picks the tracker (`greedy`, `features`); `track.max_gap_share`, if set, then drops
+tracks with too many missing frames (`common.filter_gaps`).
+
 Idempotent per record_id and settings: a record is skipped only if its tracks file exists and
 `data/tracks/settings/<record_id>.json` holds the same `TrackSettings`, so a run with another
 `max_df` or `max_gap` redoes the record instead of keeping tracks of the old settings. The
@@ -17,8 +20,16 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from rftrace.config import ConfigError, TrackSettings, load_config
-from rftrace.contracts import read_detections, write_tracks
-from rftrace.track.greedy import track
+from rftrace.contracts import Detection, Track, read_detections, write_tracks
+from rftrace.track import features, greedy
+from rftrace.track.common import filter_gaps
+
+TRACKERS = {"greedy": greedy.track, "features": features.track}
+
+
+def track(detections: list[Detection], settings: TrackSettings) -> list[Track]:
+    """The tracks of one record with the configured method, after the gap filter."""
+    return filter_gaps(TRACKERS[settings.method](detections, settings), settings.max_gap_share)
 
 
 def _write(path: Path, data: bytes) -> None:
