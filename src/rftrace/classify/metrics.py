@@ -1,7 +1,9 @@
-"""Stage 5 metrics: `acc_frame`, `acc_vote`, `gain_pp` and the required diagnostics.
+"""Stage 5 metrics: `acc_frame`, `acc_vote`, `acc_lstm`, `gain_pp` and the diagnostics.
 
-docs/experiments/README.md: `acc_frame` is per detection (from `votes`), `acc_vote` per track,
-`gain_pp` = best track accuracy - `acc_frame` in percentage points (only `vote` exists in P1).
+docs/experiments/README.md: `acc_frame` is per detection (from `votes`), `acc_vote` per track
+from the majority of its `votes`, `acc_lstm` per track from `type_pred` of an `lstm` run,
+`gain_pp` = best track accuracy - `acc_frame` in percentage points. The frame CNN votes in both
+backends, so an `lstm` run reports all three; in a `vote` run `type_pred` is that majority.
 Diagnostics for classifiers: confusion matrix, accuracy per class, macro-F1, each per SNR level
 where SNR is known. Pure functions; no torch, no disk.
 
@@ -13,7 +15,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from rftrace.classify.vote import majority
 from rftrace.contracts import TrackResult
+
+BACKENDS = ("vote", "lstm")
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,11 @@ class ScoredTrack:
 
 def _frame_pairs(tracks: Iterable[ScoredTrack]) -> tuple[list[str], list[str]]:
     pairs = [(t.truth, v.type_pred) for t in tracks for v in t.result.votes]
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+def _vote_pairs(tracks: Iterable[ScoredTrack]) -> tuple[list[str], list[str]]:
+    pairs = [(t.truth, majority(t.result.votes)[0]) for t in tracks]
     return [p[0] for p in pairs], [p[1] for p in pairs]
 
 
@@ -50,7 +60,12 @@ def acc_frame(tracks: Sequence[ScoredTrack]) -> float:
 
 
 def acc_vote(tracks: Sequence[ScoredTrack]) -> float:
-    """Correct tracks / all tracks."""
+    """Correct tracks / all tracks, each named by the majority of its votes."""
+    return accuracy(*_vote_pairs(tracks))
+
+
+def acc_lstm(tracks: Sequence[ScoredTrack]) -> float:
+    """Correct tracks / all tracks, each named by its `type_pred` (the LSTM's answer)."""
     return accuracy(*_track_pairs(tracks))
 
 
@@ -68,19 +83,32 @@ def by_snr(tracks: Sequence[ScoredTrack]) -> dict[int | float, list[ScoredTrack]
     return dict(sorted(groups.items()))
 
 
-def main_metrics(tracks: Sequence[ScoredTrack]) -> dict[str, float | dict[int | float, float]]:
-    """The journal metrics of a `vote` run, plus `_by_snr` maps when any SNR is known."""
+def _check_backend(backend: str) -> None:
+    if backend not in BACKENDS:
+        raise ValueError(f"unknown stage 5 backend {backend!r}, expected one of {BACKENDS}")
+
+
+def main_metrics(
+    tracks: Sequence[ScoredTrack], backend: str = "vote"
+) -> dict[str, float | dict[int | float, float]]:
+    """The journal metrics of a run (`acc_lstm` too for `lstm`), plus `_by_snr` maps when any
+    SNR is known."""
+    _check_backend(backend)
     if not tracks:
         raise ValueError("no tracks to score")
 
-    def three(ts: Sequence[ScoredTrack]) -> dict[str, float]:
-        frame, vote = acc_frame(ts), acc_vote(ts)
-        return {"acc_frame": frame, "acc_vote": vote, "gain_pp": (vote - frame) * 100}
+    def scores(ts: Sequence[ScoredTrack]) -> dict[str, float]:
+        out = {"acc_frame": acc_frame(ts), "acc_vote": acc_vote(ts)}
+        if backend == "lstm":
+            out["acc_lstm"] = acc_lstm(ts)
+        best = max(v for k, v in out.items() if k != "acc_frame")
+        return {**out, "gain_pp": (best - out["acc_frame"]) * 100}
 
-    out: dict[str, float | dict[int | float, float]] = dict(three(tracks))
-    groups = {snr: three(ts) for snr, ts in by_snr(tracks).items()}
+    main = scores(tracks)
+    out: dict[str, float | dict[int | float, float]] = dict(main)
+    groups = {snr: scores(ts) for snr, ts in by_snr(tracks).items()}
     if groups:
-        for name in ("acc_frame", "acc_vote", "gain_pp"):
+        for name in main:
             out[f"{name}_by_snr"] = {snr: m[name] for snr, m in groups.items()}
     return out
 
@@ -116,15 +144,21 @@ def class_report(y_true: Sequence[str], y_pred: Sequence[str], classes: Sequence
     }
 
 
-def diagnostics(tracks: Sequence[ScoredTrack], classes: Sequence[str]) -> dict:
-    """Required stage 5 diagnostics for the per-detection and the per-track level, overall and
-    per SNR level."""
+def diagnostics(
+    tracks: Sequence[ScoredTrack], classes: Sequence[str], backend: str = "vote"
+) -> dict:
+    """Required stage 5 diagnostics per detection, per track by vote (and by the LSTM for
+    `lstm`), overall and per SNR level."""
+    _check_backend(backend)
 
     def both(ts: Sequence[ScoredTrack]) -> dict:
-        return {
+        out = {
             "frame": class_report(*_frame_pairs(ts), classes),
-            "vote": class_report(*_track_pairs(ts), classes),
+            "vote": class_report(*_vote_pairs(ts), classes),
         }
+        if backend == "lstm":
+            out["lstm"] = class_report(*_track_pairs(ts), classes)
+        return out
 
     return {
         "n_tracks": len(tracks),

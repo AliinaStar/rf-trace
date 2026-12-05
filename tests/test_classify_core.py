@@ -11,6 +11,7 @@ from rftrace.classify.data import model_classes, records_of, select_records
 from rftrace.classify.metrics import (
     ScoredTrack,
     acc_frame,
+    acc_lstm,
     acc_vote,
     class_report,
     diagnostics,
@@ -159,6 +160,46 @@ def test_accuracies_and_gain():
 def test_no_by_snr_without_snr():
     m = main_metrics([scored("A", ["A"])])
     assert set(m) == {"acc_frame", "acc_vote", "gain_pp"}
+
+
+def lstm_scored(truth: str, preds: list[str], lstm: str, snr=None) -> ScoredTrack:
+    """A track of an lstm run: votes from the frame CNN, `type_pred` from the LSTM."""
+    votes = [vote(p, 0.9, i) for i, p in enumerate(preds)]
+    result = TrackResult(track_id=0, type_pred=lstm, type_conf=0.8, votes=votes)
+    return ScoredTrack("r", result, truth, snr)
+
+
+def test_acc_vote_is_read_from_the_votes_not_type_pred():
+    # the LSTM disagrees with the vote on both tracks
+    tracks = [lstm_scored("A", ["A", "A", "B"], "B", 3.0), lstm_scored("B", ["A", "A"], "B", 3.0)]
+    assert acc_vote(tracks) == pytest.approx(0.5)
+    assert acc_lstm(tracks) == pytest.approx(0.5)
+    assert acc_vote([lstm_scored("A", ["A"], "B")]) == 1.0
+    assert acc_lstm([lstm_scored("A", ["A"], "B")]) == 0.0
+
+
+def test_lstm_run_reports_all_three_and_gain_from_the_best_track_accuracy():
+    tracks = [
+        lstm_scored("A", ["A", "B", "B"], "A", 1.0),  # vote wrong, LSTM right
+        lstm_scored("B", ["B", "A"], "B", 1.0),  # votes tie, A wins by name: vote wrong
+        lstm_scored("A", ["A"], "A", 9.0),
+    ]
+    m = main_metrics(tracks, backend="lstm")
+    assert set(m) >= {"acc_frame", "acc_vote", "acc_lstm", "gain_pp", "acc_lstm_by_snr"}
+    assert m["acc_lstm"] == 1.0
+    assert m["gain_pp"] == pytest.approx((1.0 - m["acc_frame"]) * 100)
+    assert m["acc_lstm_by_snr"] == {1: 1.0, 9: 1.0}
+    assert metric_problems("5", m) == []
+    d = diagnostics(tracks, ["A", "B"], backend="lstm")
+    assert d["lstm"]["n"] == 3 and set(d["by_snr"]["1"]) == {"frame", "vote", "lstm"}
+    with pytest.raises(ValueError, match="unknown stage 5 backend"):
+        main_metrics(tracks, backend="gru")
+
+
+def test_vote_run_metrics_are_unchanged():
+    tracks = [scored("A", ["A", "B", "B"]), scored("B", ["B"])]
+    assert set(main_metrics(tracks)) == {"acc_frame", "acc_vote", "gain_pp"}
+    assert "lstm" not in diagnostics(tracks, ["A", "B"])
 
 
 def test_class_report():

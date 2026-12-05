@@ -234,6 +234,22 @@ def test_evaluate_results_scores_against_box_truth():
     assert report["false_tracks"] == 0 and report["vote"]["labels"] == ["A", "B"]
 
 
+def test_evaluate_results_of_an_lstm_run_scores_acc_lstm_by_type_pred():
+    """Review of #73: an lstm run scored here gets acc_lstm, and gain_pp takes the better."""
+    pieces = _pieces()
+    tracks = {"r": [_track(0, _by_tx(pieces, 0)), _track(1, _by_tx(pieces, 1))]}
+    lstm_right = _result(1, 2, "A").model_copy(update={"type_pred": "B"})  # votes A, LSTM B
+    results = {"r": [_result(0, 2, "A"), lstm_right]}
+    truth = {"r": RecordTruth("r", 10.0, pieces)}
+    vote, _ = evaluate_results(tracks, results, truth, ["A", "B"])
+    assert "acc_lstm" not in vote
+    metrics, report = evaluate_results(tracks, results, truth, ["A", "B"], backend="lstm")
+    assert (metrics["acc_vote"], metrics["acc_lstm"]) == (0.5, 1.0)
+    assert metrics["acc_lstm_by_snr"] == {10: 1.0}
+    assert metrics["gain_pp"] == pytest.approx((1.0 - metrics["acc_frame"]) * 100)
+    assert report["lstm"]["labels"] == ["A", "B"]
+
+
 # --- CLI ---------------------------------------------------------------------------------------
 
 
@@ -251,6 +267,14 @@ def test_cli_on_the_fixtures_writes_metrics_diagnostics_and_plot(tmp_path, stage
         assert metrics["acc_vote"] == 1.0 and report["false_tracks"] == 0
     pytest.importorskip("matplotlib")
     assert (tmp_path / f"snr_stage{stage}_all.png").exists()
+
+
+def test_cli_scores_acc_lstm_with_backend_lstm(tmp_path, monkeypatch):
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    args = ["--stage", "5", "--data-dir", str(FIXTURES), "--split", "all", "--out", str(tmp_path)]
+    assert main([*args, "--backend", "lstm"]) == 0
+    metrics = json.loads((tmp_path / "metrics_stage5_all.json").read_text("utf-8"))
+    assert {"acc_frame", "acc_vote", "acc_lstm", "gain_pp"} <= set(metrics)
 
 
 def test_cli_in_a_kernel_writes_the_journal_metrics(tmp_path, monkeypatch):
@@ -344,6 +368,17 @@ def test_cli_e2e_with_a_reference_writes_the_stage_losses(tmp_path, monkeypatch)
         "acc_e2e",
     }
     assert all(v["lost"] == 0.0 for v in report["stage_losses"].values())
+
+
+def test_cli_e2e_of_an_lstm_chain_takes_acc_lstm_as_the_stage_5_number(tmp_path, monkeypatch):
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    args = ["--stage", "e2e", "--data-dir", str(FIXTURES), "--split", "all", "--backend", "lstm"]
+    args += ["--reference-dir", str(FIXTURES), "--out", str(tmp_path)]
+    assert main(args) == 0
+    report = json.loads((tmp_path / "evaluate_e2e_all.json").read_text("utf-8"))
+    losses = report["stage_losses"]
+    assert {"stage5_acc_vote", "stage5_acc_lstm"} <= set(losses)
+    assert losses["stage5_acc_lstm"] == {"model": 1.0, "reference": 1.0, "lost": 0.0}
 
 
 def test_curves_leave_out_a_snr_level_with_no_value():

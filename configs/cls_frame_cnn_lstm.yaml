@@ -1,0 +1,37 @@
+# Stage 5, P2-6 (#18): the lstm backend on oracle tracks. The frame CNN of the P1-7 vote run
+# (2026-12-01-mh-5-frame-cnn-vote) is reused, not retrained: its weights/frame_cnn.pt comes from
+# that kernel output. It still votes, so this run reports acc_frame, acc_vote and acc_lstm on the
+# same tracks. The LSTM learns on the CNN's features of the val tracks (the CNN never trained on
+# them), a quarter of each val record's tracks picking its epoch. Run from martahr (the inputs
+# are hers); smoke first: cls_frame_cnn_lstm_smoke.yaml.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm.yaml
+# The kernel output keeps weights/track_lstm.pt next to a copy of the CNN: the input of
+# cls_frame_cnn_lstm_yolo.yaml. LSTM settings are a first guess, not tuned.
+run_id: 2026-12-04-mh-5-frame-cnn-lstm
+stage: 5
+question: does reading a track's detections in order (LSTM) name the model more often than voting?
+inputs:
+  - rftrace-tracks@v2
+  - rftrace-raw@v2
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1         # the P1-7 frames
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # its weights/frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: lstm
+  cell: lstm
+  crop_size: 64      # px, as the CNN was trained
+  weights: weights/frame_cnn.pt
+  cnn:               # the vote run's settings; batch_size is used for the feature pass
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
+  lstm:
+    hidden: 128
+    layers: 1
+    max_len: 64      # detections per window
+    epochs: 30
+    batch_size: 128  # windows
+    lr: 0.001

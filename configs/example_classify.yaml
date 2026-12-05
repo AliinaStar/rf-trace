@@ -1,6 +1,6 @@
 # Example stage 5 config (track classifier). Fields: configs/README.md.
-# Training settings are placeholders, not tuned. backend lstm is Phase 2: the stage 5 CLI
-# refuses it in P1; configs/cls_frame_cnn_vote.yaml is the vote run.
+# Training settings are placeholders, not tuned. configs/cls_frame_cnn_vote.yaml is the vote
+# run, configs/cls_frame_cnn_lstm.yaml the lstm run.
 run_id: 2026-10-12-as-5-example-classify
 stage: 5
 question: does the LSTM over a track beat voting?
@@ -19,4 +19,11 @@ classify:
     pretrained: true
     epochs: 1
     batch_size: 64
+    lr: 0.001
+  lstm:              # only with backend lstm: reads the track's detections in time order
+    hidden: 128
+    layers: 1
+    max_len: 64      # detections per window; a track is read as consecutive windows
+    epochs: 1
+    batch_size: 32   # windows
     lr: 0.001

@@ -6,11 +6,24 @@
 `classify.weights` in the config it skips training and predicts with those weights (e.g. a frame
 CNN trained by an earlier run, on data it has never seen: noisy copies, scenes).
 
+Backend `lstm` (#18): the frame CNN still votes on every detection; an LSTM reads each track's
+steps (CNN feature + `steps.step_geometry`) and gives `type_pred`. `train` trains the CNN unless
+`classify.weights` is set, then the LSTM unless `classify.lstm.weights` is set. The LSTM is saved
+as `track_lstm.pt` next to a copy of the CNN it read, so that weights/ alone predicts on other
+tracks (tracker output).
+
+The LSTM learns on the CNN's features of the **val** tracks, never the train tracks: the CNN was
+fitted on the train crops, so their features are cleaner than any it gives at test, and an LSTM
+learning on them would trust them too much (stacking). Each val record's latest-starting tracks
+(`lstm.select_share`) are held out to pick the LSTM's epoch (`steps.split_val_tracks`). Limits:
+those tracks share recordings with the fitting ones, so the epoch choice is optimistic; and a CNN
+trained in the same run chose its own epoch on val.
+
 Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` (and
 `meta.json`) and `<dir>/raw/<record_id>.json` (split, labels, `snr_db`); writes
 `<dir>/results/<record_id>.json`. Weights go to `<run dir>/weights/frame_cnn.pt` (Kaggle:
 `RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle; `--weights`
-overrides both that and `classify.weights`.
+overrides both that and `classify.weights` (`--lstm-weights` likewise for the LSTM).
 
 Truth: training learns each record's `labels.model` (one drone per training record). `evaluate`
 scores each track against its own matched boxes (D10, docs/contracts.md seam 4 -> 5), with
@@ -21,6 +34,7 @@ counts, and a track with no matched box is a false track, counted and not scored
 import argparse
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -31,6 +45,7 @@ from PIL import Image
 from rftrace.classify.crops import cut_crop
 from rftrace.classify.data import model_classes, records_of, select_records
 from rftrace.classify.metrics import ScoredTrack, diagnostics, main_metrics
+from rftrace.classify.steps import split_val_tracks, step_geometry
 from rftrace.classify.vote import vote_track, votes_from_probs
 from rftrace.config import ConfigError, RunConfig, load_config
 from rftrace.contracts import (
@@ -51,6 +66,7 @@ from rftrace.runtime import SPLITS, diagnostics_dir, run_dir, write_metrics
 COMMANDS = ("run", "train", "predict", "evaluate")
 DEFAULT_SUBSET = "configs/data_rfuav_subset.yaml"
 WEIGHTS_FILE = "frame_cnn.pt"
+LSTM_WEIGHTS_FILE = "track_lstm.pt"
 
 
 class StageError(Exception):
@@ -67,11 +83,6 @@ def load_stage_config(path: Path) -> RunConfig:
         raise StageError(str(exc)) from exc
     if cfg.stage != "5" or cfg.classify is None:
         raise StageError(f"{path}: stage {cfg.stage}, rftrace.classify runs stage 5 only")
-    if cfg.classify.backend == "lstm":
-        raise StageError(
-            f"{path}: classify.backend lstm is not implemented in P1 (it is Phase 2);"
-            " use backend: vote"
-        )
     return cfg
 
 
@@ -89,6 +100,15 @@ def default_weights(cfg: RunConfig, data_dir: Path) -> Path:
         return data_dir / cfg.classify.weights
     root = run_dir() or Path("runs") / cfg.run_id
     return root / "weights" / WEIGHTS_FILE
+
+
+def default_lstm_weights(cfg: RunConfig, data_dir: Path) -> Path:
+    """`classify.lstm.weights` under the data dir if set, else where `train` saves the LSTM."""
+    assert cfg.classify is not None and cfg.classify.lstm is not None
+    if cfg.classify.lstm.weights is not None:
+        return data_dir / cfg.classify.lstm.weights
+    root = run_dir() or Path("runs") / cfg.run_id
+    return root / "weights" / LSTM_WEIGHTS_FILE
 
 
 def record_metas(data_dir: Path) -> dict[str, RawMeta]:
@@ -226,7 +246,8 @@ def predict_record(
     return results
 
 
-def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
+def load_cnn(cfg: RunConfig, weights: Path, diag_name: str = "weights.json"):
+    """The trained frame CNN of `weights` (CPU) and its classes; StageError if it does not fit."""
     from rftrace.classify import cnn
 
     assert cfg.classify is not None
@@ -243,9 +264,28 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
     diag = diagnostics_dir()
     if diag is not None:  # which trained CNN made these results, for a run that did not train it
         info = {k: ckpt.get(k) for k in ("run_id", "best_epoch", "arch", "crop_size", "classes")}
-        (diag / "weights.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+        (diag / diag_name).write_text(json.dumps(info, indent=2), encoding="utf-8")
     model = cnn.build_model(len(classes), pretrained=False)
     model.load_state_dict(ckpt["state_dict"])
+    return model, classes
+
+
+def write_record_results(out_dir: Path, rid: str, results: list[TrackResult]) -> Path:
+    path = out_dir / f"{rid}.json"
+    tmp = path.with_suffix(".json.tmp")  # never leave a half-written result behind
+    try:
+        write_results(tmp, results)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return path
+
+
+def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
+    from rftrace.classify import cnn
+
+    assert cfg.classify is not None
+    model, classes = load_cnn(cfg, weights)
     device = cnn.inference_device()
     metas = record_metas(data_dir)
     out_dir = data_dir / "results"
@@ -255,14 +295,209 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
         tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
         crops = track_crops(data_dir, rid, tracks, cfg.classify.crop_size)
         results = predict_record(model, classes, tracks, crops, cfg.classify.cnn.batch_size, device)
-        path = out_dir / f"{rid}.json"
-        tmp = path.with_suffix(".json.tmp")  # never leave a half-written result behind
-        try:
-            write_results(tmp, results)
-            os.replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
-        written.append(path)
+        written.append(write_record_results(out_dir, rid, results))
+    print(f"results for {len(written)} records -> {out_dir}")
+    return written
+
+
+# --- backend lstm --------------------------------------------------------------------------
+
+
+def record_steps(
+    cnn_model, data_dir: Path, rid: str, meta: RawMeta, size: int, batch_size: int, device
+) -> list[tuple[Track, np.ndarray, np.ndarray]]:
+    """Per track of the record: the track, its steps (CNN feature + geometry, (n, 516)) and the
+    CNN's class probabilities per detection (n, n_classes). One CNN pass per record."""
+    from rftrace.classify import cnn
+
+    tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
+    if not tracks:
+        return []
+    crops = track_crops(data_dir, rid, tracks, size)
+    feats, probs = cnn.features_and_probs(cnn_model, np.concatenate(crops), batch_size, device)
+    out, start = [], 0
+    for track, c in zip(tracks, crops, strict=True):
+        end = start + len(c)
+        steps = np.concatenate([feats[start:end], step_geometry(track, meta.sample_rate)], axis=1)
+        out.append((track, steps, probs[start:end]))
+        start = end
+    return out
+
+
+def labelled_steps(
+    cnn_model,
+    data_dir: Path,
+    metas: dict[str, RawMeta],
+    ids: list[str],
+    classes: list[str],
+    size: int,
+    batch_size: int,
+    device,
+    share: float,
+) -> tuple[list[np.ndarray], np.ndarray, list[np.ndarray], np.ndarray]:
+    """The steps of every track of the (val) records `ids`, labelled by the recording's model
+    and split per record by `steps.split_val_tracks`: (fit, y_fit, select, y_select)."""
+    index = {name: i for i, name in enumerate(classes)}
+    fit, y_fit, select, y_select = [], [], [], []
+    for rid in ids:
+        model = metas[rid].labels.model
+        if model is None:
+            print(f"skip {rid}: labels.model is null (no single drone to learn)")
+            continue
+        if model not in index:
+            raise StageError(f"{rid}: labels.model {model!r} is not in the CNN's classes")
+        per_track = record_steps(cnn_model, data_dir, rid, metas[rid], size, batch_size, device)
+        starts = [track.detections[0].t_start for track, _, _ in per_track]
+        fit_idx, select_idx = split_val_tracks(starts, share)
+        fit += [per_track[i][1] for i in fit_idx]
+        y_fit += [index[model]] * len(fit_idx)
+        select += [per_track[i][1] for i in select_idx]
+        y_select += [index[model]] * len(select_idx)
+    as_labels = lambda ys: np.asarray(ys, dtype=np.int64)  # noqa: E731
+    return fit, as_labels(y_fit), select, as_labels(y_select)
+
+
+def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path) -> Path:
+    from rftrace.classify import cnn, lstm
+
+    assert cfg.classify is not None and cfg.classify.lstm is not None
+    settings = cfg.classify.lstm
+    device = cnn.training_device()  # refuse before reading any data
+    cnn_model, classes = load_cnn(cfg, weights, diag_name="cnn_weights.json")
+    metas = record_metas(data_dir)
+    ids = select_records(metas, cfg.smoke)
+    size, cnn_batch = cfg.classify.crop_size, cfg.classify.cnn.batch_size
+    # Val only: the CNN never trained on these crops, so their features are as clean as on test.
+    tr, y_tr, va, y_va = labelled_steps(
+        cnn_model,
+        data_dir,
+        metas,
+        records_of(metas, ids, "val"),
+        classes,
+        size,
+        cnn_batch,
+        device,
+        settings.select_share,
+    )
+    print(
+        f"lstm on val tracks: fit {len(tr)}, select {len(va)}, cell {cfg.classify.cell}, {device}"
+    )
+    if not tr:
+        raise StageError("no val tracks for the LSTM to learn on; is the val split in the inputs?")
+    n_in = tr[0].shape[1]
+    lstm.torch.manual_seed(cfg.seed)
+    model = lstm.TrackLstm(
+        cfg.classify.cell or "lstm", n_in, settings.hidden, settings.layers, len(classes)
+    )
+    result = lstm.train_lstm(
+        model,
+        tr,
+        y_tr,
+        va,
+        y_va,
+        max_len=settings.max_len,
+        epochs=1 if cfg.smoke else settings.epochs,
+        batch_size=settings.batch_size,
+        lr=settings.lr,
+        seed=cfg.seed,
+        device=device,
+    )
+    lstm_weights.parent.mkdir(parents=True, exist_ok=True)
+    data = {  # how the LSTM's training features were made, for the journal entry
+        "features_from": "val",
+        "fit_tracks": len(tr),
+        "select_tracks": len(va),
+        "select_share": settings.select_share,
+    }
+    lstm.torch.save(
+        {
+            "state_dict": result.state_dict,
+            "classes": classes,
+            "cell": cfg.classify.cell or "lstm",
+            "n_in": n_in,
+            "hidden": settings.hidden,
+            "layers": settings.layers,
+            "max_len": settings.max_len,
+            "best_epoch": result.best_epoch,
+            "run_id": cfg.run_id,
+            **data,
+        },
+        lstm_weights,
+    )
+    copy = lstm_weights.parent / WEIGHTS_FILE  # the CNN this LSTM read, next to it
+    if weights.resolve() != copy.resolve():
+        shutil.copy2(weights, copy)
+    print(f"best epoch {result.best_epoch}: {result.history[result.best_epoch - 1]}")
+    print(f"lstm weights -> {lstm_weights} (frame CNN copied next to it)")
+    diag = diagnostics_dir()
+    if diag is not None:
+        (diag / "lstm_history.json").write_text(
+            json.dumps(
+                {**data, "best_epoch": result.best_epoch, "history": result.history}, indent=2
+            ),
+            encoding="utf-8",
+        )
+    return lstm_weights
+
+
+def load_lstm(lstm_weights: Path, classes: list[str]):
+    from rftrace.classify import lstm
+
+    if not lstm_weights.exists():
+        raise StageError(f"{lstm_weights} not found; run `train` first or pass --lstm-weights")
+    ckpt = lstm.torch.load(lstm_weights, map_location="cpu", weights_only=True)
+    if list(ckpt["classes"]) != classes:
+        raise StageError(
+            f"{lstm_weights} names {list(ckpt['classes'])}, the frame CNN names {classes}"
+        )
+    print(
+        f"lstm weights {lstm_weights}: run {ckpt.get('run_id')},"
+        f" best epoch {ckpt.get('best_epoch')}"
+    )
+    diag = diagnostics_dir()
+    if diag is not None:
+        keys = ("run_id", "best_epoch", "cell", "hidden", "layers", "max_len", "classes")
+        info = {k: ckpt.get(k) for k in keys}
+        (diag / "lstm_weights.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    model = lstm.TrackLstm(ckpt["cell"], ckpt["n_in"], ckpt["hidden"], ckpt["layers"], len(classes))
+    model.load_state_dict(ckpt["state_dict"])
+    return model, int(ckpt["max_len"])
+
+
+def predict_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path) -> list[Path]:
+    """Results whose `votes` come from the frame CNN and `type_pred` from the LSTM."""
+    from rftrace.classify import cnn, lstm
+
+    assert cfg.classify is not None and cfg.classify.lstm is not None
+    cnn_model, classes = load_cnn(cfg, weights)
+    model, max_len = load_lstm(lstm_weights, classes)
+    device = cnn.inference_device()
+    metas = record_metas(data_dir)
+    out_dir = data_dir / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    size, cnn_batch = cfg.classify.crop_size, cfg.classify.cnn.batch_size
+    written = []
+    for rid in select_records(metas, cfg.smoke):
+        per_track = record_steps(cnn_model, data_dir, rid, metas[rid], size, cnn_batch, device)
+        results = []
+        if per_track:
+            seqs = [steps for _, steps, _ in per_track]
+            track_probs = lstm.predict_tracks(
+                model, seqs, max_len, cfg.classify.lstm.batch_size, device
+            )
+            for (track, _, probs), row in zip(per_track, track_probs, strict=True):
+                votes = votes_from_probs(track, probs, classes)
+                k = int(np.argmax(row))
+                results.append(
+                    TrackResult(
+                        track_id=track.track_id,
+                        type_pred=classes[k],
+                        type_conf=float(np.clip(row[k], 0.0, 1.0)),
+                        votes=votes,
+                        fingerprint_level="model",
+                    )
+                )
+        written.append(write_record_results(out_dir, rid, results))
     print(f"results for {len(written)} records -> {out_dir}")
     return written
 
@@ -296,14 +531,19 @@ def evaluate(cfg: RunConfig, data_dir: Path, subset: Path, split: str) -> dict:
         false_tracks += f
     if not scored:
         raise StageError(f"no scored tracks in split {split!r} ({false_tracks} false tracks)")
-    metrics = main_metrics(scored)
+    backend = cfg.classify.backend if cfg.classify else "vote"
+    metrics = main_metrics(scored, backend)
     print(json.dumps({"split": split, **metrics}, indent=2, default=str))
     write_metrics(metrics)
     diag = diagnostics_dir()
     if diag is not None:
         (diag / f"classify_{split}.json").write_text(
             json.dumps(
-                {"split": split, **diagnostics(scored, classes), "false_tracks": false_tracks},
+                {
+                    "split": split,
+                    **diagnostics(scored, classes, backend),
+                    "false_tracks": false_tracks,
+                },
                 indent=2,
             ),
             encoding="utf-8",
@@ -317,7 +557,8 @@ def evaluate(cfg: RunConfig, data_dir: Path, subset: Path, split: str) -> dict:
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="python -m rftrace.classify",
-        description="Stage 5: frame CNN + vote. Without a command: train, predict, evaluate.",
+        description="Stage 5: frame CNN + vote or LSTM. Without a command: train, predict,"
+        " evaluate.",
     )
     p.add_argument("command", nargs="?", choices=COMMANDS, default="run")
     p.add_argument("--config", type=Path, required=True)
@@ -326,6 +567,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--weights",
         type=Path,
         help=f"default: classify.weights under --data-dir, else <run dir>/weights/{WEIGHTS_FILE}",
+    )
+    p.add_argument(
+        "--lstm-weights",
+        type=Path,
+        help=(
+            "backend lstm; default: classify.lstm.weights under --data-dir, else"
+            f" <run dir>/weights/{LSTM_WEIGHTS_FILE}"
+        ),
     )
     p.add_argument("--subset", type=Path, default=Path(DEFAULT_SUBSET), help="model list")
     p.add_argument("--split", choices=SPLITS, default="test", help="split to evaluate")
@@ -337,17 +586,31 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = load_stage_config(args.config)
         assert cfg.classify is not None
+        is_lstm = cfg.classify.backend == "lstm"
         given = cfg.classify.weights is not None
-        if args.command == "train" and given:
+        given_lstm = (
+            is_lstm and cfg.classify.lstm is not None and cfg.classify.lstm.weights is not None
+        )
+        if args.command == "train" and given and (given_lstm or not is_lstm):
+            also = " (and so is classify.lstm.weights)" if is_lstm else ""
             raise StageError(
-                f"{args.config}: classify.weights is set, the config predicts with trained"
+                f"{args.config}: classify.weights is set{also}, the config predicts with trained"
                 " weights; drop it to train"
             )
         weights = args.weights or default_weights(cfg, args.data_dir)
-        if args.command == "train" or (args.command == "run" and not given):
-            train(cfg, args.data_dir, weights, args.subset)
+        lstm_weights = (
+            (args.lstm_weights or default_lstm_weights(cfg, args.data_dir)) if is_lstm else None
+        )
+        if args.command in ("train", "run"):
+            if not given:
+                train(cfg, args.data_dir, weights, args.subset)
+            if lstm_weights is not None and not given_lstm:
+                train_lstm(cfg, args.data_dir, weights, lstm_weights)
         if args.command in ("run", "predict"):
-            predict(cfg, args.data_dir, weights)
+            if lstm_weights is not None:
+                predict_lstm(cfg, args.data_dir, weights, lstm_weights)
+            else:
+                predict(cfg, args.data_dir, weights)
         if args.command in ("run", "evaluate"):
             evaluate(cfg, args.data_dir, args.subset, args.split)
     except StageError as exc:

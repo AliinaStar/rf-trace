@@ -78,7 +78,8 @@ per-SNR split, and a plot over SNR. `--stage e2e` gives `acc_e2e`: each true dro
 track the IDF1 assignment pairs it with, and counts as right when that track's stage 5 answer is
 its model (a drone no track found counts as wrong); with `--reference-dir <oracle chain>` it also
 writes the e2e diagnostic "accuracy lost at each stage" (detection recall and precision, `idf1`,
-`acc_vote`, `acc_e2e`: reference, model, and the difference). Where a dataset has no SNR level
+`acc_vote`, with `--backend lstm` also `acc_lstm`, `acc_e2e`: reference, model, and the
+difference). Where a dataset has no SNR level
 (or too few), stage 2 with `stft.noise` writes noisy copies of its records at known levels
 (configs/README.md); the chain then runs on those copies and the same script splits them per
 level. A copy's level is nominal **(D12)**, not on RFUAV's own scale, so copies are scored apart
@@ -89,8 +90,8 @@ from the original records.
 | `map50` | 3 detector | does the detector find the signals and draw the boxes in the right place? | standard YOLO score; a box counts as found if it overlaps the true box by ≥ 50% | close to 1 |
 | `idf1` | 4 tracker | does the tracker keep each transmitter under one id without mixing them up? | share of detections that got the right track id | close to 1 |
 | `acc_frame` | 5 | how often is one detection (one box), judged alone, given the right drone model? | correct detections / all detections, from `votes` (one vote per detection) | the baseline |
-| `acc_vote` | 5 | how often is a whole track right, if frames vote? | correct tracks / all tracks | > `acc_frame` |
-| `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks | > `acc_vote` |
+| `acc_vote` | 5 | how often is a whole track right, if frames vote? | correct tracks / all tracks, each named by the majority of its `votes` (so an `lstm` run reports it too) | > `acc_frame` |
+| `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks, each named by `type_pred` of an `lstm` run; the LSTM learns on the frame CNN's features of **val** tracks, never the train crops the CNN fitted, and its entry says so (`lstm_history.json`: `features_from`, fit/select tracks) | > `acc_vote` |
 | `gain_pp` | 5 | how much does deciding per track help? | best track accuracy − `acc_frame`, in percentage points | > 2 |
 | `acc_fp` | 6 fingerprint | how often does the raw-signal model name the drone model right? | correct tracks / all tracks | reported |
 | `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | true drones whose assigned track (IDF1 assignment) names their model / true drones in the recordings | reported |
