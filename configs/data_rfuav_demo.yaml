@@ -1,0 +1,22 @@
+# One RFUAV slice for the UI pages (ui/, scripts/ui_demo.py): the first test slice of the DJI
+# MINI4 PRO test session of configs/data_rfuav_subset.yaml, same record_id as there, so the
+# Kaggle journal numbers for that session apply to it. Read with configs/read_rfuav_demo.yaml
+# into data/demo/.
+source: kitofrank/RFUAV
+revision: d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+slice_s: 1.0
+max_slices_per_pack: 6
+frames: {duration_ms: 10, overlap_ms: 2}
+models:
+  - model: DJI MINI4 PRO
+    archive: "DJI MINI4 PRO.rar"
+    split_mode: by_session
+    why: >-
+      The UI demo record: a test slice, so no model of the journal was trained on it.
+    sessions:
+      - session_id: rfuav-dji-mini4-pro-s00015
+        pack: "DJI MINI4 PRO/VTSBW=20/pack2"
+        xml: "DJI MINI4 PRO/VTSBW=20/pack2.xml"
+        meta: {serial: "00015", snr_db: 31, vtsbw: 20}
+        slices:
+          - {start: 0, split: test}
