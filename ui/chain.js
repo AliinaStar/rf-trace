@@ -205,7 +205,6 @@ const NUMS = REAL ? (() => {
   const j = DEMO.journal, p = j.pack, o = p?.oracle ?? j.oracle, y = p?.yolo ?? j.yolo;
   return { pack: !!p, snr: p?.snr_db, frame: o.acc_frame, vote: o.acc_vote, yolo: y?.acc_vote, noise: j.noise?.acc_vote, recall: j.yolo_recall.value };
 })() : null;
-const NUMS_SCOPE = NUMS ? (NUMS.pack ? `тестовий пакет цього запису, SNR ${num(NUMS.snr)} дБ` : 'усі тестові записи') : '';
 
 // ---------- drawing shared by both pages ----------
 function drawWave(ctx, w, h, dpr, arr, color, gain) {
@@ -228,3 +227,20 @@ function tapePoints(strip, base) {
   }
   return pts;
 }
+
+// Real-mode copy shared by both pages: plain words for a wide audience, no pipeline jargon.
+const COPY = REAL ? {
+  boxes: 'Тут рамки намалював простий поріг: обведено все, що помітно гучніше за шум. Нейромережа YOLO мала б знаходити ці сплески сама, але поки знаходить приблизно половину.',
+  boxMark: 'рамка за порогом',
+  boxesDone: n => `У всіх ${N} кадрах поріг обвів <b>${num(n)}</b> ${plural(n, 'сплеск', 'сплески', 'сплесків')} сигналу, кожен окремо. Зшити їх у передавачі має наступний крок.`,
+  tracks: rec => {
+    const [T1] = rec.tracks, rest = rec.dets.length - T1.detections.length;
+    return `Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Тут майже все зшилося в один трек на ${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, це відеосигнал дрона. Осторонь лишились тільки ${nOf(rest, 'рамка', 'рамки', 'рамок')} біля верхнього краю смуги.`;
+  },
+  scope: NUMS.pack ? 'інші секунди того самого польоту, яких модель не бачила під час навчання' : 'усі записи, яких модель не бачила під час навчання',
+  from: NUMS.pack ? 'Kaggle, цей політ' : 'Kaggle, увесь тест',
+  note: () => `Окремий кадр називає модель правильно в ${pct(NUMS.frame)} випадків, а голос усього треку в ${pct(NUMS.vote)}: більшість виправляє помилки окремих кадрів. Цей трек на ноутбуці не класифіковано, бо ваг моделі тут ще немає.`,
+  answerTitle: 'Хто в цьому записі насправді',
+  doubt: () => `Вище назва дрона з опису запису, а не відповідь, порахована на цій сторінці. Модель на Kaggle правильно називала трек у ${pct(NUMS.vote)} випадків на ${NUMS.pack ? 'інших секундах цього польоту' : 'записах, яких не бачила'}. Коли до записів додали шум, лише в ${pct(NUMS.noise)}.`,
+  truth: 'Моделі не бачили цей запис під час навчання, тож перевірка на ньому чесна.',
+} : null;

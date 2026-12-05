@@ -186,6 +186,7 @@ function renderChain() {
     selectFrame(next); pick.querySelector(`[data-i="${next}"]`).focus();
   };
   // 4 tracks
+  if (REAL) $('#s-tracks .window p').textContent = COPY.tracks(REC);
   dl('#facts-tracks', [
     ['Треків', String(REC.tracks.length)],
     ['Трек 1', `${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, ${REC.gap.length ? nOf(REC.gap.length, 'пропуск', 'пропуски', 'пропусків') : 'без пропусків'}`],
@@ -235,8 +236,8 @@ const PICK0 = () => clamp(REC.win - 12, 0, N - 24);
 
 function renderPackNumbers() {
   const box = $('#tally'); box.textContent = '';
-  box.append(el('p', 'tally__head', `Прогін на Kaggle: ${NUMS_SCOPE}`));
-  [['Один кадр', NUMS.frame, false], ['Голос треку', NUMS.vote, true], ['Трек, YOLO', NUMS.yolo, false]].forEach(([name, p, win]) => {
+  box.append(el('p', 'tally__head', `Прогін на Kaggle: ${COPY.scope}`));
+  [['Один кадр', NUMS.frame, false], ['Голос треку', NUMS.vote, true]].forEach(([name, p, win]) => {
     if (p == null) return;
     const row = el('div', `tally__row ${win ? 'tally__row--win' : ''}`);
     const bar = el('div', 'tally__bar'); bar.style.width = '0%';
@@ -246,7 +247,7 @@ function renderPackNumbers() {
     box.append(row);
     requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${p * 100}%`; }));
   });
-  box.append(el('p', 'tally__note', `Окремий кадр називає модель правильно в ${pct(NUMS.frame)} випадків, голос усього треку в ${pct(NUMS.vote)}. З рамками YOLO замість розмітки трек вгадано в ${pct(NUMS.yolo)}. Цей трек на ноутбуці не класифіковано: ваг моделі тут ще немає.`));
+  box.append(el('p', 'tally__note', COPY.note()));
 }
 
 function setMethod(method) {
@@ -329,18 +330,17 @@ function renderPins() {
 function renderAnswer() {
   const [T1, T2] = REC.tracks;
   if (REAL) {
-    $('#h-answer').textContent = 'Трек 1 у розмітці RFUAV';
+    $('#h-answer').textContent = COPY.answerTitle;
     $('#answer-model').textContent = SAMPLE.label;
     dl('#facts-answer', [
       ['Голос треку, Kaggle', `${pct(NUMS.vote)} треків названо правильно`],
       ['Окремий кадр', pct(NUMS.frame)],
-      ...(NUMS.yolo != null ? [['З рамками YOLO', pct(NUMS.yolo)]] : []),
       ['Відбиток, крок 6', 'ще не навчено'],
     ]);
-    $('#answer-doubt').textContent = `Тут показано мітку запису і те, як часто модель на Kaggle влучала на ${NUMS.pack ? 'його тестовому пакеті' : 'тестових записах'}, а не відповідь, пораховану на цій сторінці. Коли до тестових записів додали шум, трек вгадано лише в ${pct(NUMS.noise)} випадків.`;
+    $('#answer-doubt').textContent = COPY.doubt();
     $('#answer-other').textContent = T2 ? `Трек 2 живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')} (${num(T2.t_start)} мс) на ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.` : '';
     const truth = $('#answer-truth'); truth.hidden = false;
-    truth.textContent = `Запис ${SAMPLE.record_id} з тестової частини: жодна модель журналу на ньому не навчалась.`;
+    truth.textContent = COPY.truth;
     return;
   }
   const rows = tally(T1.votes), [w, wn] = rows[0], [r2, r2n] = rows[1];
@@ -512,8 +512,8 @@ function realCopy() {
   $('#cv-iq').setAttribute('aria-label', `${iq} запису: числа I та Q`);
   $('#cv-iq').nextElementSibling.innerHTML = `${iq} крупно: <span class="key key--i"></span>I <span class="key key--q"></span>Q`;
   $('#s-frames .axes').innerHTML = `<span>час: кожен кадр ${num(FRAME_MS)} мс</span><span>частота: ${num(F_MIN / 1e9, 2)}–${num(F_MAX / 1e9, 2)} ГГц</span>`;
-  $('#s-boxes .window p').textContent = 'Рамки тут з розмітки: поріг над рівнем шуму обводить кожен сплеск сигналу. Детектор (нейромережа YOLO) мав би знайти їх сам, але на тестових записах він знаходить десь половину, тож справжня плівка після YOLO бідніша.';
-  $('#s-boxes .loupe__legend').innerHTML = '<span><i class="mark mark--sure"></i>рамка з розмітки</span>';
+  $('#s-boxes .window p').textContent = COPY.boxes;
+  $('#s-boxes .loupe__legend').innerHTML = `<span><i class="mark mark--sure"></i>${COPY.boxMark}</span>`;
   $('#s-votes .window p').textContent = 'Класифікатор дивиться на вирізку кожної рамки треку і називає модель дрона. Один кадр часто помиляється, тому відповідає не кадр, а весь трек: перемагає більшість голосів. Ваг цієї моделі на ноутбуці ще немає, тож тут цифри її прогону на Kaggle.';
   $('#s-votes .seg').hidden = true;
   $('#s-votes .hint').textContent = 'Перші 24 кадри треку 1, справжні.';

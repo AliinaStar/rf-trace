@@ -14,19 +14,19 @@ const SCENES = [
     facts: () => [['Довжина кадру', `${num(FRAME_MS)} мс`], ['Перекриття сусідніх', `${num(FRAME_MS - STEP_MS)} мс`], ['Кадрів у записі', String(N)]] },
   { key: 'boxes', name: 'Рамки', dur: 9500,
     text: () => REAL
-      ? 'Рамки тут з розмітки: поріг над рівнем шуму обводить кожен сплеск сигналу. Детектор YOLO мав би знайти їх сам, але на тестових записах він знаходить десь половину.'
+      ? COPY.boxes
       : 'Детектор YOLO переглядає кожен кадр і обводить усе, що схоже на передавач. Число біля рамки показує, наскільки він певен.',
     facts: () => REAL
       ? [['Рамок усього', num(REC.dets.length)], ['На кадр', `від ${num(perFrame().min)} до ${num(perFrame().max)}`], ['YOLO знаходить', pct(NUMS.recall)]]
       : [['Рамок усього', String(REC.dets.length)], ['Певних, від 0,5', String(REC.dets.filter(d => d.confidence >= .5).length)], ['Слабких', String(REC.dets.filter(d => d.confidence < .5).length)]] },
   { key: 'tracks', name: 'Треки', dur: 9500,
-    text: 'Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Решта рамок іде в обрізки.',
+    text: () => REAL ? COPY.tracks(REC) : 'Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Решта рамок іде в обрізки.',
     facts: () => { const [T1, T2] = REC.tracks; return [['Треків', String(REC.tracks.length)], ['Трек 1', `${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, ${REC.gap.length ? nOf(REC.gap.length, 'пропуск', 'пропуски', 'пропусків') : 'без пропусків'}`], ['Трек 2', nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')], ['Обрізки', nOf(REC.trims.length, 'рамка', 'рамки', 'рамок')]]; } },
   { key: 'votes', name: 'Голоси', dur: 10500,
     text: () => REAL
       ? 'Класифікатор називає модель дрона для кожної рамки треку, а трек вирішує більшістю голосів. Ваг цієї моделі на ноутбуці ще немає, тому тут цифри прогону на Kaggle.'
       : 'Класифікатор називає модель дрона для кожного кадру треку. Окремий кадр часто помиляється, тому вирішує більшість голосів.',
-    facts: () => { if (REAL) return [['Окремий кадр', pct(NUMS.frame)], ['Голос треку', pct(NUMS.vote)], ['Звідки', NUMS.pack ? 'Kaggle, цей пакет' : 'Kaggle, увесь тест']]; const T1 = REC.tracks[0], [w, n] = tally(T1.votes)[0]; return [['Голосів', String(T1.votes.length)], ['За переможця', `${n} голоси, ${pct(n / T1.votes.length)}`], ['LSTM', pct(REC.lstm[w])]]; } },
+    facts: () => { if (REAL) return [['Окремий кадр', pct(NUMS.frame)], ['Голос треку', pct(NUMS.vote)], ['Звідки', COPY.from]]; const T1 = REC.tracks[0], [w, n] = tally(T1.votes)[0]; return [['Голосів', String(T1.votes.length)], ['За переможця', `${n} голоси, ${pct(n / T1.votes.length)}`], ['LSTM', pct(REC.lstm[w])]]; } },
   { key: 'print', name: 'Відбиток', dur: 8000,
     text: 'Друга думка з сирих чисел, без картинок. Якщо обидві відповіді збігаються, їм можна вірити більше. Ця модель ще не навчена.',
     facts: () => [['Шматків сигналу', `${REAL ? REC.pins.length : 8} з ${num(REC.tracks[0].detections.length)}`], ['Стан моделі', 'не навчена']] },
@@ -358,7 +358,7 @@ function buildScene(k) {
     <div class="ploupe"><div class="loupe__frame"><canvas data-cv="loupe" role="img" aria-label="Кадр з рамками детектора"></canvas><div class="loupe__boxes" data-boxes></div><span class="loupe__no" data-no></span></div></div>
     <div class="pside">
       <p class="pside__line" data-scan>Детектор бере кадри по одному.</p>
-      ${REAL ? '<div class="loupe__legend"><span><i class="mark mark--sure"></i>рамка з розмітки</span></div>' : '<div class="loupe__legend"><span><i class="mark mark--sure"></i>певна рамка</span><span><i class="mark mark--weak"></i>слабка, менше 0,5</span></div>'}
+      ${REAL ? '<div class="loupe__legend"><span><i class="mark mark--sure"></i>' + COPY.boxMark + '</span></div>' : '<div class="loupe__legend"><span><i class="mark mark--sure"></i>певна рамка</span><span><i class="mark mark--weak"></i>слабка, менше 0,5</span></div>'}
     </div>`);
   if (key === 'tracks') {
     const s = scene('tracks', `
@@ -387,11 +387,10 @@ function buildScene(k) {
         <p class="ballot__say" data-say>Кадри треку 1 по черзі.</p>
       </div>
       <div class="pvotes">
-        <p class="plstm__head">Прогін на Kaggle: ${NUMS_SCOPE}</p>
+        <p class="plstm__head">Прогін на Kaggle: ${COPY.scope}</p>
         <div class="tally" data-tally>
           ${row('Один кадр', NUMS.frame, false)}
           ${row('Голос треку', NUMS.vote, true)}
-          ${NUMS.yolo != null ? row('Трек, YOLO', NUMS.yolo, false) : ''}
         </div>
         <p class="tally__note" data-note></p>
       </div>`);
@@ -463,22 +462,21 @@ function answerReal() {
   const [T1, T2] = REC.tracks;
   const s = scene('answer', `
     <div class="answer__sheet psheet">
-      <h2 class="answer__label">Трек 1 у розмітці RFUAV</h2>
+      <h2 class="answer__label">${COPY.answerTitle}</h2>
       <p class="answer__model" data-model>${SAMPLE.label}</p>
       <div class="answer__grid">
         <dl class="facts facts--answer">
           <dt>Голос треку, Kaggle</dt><dd>${pct(NUMS.vote)} треків названо правильно</dd>
           <dt>Окремий кадр</dt><dd>${pct(NUMS.frame)}</dd>
-          ${NUMS.yolo != null ? `<dt>З рамками YOLO</dt><dd>${pct(NUMS.yolo)}</dd>` : ''}
           <dt>Відбиток, крок 6</dt><dd>ще не навчено</dd>
         </dl>
         <div class="answer__doubt">
           <p class="answer__doubt-title">Наскільки цьому вірити</p>
-          <p>Тут показано мітку запису і те, як часто модель на Kaggle влучала на ${NUMS.pack ? 'його тестовому пакеті' : 'тестових записах'}, а не відповідь, пораховану на цій сторінці. Коли до тестових записів додали шум, трек вгадано лише в ${pct(NUMS.noise)} випадків.</p>
+          <p>${COPY.doubt()}</p>
         </div>
       </div>
       ${T2 ? `<p class="answer__other">Трек 2 живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')} (${num(T2.t_start)} мс) на ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.</p>` : ''}
-      <p class="answer__truth">Запис ${SAMPLE.record_id} з тестової частини: жодна модель журналу на ньому не навчалась.</p>
+      <p class="answer__truth">${COPY.truth}</p>
       <div class="answer__actions">
         <button class="btn btn--primary" type="button" data-again>Переглянути ще раз</button>
         <a class="btn btn--ink" href="index.html">Покроково, у своєму темпі</a>
@@ -628,7 +626,7 @@ async function votesReal(panel, { tween, wait, instant }) {
     await wait(250);
   }
   panel.querySelector('[data-tally]').classList.add('is-decided');
-  panel.querySelector('[data-note]').textContent = `Окремий кадр називає модель правильно в ${pct(NUMS.frame)} випадків, голос усього треку в ${pct(NUMS.vote)}. Це прогін на Kaggle (${NUMS_SCOPE}); цей трек на ноутбуці не класифіковано, бо ваг моделі тут ще немає.`;
+  panel.querySelector('[data-note]').textContent = COPY.note();
 }
 
 // ---------- scene choreography ----------
@@ -699,7 +697,7 @@ const PLAY = {
     if (instant) { showLoupe(panel, L + 8, true); PF[L + 8].classList.add('is-at'); railAt(L + 8); }
     await wait(500);
     scan.innerHTML = REAL
-      ? `У всіх ${N} кадрах розмітка дає <b>${num(REC.dets.length)}</b> ${plural(REC.dets.length, 'рамку', 'рамки', 'рамок')}: кожен короткий сплеск відеосигналу окремо. Зшити їх у передавачі має наступний крок.`
+      ? COPY.boxesDone(REC.dets.length)
       : `У всіх ${N} кадрах детектор знайшов <b>${REC.dets.length}</b> рамок. Слабкі він теж показує: їх відсіє наступний крок.`;
   },
 
