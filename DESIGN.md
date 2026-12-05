@@ -118,6 +118,10 @@ each stage is one frame of film; changing stage advances the film sideways (pull
 short blur at mid-travel). The full rail of all 124 frames runs along the bottom and is the
 playhead for every scene. One clock drives every wait and tween, so pause freezes everything.
 
+Both pages show a real RFUAV record when `ui/data/demo.js` exists (`scripts/ui_demo.py`):
+frames, boxes and tracks from stages 1–4, steps 5–7 quoted from the Kaggle journal and said to be
+so. Without the file they fall back to the synthetic recording and say that instead.
+
 ## Elevation & Depth
 
 Flat, like a bench. The only shadows: pins and the answer sheet (offset, soft). No glows.

@@ -1,4 +1,4 @@
-/* rftrace autoplay: the same synthetic recording, played as a film.
+/* rftrace autoplay: the recording of chain.js (real when ui/data/demo.js exists), played as a film.
    One clock drives every wait and tween, so pause freezes the whole page at once.
    Each scene is a frame of film in the gate; changing scene advances the film. */
 'use strict';
@@ -7,23 +7,29 @@
 const SCENES = [
   { key: 'intro' },
   { key: 'read', name: 'Запис', dur: 8000,
-    text: 'Приймач записує ефір як потік пар чисел I та Q: сто мільйонів пар щосекунди. Ні звуку, ні картинки, лише числа.',
-    facts: () => [['Тривалість', `${num(SAMPLE.duration, 1)} с`], ['Смуга', `${num(F_MIN / 1e9, 2)}–${num(F_MAX / 1e9, 2)} ГГц`], ['Сигнал над шумом', `${SAMPLE.snr_db} дБ`]] },
+    text: () => `Приймач записує ефір як потік пар чисел I та Q: сто мільйонів пар щосекунди. Ні звуку, ні картинки, лише числа.${REAL ? ' Це справжній запис з відкритого набору RFUAV.' : ''}`,
+    facts: () => [['Тривалість', `${num(SAMPLE.duration, 1)} с`], ['Смуга', `${num(F_MIN / 1e9, 2)}–${num(F_MAX / 1e9, 2)} ГГц`], ['Сигнал над шумом', `${num(SAMPLE.snr_db)} дБ`]] },
   { key: 'frames', name: 'Кадри', dur: 9500,
     text: 'Секунду ріжемо на шматки по 10 мс і кожен перетворюємо на спектрограму. Час іде зліва направо, частота знизу вгору, а що світліше, то сильніший сигнал.',
-    facts: () => [['Довжина кадру', `${FRAME_MS} мс`], ['Перекриття сусідніх', '2 мс'], ['Кадрів у записі', String(N)]] },
+    facts: () => [['Довжина кадру', `${num(FRAME_MS)} мс`], ['Перекриття сусідніх', `${num(FRAME_MS - STEP_MS)} мс`], ['Кадрів у записі', String(N)]] },
   { key: 'boxes', name: 'Рамки', dur: 9500,
-    text: 'Детектор YOLO переглядає кожен кадр і обводить усе, що схоже на передавач. Число біля рамки показує, наскільки він певен.',
-    facts: () => [['Рамок усього', String(REC.dets.length)], ['Певних, від 0,5', String(REC.dets.filter(d => d.confidence >= .5).length)], ['Слабких', String(REC.dets.filter(d => d.confidence < .5).length)]] },
+    text: () => REAL
+      ? 'Рамки тут з розмітки: поріг над рівнем шуму обводить кожен сплеск сигналу. Детектор YOLO мав би знайти їх сам, але на тестових записах він знаходить десь половину.'
+      : 'Детектор YOLO переглядає кожен кадр і обводить усе, що схоже на передавач. Число біля рамки показує, наскільки він певен.',
+    facts: () => REAL
+      ? [['Рамок усього', num(REC.dets.length)], ['На кадр', `від ${num(perFrame().min)} до ${num(perFrame().max)}`], ['YOLO знаходить', pct(NUMS.recall)]]
+      : [['Рамок усього', String(REC.dets.length)], ['Певних, від 0,5', String(REC.dets.filter(d => d.confidence >= .5).length)], ['Слабких', String(REC.dets.filter(d => d.confidence < .5).length)]] },
   { key: 'tracks', name: 'Треки', dur: 9500,
     text: 'Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Решта рамок іде в обрізки.',
-    facts: () => [['Трек 1', `${REC.tracks[0].n_frames} кадр, ${GAP.length} пропуски`], ['Трек 2', `${REC.tracks[1].n_frames} кадрів`], ['Обрізки', `${REC.trims.length} рамок`]] },
+    facts: () => { const [T1, T2] = REC.tracks; return [['Треків', String(REC.tracks.length)], ['Трек 1', `${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, ${REC.gap.length ? nOf(REC.gap.length, 'пропуск', 'пропуски', 'пропусків') : 'без пропусків'}`], ['Трек 2', nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')], ['Обрізки', nOf(REC.trims.length, 'рамка', 'рамки', 'рамок')]]; } },
   { key: 'votes', name: 'Голоси', dur: 10500,
-    text: 'Класифікатор називає модель дрона для кожного кадру треку. Окремий кадр часто помиляється, тому вирішує більшість голосів.',
-    facts: () => { const T1 = REC.tracks[0], [w, n] = tally(T1.votes)[0]; return [['Голосів', String(T1.votes.length)], ['За переможця', `${n} голоси, ${pct(n / T1.votes.length)}`], ['LSTM', pct(REC.lstm[w])]]; } },
+    text: () => REAL
+      ? 'Класифікатор називає модель дрона для кожної рамки треку, а трек вирішує більшістю голосів. Ваг цієї моделі на ноутбуці ще немає, тому тут цифри прогону на Kaggle.'
+      : 'Класифікатор називає модель дрона для кожного кадру треку. Окремий кадр часто помиляється, тому вирішує більшість голосів.',
+    facts: () => { if (REAL) return [['Окремий кадр', pct(NUMS.frame)], ['Голос треку', pct(NUMS.vote)], ['Звідки', NUMS.pack ? 'Kaggle, цей пакет' : 'Kaggle, увесь тест']]; const T1 = REC.tracks[0], [w, n] = tally(T1.votes)[0]; return [['Голосів', String(T1.votes.length)], ['За переможця', `${n} голоси, ${pct(n / T1.votes.length)}`], ['LSTM', pct(REC.lstm[w])]]; } },
   { key: 'print', name: 'Відбиток', dur: 8000,
     text: 'Друга думка з сирих чисел, без картинок. Якщо обидві відповіді збігаються, їм можна вірити більше. Ця модель ще не навчена.',
-    facts: () => [['Шматків сигналу', '8 з 121'], ['Стан моделі', 'не навчена']] },
+    facts: () => [['Шматків сигналу', `${REAL ? REC.pins.length : 8} з ${num(REC.tracks[0].detections.length)}`], ['Стан моделі', 'не навчена']] },
   { key: 'answer', name: 'Відповідь' },
 ];
 const LAST = SCENES.length - 1;
@@ -104,6 +110,7 @@ function railBands(kind) {
     REC.tracks[0].detections.forEach(d => { PF[d.frame_idx].dataset.band = 't1'; });
     REC.tracks[1].detections.forEach(d => { PF[d.frame_idx].dataset.band = 't2'; });
   }
+  if (kind === 'votes' && !REC.tracks[0].votes.length) { railBands('tracks'); return; }
   if (kind === 'votes') {
     const w = tally(REC.tracks[0].votes)[0][0];
     REC.tracks[0].votes.forEach(v => { PF[v.frame_idx].dataset.band = v.type_pred === w ? 'win' : 'lose'; });
@@ -183,7 +190,7 @@ function paintToggle() {
 function writeWindow(k) {
   const s = SCENES[k], inner = $('#pwin-inner');
   const next = el('div', 'pwin__page');
-  next.innerHTML = `<h2 class="step__title"><span class="edge">${k}</span>${s.name}</h2><p>${s.text}</p>`;
+  next.innerHTML = `<h2 class="step__title"><span class="edge">${k}</span>${s.name}</h2><p>${typeof s.text === 'function' ? s.text() : s.text}</p>`;
   const d = el('dl', 'facts');
   for (const [a, b] of s.facts()) d.append(el('dt', '', a), el('dd', '', b));
   next.append(d);
@@ -263,12 +270,12 @@ function setPaused(p) {
 // ---------- input ----------
 const fmtSize = b => b > 1e9 ? `${num(b / 1e9, 1)} ГБ` : b > 1e6 ? `${num(b / 1e6, 1)} МБ` : `${num(b / 1e3, 0)} КБ`;
 
-function start(src, k = 1) {
+async function start(src, k = 1) {
   source = src;
-  if (!REC) REC = buildRecording(src);
+  if (!REC) { await READY; REC = recording(src); }
   REC.source = src;
   if (src.kind === 'file') {
-    $('.pfoot p').innerHTML = `Файл «${src.name}», ${fmtSize(src.size)}, отримано, але модель ще не підключено до сторінки, тому показано синтетичний приклад. <a href="index.html">Покроковий перегляд</a>`;
+    $('.pfoot p').innerHTML = `Файл «${src.name}», ${fmtSize(src.size)}, отримано, але ланцюжок ще не підключено до сторінки, тому показано ${REAL ? `запис ${SAMPLE.record_id} з RFUAV` : 'синтетичний приклад'}. <a href="index.html">Покроковий перегляд</a>`;
   }
   setPaused(false);
   go(k);
@@ -321,7 +328,7 @@ function buildScene(k) {
   if (key === 'intro') {
     const s = scene('intro', `
       <h1 class="display">Який дрон<br>у цьому ефірі?</h1>
-      <p class="intro__lede">Один запис радіоефіру, шість кроків, одна відповідь. Запусти, і плівка сама пройде крізь увесь ланцюжок. Пауза і стрілки нагорі, якщо треба зупинитись.</p>
+      <p class="intro__lede">${REAL ? `Справжній запис радіоефіру з RFUAV, ${num(SAMPLE.duration, 0)} секунда польоту, шість кроків.` : 'Один запис радіоефіру, шість кроків, одна відповідь.'} Запусти, і плівка сама пройде крізь увесь ланцюжок. Пауза і стрілки нагорі, якщо треба зупинитись.</p>
       <div class="intro__actions">
         <button class="btn btn--primary" type="button" id="go-sample">Запустити приклад з RFUAV</button>
         <button class="btn btn--ink" type="button" id="go-file">Свій файл</button>
@@ -335,14 +342,14 @@ function buildScene(k) {
   if (key === 'read') return scene('read', `
     <figure class="plate pfig pfig--grow"><canvas class="pcv" data-cv="env" role="img" aria-label="Амплітуда сигналу за всю секунду запису"></canvas>
       <figcaption>Уся секунда запису. Висота показує, наскільки гучно в ефірі. Прочитано <b class="ticker" data-tick>0</b> пар чисел.</figcaption></figure>
-    <figure class="plate pfig"><canvas class="pcv pcv--iq" data-cv="iq" role="img" aria-label="Двадцять мікросекунд запису: числа I та Q"></canvas>
-      <figcaption>Двадцять мікросекунд крупно: <span class="key key--i"></span>I <span class="key key--q"></span>Q</figcaption></figure>`);
+    <figure class="plate pfig"><canvas class="pcv pcv--iq" data-cv="iq" role="img" aria-label="${iqCaption()} запису: числа I та Q"></canvas>
+      <figcaption>${iqCaption()} крупно: <span class="key key--i"></span>I <span class="key key--q"></span>Q</figcaption></figure>`);
   if (key === 'frames') {
     const s = scene('frames', `
       <figure class="plate pfig pfig--grow"><div class="cutbar"><canvas class="pcv" data-cv="wf" role="img" aria-label="Спектрограма всієї секунди, розрізана на кадри"></canvas><div class="cutbar__window" data-win></div></div>
         <figcaption data-cap>Уся секунда як одна стрічка.</figcaption></figure>
       <div class="rail rail--section"><div class="rail__frames rail__frames--even" data-strip></div></div>
-      <div class="axes"><span>час: кожен кадр 10 мс</span><span>частота: 2,39–2,49 ГГц</span></div>`);
+      <div class="axes"><span>час: кожен кадр ${num(FRAME_MS)} мс</span><span>частота: ${num(F_MIN / 1e9, 2)}–${num(F_MAX / 1e9, 2)} ГГц</span></div>`);
     const strip = s.querySelector('[data-strip]');
     for (let i = 20; i < 28; i++) { const f = frameEl(i); f.classList.add('is-hidden'); strip.append(f); }
     return s;
@@ -351,7 +358,7 @@ function buildScene(k) {
     <div class="ploupe"><div class="loupe__frame"><canvas data-cv="loupe" role="img" aria-label="Кадр з рамками детектора"></canvas><div class="loupe__boxes" data-boxes></div><span class="loupe__no" data-no></span></div></div>
     <div class="pside">
       <p class="pside__line" data-scan>Детектор бере кадри по одному.</p>
-      <div class="loupe__legend"><span><i class="mark mark--sure"></i>певна рамка</span><span><i class="mark mark--weak"></i>слабка, менше 0,5</span></div>
+      ${REAL ? '<div class="loupe__legend"><span><i class="mark mark--sure"></i>рамка з розмітки</span></div>' : '<div class="loupe__legend"><span><i class="mark mark--sure"></i>певна рамка</span><span><i class="mark mark--weak"></i>слабка, менше 0,5</span></div>'}
     </div>`);
   if (key === 'tracks') {
     const s = scene('tracks', `
@@ -360,15 +367,35 @@ function buildScene(k) {
       <figure class="plate"><svg class="timeline" data-tl role="img" aria-label="Треки на шкалі часу всієї секунди"></svg>
         <figcaption>Уся секунда: де живе кожен трек і де лишились обрізки.</figcaption></figure>`);
     const tf = s.querySelector('[data-tf]');
-    for (let i = 65; i < 75; i++) {
+    for (let i = REC.win; i < REC.win + 10; i++) {
       const f = frameEl(i, false);
+      f.dataset.i = i;
       for (const d of REC.dets.filter(d => d.frame_idx === i)) {
-        const b = el('i', `mini-box ${d.kind === 't2' ? 'mini-box--t2' : d.kind === 'trim' ? 'mini-box--trim' : ''}`);
+        const b = el('i', `mini-box ${d.kind === 't1' ? '' : `mini-box--${d.kind}`}`);
         Object.assign(b.style, { left: `${d.x / FW * 100}%`, top: `${d.y / FH * 100}%`, width: `${d.w / FW * 100}%`, height: `${d.h / FH * 100}%` });
         b.dataset.kind = d.kind; f.append(b);
       }
       tf.append(f);
     }
+    return s;
+  }
+  if (key === 'votes' && REAL) {
+    const row = (name, p, win) => `<div class="tally__row ${win ? 'tally__row--win' : ''}"><span class="tally__name">${name}</span><div aria-hidden="true"><div class="tally__bar" data-bar="${p}" style="width:0%"></div></div><span class="tally__n">${pct(p)}</span></div>`;
+    const s = scene('votes', `
+      <div class="ballot">
+        <div class="ballot__frame frame"><canvas data-cv="ballot" width="${FW}" height="${FH}"></canvas><span class="frame__no" data-bno></span></div>
+        <p class="ballot__say" data-say>Кадри треку 1 по черзі.</p>
+      </div>
+      <div class="pvotes">
+        <p class="plstm__head">Прогін на Kaggle: ${NUMS_SCOPE}</p>
+        <div class="tally" data-tally>
+          ${row('Один кадр', NUMS.frame, false)}
+          ${row('Голос треку', NUMS.vote, true)}
+          ${NUMS.yolo != null ? row('Трек, YOLO', NUMS.yolo, false) : ''}
+        </div>
+        <p class="tally__note" data-note></p>
+      </div>`);
+    s.classList.add('is-real');
     return s;
   }
   if (key === 'votes') {
@@ -401,6 +428,7 @@ function buildScene(k) {
     return s;
   }
   // answer
+  if (REAL) return answerReal();
   const [T1, T2] = REC.tracks;
   const rows = tally(T1.votes), [w, wn] = rows[0], [r2, r2n] = rows[1];
   const t2 = tally(T2.votes)[0];
@@ -431,6 +459,41 @@ function buildScene(k) {
   return s;
 }
 
+function answerReal() {
+  const [T1, T2] = REC.tracks;
+  const s = scene('answer', `
+    <div class="answer__sheet psheet">
+      <h2 class="answer__label">Трек 1 у розмітці RFUAV</h2>
+      <p class="answer__model" data-model>${SAMPLE.label}</p>
+      <div class="answer__grid">
+        <dl class="facts facts--answer">
+          <dt>Голос треку, Kaggle</dt><dd>${pct(NUMS.vote)} треків названо правильно</dd>
+          <dt>Окремий кадр</dt><dd>${pct(NUMS.frame)}</dd>
+          ${NUMS.yolo != null ? `<dt>З рамками YOLO</dt><dd>${pct(NUMS.yolo)}</dd>` : ''}
+          <dt>Відбиток, крок 6</dt><dd>ще не навчено</dd>
+        </dl>
+        <div class="answer__doubt">
+          <p class="answer__doubt-title">Наскільки цьому вірити</p>
+          <p>Тут показано мітку запису і те, як часто модель на Kaggle влучала на ${NUMS.pack ? 'його тестовому пакеті' : 'тестових записах'}, а не відповідь, пораховану на цій сторінці. Коли до тестових записів додали шум, трек вгадано лише в ${pct(NUMS.noise)} випадків.</p>
+        </div>
+      </div>
+      ${T2 ? `<p class="answer__other">Трек 2 живе лише ${nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')} (${num(T2.t_start)} мс) на ${num((T2.f_low + T2.f_high) / 2e9, 3)} ГГц, біля краю смуги. Доказів замало, щоб щось стверджувати.</p>` : ''}
+      <p class="answer__truth">Запис ${SAMPLE.record_id} з тестової частини: жодна модель журналу на ньому не навчалась.</p>
+      <div class="answer__actions">
+        <button class="btn btn--primary" type="button" data-again>Переглянути ще раз</button>
+        <a class="btn btn--ink" href="index.html">Покроково, у своєму темпі</a>
+      </div>
+    </div>`);
+  s.querySelector('[data-again]').addEventListener('click', () => { setPaused(false); go(1); });
+  return s;
+}
+
+function perFrame() {
+  const c = new Array(N).fill(0); REC.dets.forEach(d => c[d.frame_idx]++);
+  return { min: Math.min(...c), max: Math.max(...c) };
+}
+const iqCaption = () => REAL ? `${num(REC.iq_us)} мкс` : 'Двадцять мікросекунд';
+
 function frameEl(i, label = true) {
   const f = el('div', 'frame');
   const cv = el('canvas'); cv.width = FW; cv.height = FH; cv.getContext('2d').drawImage(REC.frames[i], 0, 0);
@@ -440,7 +503,7 @@ function frameEl(i, label = true) {
 }
 
 // ---------- drawings with progress ----------
-const ENV = (() => {
+const ENV_SYN = (() => {
   const r = rng(7), n = 520, a = new Float32Array(n);
   for (let b = 0; b < n; b++) {
     const t = (b + .5) / n * 1000;
@@ -456,15 +519,16 @@ const ENV = (() => {
 function drawEnv(cv, p) {
   const { ctx, w, h, dpr } = fitCanvas(cv);
   ctx.fillStyle = '#0e0c0a'; ctx.fillRect(0, 0, w, h);
-  const n = ENV.length, upto = Math.floor(p * n), mid = h / 2, bw = Math.max(1, w / n - .6 * dpr);
+  const ENV = REC.env || ENV_SYN, n = ENV.length, upto = Math.floor(p * n), mid = h / 2, bw = Math.max(1, w / n - .6 * dpr);
   ctx.fillStyle = css('--grease');
   for (let b = 0; b < upto; b++) { const y = ENV[b] * (h / 2 - 4 * dpr); ctx.fillRect(b / n * w, mid - y, bw, y * 2); }
   if (p < 1) { ctx.fillStyle = css('--orange'); ctx.fillRect(p * w - dpr, 0, 2 * dpr, h); }
-  const g0 = GAP[0] * STEP_MS / 1000, g1 = (GAP.at(-1) * STEP_MS + FRAME_MS) / 1000;
+  if (!REC.gap.length) return;
+  const g0 = REC.gap[0] * STEP_MS / 1000, g1 = (REC.gap.at(-1) * STEP_MS + FRAME_MS) / 1000;
   if (p > g1) { ctx.fillStyle = css('--orange'); ctx.fillRect(g0 * w, h - 3 * dpr, (g1 - g0) * w, 3 * dpr); }
 }
 
-const IQ = (() => {
+const IQ_SYN = (() => {
   const r = rng(11), tones = Array.from({ length: 7 }, () => [r() * .22 + .02, r() * 6.28, .3 + r() * .7]);
   const make = phase => Float32Array.from({ length: 400 }, (_, s) => { let v = 0; for (const [f, ph, a] of tones) v += a * Math.cos(s * f + ph + phase); return v / 2.2 + gauss(r) * .12; });
   return [make(0), make(-Math.PI / 2)];
@@ -473,7 +537,7 @@ const IQ = (() => {
 function drawIQ(cv, p) {
   const { ctx, w, h, dpr } = fitCanvas(cv);
   ctx.fillStyle = '#0e0c0a'; ctx.fillRect(0, 0, w, h);
-  const n = IQ[0].length, upto = Math.max(2, Math.floor(p * n)), mid = h / 2, amp = h * .2;
+  const IQ = REC.iq || IQ_SYN, n = IQ[0].length, upto = Math.max(2, Math.floor(p * n)), mid = h / 2, amp = h * (REC.iq ? .42 : .2);
   [[IQ[0], css('--punched')], [IQ[1], css('--orange')]].forEach(([arr, color]) => {
     ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.4 * dpr;
     for (let s = 0; s < upto; s++) { const x = s / (n - 1) * w, y = mid - arr[s] * amp; s ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
@@ -502,9 +566,9 @@ function showLoupe(panel, i, withBoxes) {
   const layer = panel.querySelector('[data-boxes]'); layer.textContent = '';
   if (!withBoxes) return;
   for (const d of REC.dets.filter(d => d.frame_idx === i)) {
-    const b = el('div', `box is-stamp ${d.confidence < .5 ? 'box--weak' : ''} ${d.y < 12 ? 'box--low' : ''}`);
+    const b = el('div', `box is-stamp ${d.confidence < .5 ? 'box--weak' : ''} ${d.y < FH * .1 ? 'box--low' : ''}`);
     Object.assign(b.style, { left: `${d.x / FW * 100}%`, top: `${d.y / FH * 100}%`, width: `${d.w / FW * 100}%`, height: `${d.h / FH * 100}%` });
-    b.append(el('span', 'box__conf', num(d.confidence, 2)));
+    if (!REAL) b.append(el('span', 'box__conf', num(d.confidence, 2)));
     layer.append(b);
   }
 }
@@ -514,13 +578,14 @@ function timelineSVG(svg, p) {
   const W = Math.max(320, svg.clientWidth || 900), step = W < 600 ? 200 : 100;
   const X = ms => 64 + ms / 1000 * (W - 80);
   const cut = ms => Math.min(ms, p * 1000);
-  const gap0 = GAP[0] * STEP_MS, gap1 = GAP.at(-1) * STEP_MS + FRAME_MS;
+  const hasGap = REC.gap.length > 0;
+  const gap0 = hasGap ? REC.gap[0] * STEP_MS : T1.t_end, gap1 = hasGap ? REC.gap.at(-1) * STEP_MS + FRAME_MS : T1.t_end;
   const ink = css('--punched'), org = css('--orange'), edge = css('--edge'), grease = css('--grease');
-  const rect = (a, b, y, fill) => { const x0 = X(a), x1 = X(cut(b)); return x1 > x0 ? `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="16" fill="${fill}"/>` : ''; };
+  const rect = (a, b, y, fill) => { const x0 = X(a), x1 = Math.max(X(cut(b)), x0 + 4); return cut(b) >= a ? `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="16" fill="${fill}"/>` : ''; };
   let s = `<g font-family="Fira XC, sans-serif" font-size="13" fill="${edge}">`;
   for (let ms = 0; ms <= 1000; ms += step) s += `<line x1="${X(ms)}" x2="${X(ms)}" y1="84" y2="90" stroke="${edge}"/><text x="${X(ms)}" y="104" text-anchor="middle">${ms === 1000 ? '1 с' : ms}</text>`;
-  s += `<text x="0" y="22" fill="${ink}" font-weight="600" font-size="14">Трек 1</text>${rect(0, gap0, 10, org)}${p * 1000 > gap1 ? rect(gap1, T1.t_end, 10, org) : ''}`;
-  if (p * 1000 > gap1) s += `<text x="${(X(gap0) + X(gap1)) / 2}" y="42" text-anchor="middle" font-size="12">пропуск</text>`;
+  s += `<text x="0" y="22" fill="${ink}" font-weight="600" font-size="14">Трек 1</text>${rect(T1.t_start, gap0, 10, org)}${hasGap && p * 1000 > gap1 ? rect(gap1, T1.t_end, 10, org) : ''}`;
+  if (hasGap && p * 1000 > gap1) s += `<text x="${(X(gap0) + X(gap1)) / 2}" y="42" text-anchor="middle" font-size="12">пропуск</text>`;
   s += `<text x="0" y="56" fill="${ink}" font-weight="600" font-size="14">Трек 2</text>${p * 1000 > T2.t_start ? rect(T2.t_start, T2.t_end, 44, ink) : ''}`;
   s += `<text x="0" y="80">Обрізки</text>`;
   for (const d of REC.trims) { const ms = d.frame_idx * STEP_MS + 5; if (ms <= p * 1000) s += `<line x1="${X(ms)}" x2="${X(ms)}" y1="68" y2="80" stroke="${grease}" stroke-width="2"/>`; }
@@ -530,6 +595,7 @@ function timelineSVG(svg, p) {
 function drawPin(cv, seed) {
   const { ctx, w, h, dpr } = fitCanvas(cv);
   ctx.fillStyle = '#0e0c0a'; ctx.fillRect(0, 0, w, h);
+  if (Array.isArray(seed)) { drawWave(ctx, w, h, dpr, seed[0], css('--orange'), .42); return; } // real I samples
   const r = rng(seed), mid = h / 2, n = 120;
   ctx.beginPath(); ctx.strokeStyle = css('--orange'); ctx.lineWidth = 1.2 * dpr;
   for (let s = 0; s < n; s++) {
@@ -539,6 +605,30 @@ function drawPin(cv, seed) {
     s ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
   }
   ctx.stroke();
+}
+
+async function votesReal(panel, { tween, wait, instant }) {
+  const T1 = REC.tracks[0], frames = [...new Set(T1.detections.map(d => d.frame_idx))];
+  const ballot = panel.querySelector('[data-cv="ballot"]').getContext('2d'), bno = panel.querySelector('[data-bno]'), say = panel.querySelector('[data-say]');
+  const show = i => {
+    ballot.drawImage(REC.frames[i], 0, 0);
+    bno.textContent = String(i + 1).padStart(3, '0');
+    const n = T1.detections.filter(d => d.frame_idx === i).length;
+    say.innerHTML = `Кадр ${i + 1}: ${nOf(n, 'рамка', 'рамки', 'рамок')} треку 1`;
+    railAt(i); flag(frameLabel('Голоси', i));
+  };
+  railBands('tracks');
+  await tween(3600, p => show(frames[Math.min(frames.length - 1, Math.floor(p * frames.length))]), ease.inOut);
+  if (instant) show(frames.at(-1));
+  say.innerHTML = `Усі ${nOf(frames.length, 'кадр', 'кадри', 'кадрів')} треку пройдено`;
+  for (const bar of panel.querySelectorAll('[data-bar]')) {
+    bar.style.transition = 'none';
+    const to = +bar.dataset.bar;
+    await tween(900, p => { bar.style.width = `${p * to * 100}%`; });
+    await wait(250);
+  }
+  panel.querySelector('[data-tally]').classList.add('is-decided');
+  panel.querySelector('[data-note]').textContent = `Окремий кадр називає модель правильно в ${pct(NUMS.frame)} випадків, голос усього треку в ${pct(NUMS.vote)}. Це прогін на Kaggle (${NUMS_SCOPE}); цей трек на ноутбуці не класифіковано, бо ваг моделі тут ще немає.`;
 }
 
 // ---------- scene choreography ----------
@@ -592,36 +682,34 @@ const PLAY = {
     const scan = panel.querySelector('[data-scan]');
     const seen = i => REC.dets.filter(d => d.frame_idx <= i).length;
     let last = -1;
+    const L = REC.loupe;
     await tween(1500, p => {
-      const i = Math.floor(p * 59);
-      if (i !== last) { last = i; showLoupe(panel, i, false); railAt(i); flag(frameLabel('Рамки', i)); scan.innerHTML = `Кадр ${i + 1} з ${N}. Знайдено рамок: <b>${seen(i)}</b>`; }
+      const i = Math.floor(p * (L - 1));
+      if (i !== last) { last = i; showLoupe(panel, i, false); railAt(i); flag(frameLabel('Рамки', i)); scan.innerHTML = `Кадр ${i + 1} з ${N}. Знайдено рамок: <b>${num(seen(i))}</b>`; }
     }, ease.inOut);
-    for (let i = 60; i <= 68; i++) {
+    for (let i = L; i <= L + 8; i++) {
       showLoupe(panel, i, true);
       PF.forEach(pf => pf.classList.remove('is-at')); PF[i].classList.add('is-at');
       railAt(i, true); flag(frameLabel('Рамки', i));
       const here = REC.dets.filter(d => d.frame_idx === i);
       const weak = here.filter(d => d.confidence < .5).length;
-      scan.innerHTML = `Кадр ${i + 1}: ${here.length === 1 ? 'одна рамка' : `${here.length} рамки`}${weak ? `, з них слабких ${weak}` : ''}. Знайдено рамок: <b>${seen(i)}</b>`;
-      await wait(i < 64 ? 650 : 420);
+      scan.innerHTML = `Кадр ${i + 1}: ${here.length === 1 ? 'одна рамка' : nOf(here.length, 'рамка', 'рамки', 'рамок')}${weak ? `, з них слабких ${weak}` : ''}. Знайдено рамок: <b>${num(seen(i))}</b>`;
+      await wait(i < L + 4 ? 650 : 420);
     }
-    if (instant) { showLoupe(panel, 68, true); PF[68].classList.add('is-at'); railAt(68); }
+    if (instant) { showLoupe(panel, L + 8, true); PF[L + 8].classList.add('is-at'); railAt(L + 8); }
     await wait(500);
-    scan.innerHTML = `У всіх ${N} кадрах детектор знайшов <b>${REC.dets.length}</b> рамок. Слабкі він теж показує: їх відсіє наступний крок.`;
+    scan.innerHTML = REAL
+      ? `У всіх ${N} кадрах розмітка дає <b>${num(REC.dets.length)}</b> ${plural(REC.dets.length, 'рамку', 'рамки', 'рамок')}: кожен короткий сплеск відеосигналу окремо. Зшити їх у передавачі має наступний крок.`
+      : `У всіх ${N} кадрах детектор знайшов <b>${REC.dets.length}</b> рамок. Слабкі він теж показує: їх відсіє наступний крок.`;
   },
 
   async tracks(panel, { tween, wait }) {
     const tf = panel.querySelector('[data-tf]'), svg = panel.querySelector('[data-tapes]'), tl = panel.querySelector('[data-tl]');
     timelineSVG(tl, 0);
-    railAt(69.5, true); flag('Треки, кадри 66–75');
-    // the tapes through the box centres of the ten frames
+    railAt(REC.win + 4.5, true); flag(`Треки, кадри ${REC.win + 1}–${REC.win + 10}`);
+    // the tapes through each frame's centre of the track's boxes
     const rail = svg.parentElement, base = rail.getBoundingClientRect();
-    const pts = { t1: [], t2: [] };
-    tf.querySelectorAll('.mini-box').forEach(b => {
-      if (b.dataset.kind === 'trim') return;
-      const r = b.getBoundingClientRect();
-      pts[b.dataset.kind].push([r.left - base.left + r.width / 2, r.top - base.top + r.height / 2]);
-    });
+    const pts = tapePoints(tf, base);
     const ink = css('--ink'), org = css('--orange'), white = css('--punched');
     const pl = (p, color, width) => `<polyline points="${p.map(q => q.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
     svg.setAttribute('viewBox', `0 0 ${base.width} ${base.height}`);
@@ -637,13 +725,13 @@ const PLAY = {
     for (const d of REC.trims.slice(0, 8)) {
       const t = el('div', 'trim');
       const cv = el('canvas'); cv.width = 72; cv.height = 72;
-      const cx = d.x + d.w / 2, cy = d.y + d.h / 2, s = 14;
+      const cx = d.x + d.w / 2, cy = d.y + d.h / 2, s = Math.round(FW * 14 / 160);
       cv.getContext('2d').drawImage(REC.frames[d.frame_idx], clamp(cx - s / 2, 0, FW - s), clamp(cy - s / 2, 0, FH - s), s, s, 0, 0, 72, 72);
       t.append(cv, el('span', '', `кадр ${d.frame_idx + 1}`));
       bin.append(t);
       await wait(110);
     }
-    bin.append(el('span', 'bin__more', `і ще ${REC.trims.length - 8}`));
+    if (REC.trims.length > 8) bin.append(el('span', 'bin__more', `і ще ${REC.trims.length - 8}`));
     // the whole second: lay the tapes along the rail
     const T1 = new Set(REC.tracks[0].detections.map(d => d.frame_idx)), T2 = new Set(REC.tracks[1].detections.map(d => d.frame_idx));
     let laid = 0;
@@ -657,7 +745,9 @@ const PLAY = {
     railBands('tracks'); timelineSVG(tl, 1);
   },
 
-  async votes(panel, { tween, wait, instant }) {
+  async votes(panel, ctx) {
+    if (REAL) return votesReal(panel, ctx);
+    const { tween, wait, instant } = ctx;
     const T1 = REC.tracks[0], total = T1.votes.length, [w, wn] = tally(T1.votes)[0];
     const rows = Object.fromEntries([...panel.querySelectorAll('.tally__row')].map(r => [r.dataset.name, r]));
     const counts = {};
@@ -702,13 +792,13 @@ const PLAY = {
 
   async print(panel, { wait, tween }) {
     const T1 = REC.tracks[0], pins = panel.querySelector('[data-pins]');
-    for (const [n, k] of [0, 15, 30, 45, 60, 75, 90, 105].entries()) {
-      const d = T1.detections[k];
+    const list = REAL ? REC.pins : [0, 15, 30, 45, 60, 75, 90, 105].map(k => ({ frame_idx: T1.detections[k].frame_idx, f_mid: T1.detections[k].f_low + 9.5e6 }));
+    for (const [n, d] of list.entries()) {
       const p = el('div', 'pin');
       const cv = el('canvas');
-      p.append(cv, el('span', '', `кадр ${d.frame_idx + 1}, ${num(d.f_low / 1e9 + .0095, 3)} ГГц`));
+      p.append(cv, el('span', '', `кадр ${d.frame_idx + 1}, ${num(d.f_mid / 1e9, 3)} ГГц`));
       pins.append(p);
-      drawPin(cv, 1000 + d.frame_idx);
+      drawPin(cv, d.iq || 1000 + d.frame_idx);
       PF.forEach(pf => pf.classList.remove('is-at')); PF[d.frame_idx].classList.add('is-at');
       railAt(d.frame_idx, true); flag(`Відбиток, кадр ${d.frame_idx + 1}`);
       await wait(n < 2 ? 600 : 360);
@@ -725,8 +815,8 @@ const PLAY = {
     railBands('votes');
     const T1 = REC.tracks[0];
     const from = railX;
-    tween(1600, p => { railAt(from + (61 - from) * p); }, ease.inOut);
-    flag(`Трек 1: ${T1.n_frames} кадр`);
+    tween(1600, p => { railAt(from + ((N - 1) / 2 - from) * p); }, ease.inOut);
+    flag(`Трек 1: ${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}`);
     const sheet = panel.querySelector('.psheet'), model = panel.querySelector('[data-model]');
     if (instant) return;
     sheet.animate([{ transform: 'translateY(2.5rem)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 900, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
@@ -738,6 +828,7 @@ const PLAY = {
 };
 
 // ---------- boot ----------
+if (REAL) $('.pfoot p').innerHTML = `Кадри, рамки й треки справжні: запис ${SAMPLE.record_id} з RFUAV, етапи 1–4 прораховано на ноутбуці. Цифри кроків 5–7 з журналу прогонів на Kaggle. <a href="index.html">Покроковий перегляд</a> показує те саме з поясненнями.`;
 buildTapes();
 buildRail();
 go(0);

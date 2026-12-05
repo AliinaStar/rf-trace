@@ -1,15 +1,21 @@
-/* rftrace shared chain: one synthetic recording for both pages.
-   It follows the shapes of rftrace.contracts (RawMeta, FramesMeta, Detection, Track, Vote,
-   TrackResult) so a local backend can later fill the same pages.
+/* rftrace shared chain: the recording both pages show.
+   With ui/data/demo.js (scripts/ui_demo.py) it is a real RFUAV record after stages 1-4 on the
+   laptop; without it, a synthetic recording in the same shapes of rftrace.contracts (RawMeta,
+   FramesMeta, Detection, Track, Vote, TrackResult).
    Classic script: its top-level names are shared with app.js and play.js. */
 'use strict';
 
+const DEMO = window.RFTRACE_DEMO || null;   // set by data/demo.js when it was built
+const REAL = !!DEMO;
+
 // ---------- constants: one recording, cut like configs/stft_512.yaml ----------
-const N = 124;                 // frames in 1.0 s: 10 ms frames, 2 ms overlap -> 8 ms step
-const FW = 160, FH = 120;      // frame raster: time columns x frequency rows
-const STEP_MS = 8, FRAME_MS = 10;
-const F_MIN = 2.39e9, F_MAX = 2.49e9, BW = F_MAX - F_MIN;
-const GAP = [46, 47, 48];      // frames where the drone signal fades out
+const N = REAL ? DEMO.meta.n_frames : 124;  // 1.0 s: 10 ms frames, 2 ms overlap -> 8 ms step
+const FW = REAL ? DEMO.atlas.width : 160;   // frame raster: time columns x frequency rows
+const FH = REAL ? DEMO.atlas.height : 120;
+const STEP_MS = REAL ? DEMO.meta.step_ms : 8, FRAME_MS = REAL ? DEMO.meta.frame_ms : 10;
+const F_MIN = REAL ? DEMO.meta.freq_min : 2.39e9, F_MAX = REAL ? DEMO.meta.freq_max : 2.49e9;
+const BW = F_MAX - F_MIN;
+const GAP = [46, 47, 48];      // synthetic: frames where the drone signal fades out
 const WIFI = [70, 71, 72, 73, 74];
 const TRIMS = [5, 17, 29, 38, 55, 66, 68, 77, 86, 93, 101, 109, 115, 120];
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -24,10 +30,10 @@ const STAGES = [
   { id: 's-answer', name: 'Відповідь', what: 'одна відповідь на трек' },
 ];
 
-const SAMPLE = {
+const SAMPLE = REAL ? DEMO.meta : {
   record_id: 'rfuav-dji-mini4pro-s00021-pack1-03',
   label: 'DJI MINI4 PRO',
-  sample_rate: 100e6, center_freq: 2.44e9, duration: 1.0, snr_db: 7,
+  sample_rate: 100e6, center_freq: 2.44e9, duration: 1.0, snr_db: 7, n_samples: 1e8,
 };
 
 const ACCEPT = ['.npy', '.iq', '.bin', '.dat', '.raw', '.cfile', '.sigmf-data'];
@@ -142,4 +148,83 @@ function buildRecording(source) {
 function tally(votes) {
   const t = {}; for (const v of votes) t[v.type_pred] = (t[v.type_pred] || 0) + 1;
   return Object.entries(t).sort((a, b) => b[1] - a[1]);
+}
+
+// ---------- the real record (data/demo.js) ----------
+const ATLAS = REAL ? Object.assign(new Image(), { src: `data:image/png;base64,${DEMO.atlas.png}` }) : null;
+const READY = ATLAS ? ATLAS.decode().catch(() => {}) : Promise.resolve();
+
+function tintTile(sx, sy) { // a grey atlas tile -> the same warm film print as rasterize()
+  const cv = document.createElement('canvas'); cv.width = FW; cv.height = FH;
+  const ctx = cv.getContext('2d'); ctx.drawImage(ATLAS, sx, sy, FW, FH, 0, 0, FW, FH);
+  const img = ctx.getImageData(0, 0, FW, FH), d = img.data;
+  for (let p = 0; p < d.length; p += 4) { const g = Math.pow(d[p] / 255, 1.15) * 255; d[p] = g; d[p + 1] = g * .97; d[p + 2] = g * .92; }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+function loadRecording(source) {
+  const cols = DEMO.atlas.cols;
+  const frames = Array.from({ length: N }, (_, i) => tintTile((i % cols) * FW, Math.floor(i / cols) * FH));
+  const [t1, t2] = DEMO.tracks, size = new Map(DEMO.tracks.map(t => [t.track_id, t.n_frames]));
+  const kindOf = id => id === t1?.track_id ? 't1' : id === t2?.track_id ? 't2' : size.get(id) === 1 ? 'trim' : 'other';
+  const dets = DEMO.dets.map(([frame_idx, x, y, w, h, track_id, f_low, f_high]) =>
+    ({ frame_idx, x, y, w, h, track_id, f_low, f_high, confidence: 1, kind: kindOf(track_id) }));
+  const tracks = DEMO.tracks.map(t => ({ ...t, detections: dets.filter(d => d.track_id === t.track_id), votes: [] }));
+  return {
+    source, meta: SAMPLE, frames, dets, tracks, trims: dets.filter(d => d.kind === 'trim'),
+    lstm: null, real: true, journal: DEMO.journal, env: DEMO.env, iq: DEMO.iq, iq_us: DEMO.iq_us, pins: DEMO.pins,
+  };
+}
+
+// Frames the scenes zoom into, read off the recording rather than fixed: the gap inside track 1,
+// a ten-frame window around track 2, and the frames the loupe stamps just before it.
+function withMarks(rec) {
+  const [T1, T2] = rec.tracks;
+  const on = new Set(T1.detections.map(d => d.frame_idx)), f0 = Math.min(...on), f1 = Math.max(...on);
+  rec.gap = [];
+  for (let i = f0; i <= f1; i++) if (!on.has(i)) rec.gap.push(i);
+  const t2 = T2 ? T2.detections.map(d => d.frame_idx) : [Math.floor(N / 2)];
+  rec.win = clamp(Math.round((Math.min(...t2) + Math.max(...t2)) / 2) - 5, 0, N - 10);
+  rec.loupe = clamp(rec.win - 5, 0, N - 9);
+  return rec;
+}
+
+function recording(source) { return withMarks(REAL ? loadRecording(source) : buildRecording(source)); }
+
+// Ukrainian plural: plural(5, 'кадр', 'кадри', 'кадрів') -> 'кадрів'
+function plural(n, one, few, many) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
+}
+const nOf = (n, one, few, many) => `${num(n)} ${plural(n, one, few, many)}`;
+
+// The stage 5 numbers of the Kaggle journal the real mode quotes (scripts/ui_demo.py): this test
+// pack's when the record's SNR names only its own session, else the whole test split.
+const NUMS = REAL ? (() => {
+  const j = DEMO.journal, p = j.pack, o = p?.oracle ?? j.oracle, y = p?.yolo ?? j.yolo;
+  return { pack: !!p, snr: p?.snr_db, frame: o.acc_frame, vote: o.acc_vote, yolo: y?.acc_vote, noise: j.noise?.acc_vote, recall: j.yolo_recall.value };
+})() : null;
+const NUMS_SCOPE = NUMS ? (NUMS.pack ? `тестовий пакет цього запису, SNR ${num(NUMS.snr)} дБ` : 'усі тестові записи') : '';
+
+// ---------- drawing shared by both pages ----------
+function drawWave(ctx, w, h, dpr, arr, color, gain) {
+  ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.2 * dpr;
+  arr.forEach((v, s) => { const x = s / (arr.length - 1) * w, y = h / 2 - v * h * gain; s ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+}
+
+// One point per frame and track: the centre of that track's boxes in the frame (a frame of the
+// real record holds about thirty boxes of track 1, one per burst).
+function tapePoints(strip, base) {
+  const pts = { t1: [], t2: [] };
+  for (const f of strip.querySelectorAll('.frame')) {
+    for (const kind of ['t1', 't2']) {
+      const rs = [...f.querySelectorAll(`.mini-box[data-kind="${kind}"]`)].map(b => b.getBoundingClientRect());
+      if (!rs.length) continue;
+      const cx = rs.reduce((a, r) => a + r.left + r.width / 2, 0) / rs.length, cy = rs.reduce((a, r) => a + r.top + r.height / 2, 0) / rs.length;
+      pts[kind].push([cx - base.left, cy - base.top]);
+    }
+  }
+  return pts;
 }

@@ -399,6 +399,7 @@ h1, h2 { margin: 0; }
 .mini-box { position: absolute; border: 1.5px solid var(--orange); }
 .mini-box--t2 { border-color: var(--punched); }
 .mini-box--trim { border: 1.5px dashed var(--grease); }
+.mini-box--other { border-color: var(--grease); }
 
 .bin {
   position: relative;
@@ -438,6 +439,7 @@ h1, h2 { margin: 0; }
 .vote-tape--win { background: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
 .rail--votes { padding-bottom: 1.6rem; }
 
+.seg[hidden] { display: none; }
 .seg { display: inline-flex; margin-top: .6rem; border: 2px solid var(--ink); border-radius: 3px; }
 .seg button {
   font: 600 1rem/1 var(--font); text-transform: uppercase; letter-spacing: .05em;
@@ -457,6 +459,7 @@ h1, h2 { margin: 0; }
 .tally__bar { height: 1.1rem; background: var(--grease); transition: width .6s var(--ease-out); }
 .tally__row--win .tally__bar { background: var(--orange); }
 .tally__n { text-align: right; font-weight: 600; font-size: 1.0625rem; }
+.tally__head { margin: 0 0 .3rem; color: var(--edge); font-size: 1rem; }
 .tally__note { margin: .6rem 0 0; color: var(--edge); font-size: 1rem; max-width: 46em; }
 @keyframes cell { to { opacity: 1; } }
 

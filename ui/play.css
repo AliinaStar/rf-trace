@@ -254,9 +254,11 @@ body.play {
   .scene--boxes .scene__body, .scene--votes .scene__body { flex-direction: column; align-items: stretch; }
   .ploupe, .ballot { align-self: center; }
   .scene--tracks .trim { width: 4rem; }
-  .scene--votes .tally__row { grid-template-columns: 6.5rem minmax(0, 1fr) 2.5rem; gap: .5rem; }
+  .scene--votes .tally__row { grid-template-columns: 6.5rem minmax(0, 1fr) 3rem; gap: .5rem; }
   .ploupe { width: min(100cqw, 80cqh); }
   .ballot { width: min(70cqw, 55cqh); }
+  /* real record: the numbers are the point; the rail below already shows the track passing */
+  .scene--votes.is-real .ballot { display: none; }
   .pside__line { font-size: 1.125rem; }
   .scene--intro .intro__lede { font-size: 1.125rem; }
 }
