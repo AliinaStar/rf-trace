@@ -29,6 +29,7 @@ Gate before every commit: `ruff check`, `ruff format --check`, `pytest`.
 | run records | `docs/experiments/<run_id>.yaml` (append-only) | no |
 | Kaggle kernels | `kaggle/*.j2` -> `kaggle/_build/` (ignored) | — |
 | data, weights | `data/`, `runs/` — git-ignored, live in Kaggle Datasets | — |
+| frozen weights, demo record | GitHub Release `weights-<date>`; `scripts/pull_weights.py` | — |
 
 Never write into `data/<stage folder>` from a notebook or ad-hoc script; only CLI stages do.
 

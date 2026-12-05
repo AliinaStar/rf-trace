@@ -101,7 +101,13 @@ Both laptops have no GPU; Kaggle is the runtime, git is the source of truth.
 2. render a kernel from `kaggle/*.j2` for one stage + one config, push it via the Kaggle API.
    A stage that reads raw IQ also names the stage 1 config that rebuilds it (`--raw-config`):
    the kernel runs stage 1 and the stage archive by archive, deleting the IQ in between (§2);
-3. wait, pull `manifest.json` into `runs/<run_id>/`. Weights stay on Kaggle as a dataset version;
+3. wait, pull `manifest.json` into `runs/<run_id>/`. Working weights stay in the kernel outputs
+   that later kernels read through `inputs:`. Frozen weights, the ones the journal, the paper or
+   the UI quote, go to a GitHub Release `weights-<YYYY-MM-DD>` with a `WEIGHTS.md` that lists each
+   file's run_id, commit and sha256; `scripts/pull_weights.py` fetches them to a laptop. The
+   release it fetches is pinned in the script (`TAG`), never "the newest": a new release changes
+   `TAG` in the PR that moves the code, configs or numbers to it, so every commit names its own
+   weights and `git log -S"TAG =" -- scripts/pull_weights.py` is the history of the releases;
 4. write `docs/experiments/<run_id>.yaml` (see its README), commit with the config.
 
 **`manifest.json`** is the run's receipt, written automatically by every kernel. It holds the
