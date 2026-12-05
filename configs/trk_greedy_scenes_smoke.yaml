@@ -1,0 +1,14 @@
+# Smoke run of configs/trk_greedy_scenes.yaml (same settings) on the scenes smoke chain: the first
+# scenes of each split.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy_scenes_smoke.yaml
+run_id: 2026-12-04-mh-4-greedy-scenes-smoke
+stage: 4
+question: does the greedy tracker write tracks for every scene?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-oracle-scenes-smoke@k1   # detections
+seed: 0
+smoke: true
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames

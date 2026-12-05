@@ -1,0 +1,24 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-2-stft-512-noise
+date: 2026-12-04
+who: mh
+stage: 2
+question: at which added-noise level do the oracle chain's frame and vote accuracy
+  break down?
+commit: 3df1324b9e1903c869177bc07d8d340bdaccd0a7
+config: configs/stft_512_noise.yaml
+raw_config: configs/read_rfuav_subset.yaml
+inputs:
+- kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+metrics: null
+baseline: 2026-12-01-mh-2-stft-512
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-2-stft-512-noise@v2
+status: done
+conclusion: >-
+  Noisy copies of the 37 test records at five added-noise levels (-10, -5, 0, 5, 10 dB): 185
+  copies, 22 630 frames (5 x 4 526), same STFT settings as the baseline. Stage 1 took 32 min,
+  stage 2 82 min. Version 1 (seven levels, -20 to 10 dB) filled Kaggle's 20 GB output after 5 of
+  9 archives, hence five levels. Listing this output through the kaggle CLI gets 429 Too Many
+  Requests (it reads every page back to back); the manifest was fetched with the paged reader of
+  PR #82, and the later stages read the frames as an input (@k2).
