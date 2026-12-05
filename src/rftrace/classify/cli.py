@@ -6,11 +6,16 @@
 `classify.weights` in the config it skips training and predicts with those weights (e.g. a frame
 CNN trained by an earlier run, on data it has never seen: noisy copies, scenes).
 
-Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` and
-`<dir>/raw/<record_id>.json` (split, `labels.model`, `snr_db`); writes
+Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` (and
+`meta.json`) and `<dir>/raw/<record_id>.json` (split, labels, `snr_db`); writes
 `<dir>/results/<record_id>.json`. Weights go to `<run dir>/weights/frame_cnn.pt` (Kaggle:
 `RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle; `--weights`
 overrides both that and `classify.weights`.
+
+Truth: training learns each record's `labels.model` (one drone per training record). `evaluate`
+scores each track against its own matched boxes (D10, docs/contracts.md seam 4 -> 5), with
+`rftrace.evaluate.scores.scored_tracks`: so a scene with several drones (`labels.model` null)
+counts, and a track with no matched box is a false track, counted and not scored.
 """
 
 import argparse
@@ -33,11 +38,14 @@ from rftrace.contracts import (
     Track,
     TrackResult,
     frame_path,
+    read_frames_meta,
     read_raw_meta,
     read_results,
     read_tracks,
     write_results,
 )
+from rftrace.evaluate.scores import scored_tracks
+from rftrace.evaluate.truth import TruePiece, true_pieces
 from rftrace.runtime import SPLITS, diagnostics_dir, run_dir, write_metrics
 
 COMMANDS = ("run", "train", "predict", "evaluate")
@@ -259,29 +267,45 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
     return written
 
 
+def record_truth(data_dir: Path, meta: RawMeta) -> list[TruePiece]:
+    """The labelled boxes of a record cut to its frames, as the oracle cuts them (D10)."""
+    path = data_dir / "frames" / meta.record_id / "meta.json"
+    if not path.exists():
+        raise StageError(f"{path} not found: the true boxes are cut to the frames it describes")
+    return true_pieces(meta, read_frames_meta(path))
+
+
 def evaluate(cfg: RunConfig, data_dir: Path, subset: Path, split: str) -> dict:
-    """Main metrics (also via write_metrics) and the diagnostics of one split."""
+    """Main metrics (also via write_metrics) and the diagnostics of one split; each track is
+    scored against its matched boxes (D10)."""
     classes = load_classes(subset)
     metas = record_metas(data_dir)
-    scored = []
+    scored: list[ScoredTrack] = []
+    false_tracks = 0
     for rid in records_of(metas, select_records(metas, cfg.smoke), split):
-        truth = metas[rid].labels.model
-        if truth is None:
-            print(f"skip {rid}: labels.model is null, no single truth to score against")
-            continue
         path = data_dir / "results" / f"{rid}.json"
         if not path.exists():
             raise StageError(f"{path} not found; run `predict` first")
-        scored += [ScoredTrack(rid, r, truth, metas[rid].snr_db) for r in read_results(path)]
+        tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
+        pieces = record_truth(data_dir, metas[rid])
+        try:
+            s, f = scored_tracks(rid, tracks, read_results(path), pieces, metas[rid].snr_db)
+        except ValueError as exc:
+            raise StageError(str(exc)) from exc
+        scored += s
+        false_tracks += f
     if not scored:
-        raise StageError(f"no scored tracks in split {split!r}")
+        raise StageError(f"no scored tracks in split {split!r} ({false_tracks} false tracks)")
     metrics = main_metrics(scored)
     print(json.dumps({"split": split, **metrics}, indent=2, default=str))
     write_metrics(metrics)
     diag = diagnostics_dir()
     if diag is not None:
         (diag / f"classify_{split}.json").write_text(
-            json.dumps({"split": split, **diagnostics(scored, classes)}, indent=2),
+            json.dumps(
+                {"split": split, **diagnostics(scored, classes), "false_tracks": false_tracks},
+                indent=2,
+            ),
             encoding="utf-8",
         )
     return metrics
