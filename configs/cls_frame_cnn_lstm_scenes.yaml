@@ -1,0 +1,38 @@
+# Stage 5, P2-6 (#18) on scenes v0: the LSTM trained on RFUAV oracle tracks
+# (cls_frame_cnn_lstm.yaml) predicts on the greedy tracks of the scenes' oracle detections, the
+# same tracks as cls_frame_cnn_vote_scenes.yaml, so acc_lstm sits next to acc_frame and acc_vote
+# of the same tracks. Nothing is trained: an LSTM cannot learn on scenes with 2-3 drones
+# (labels.model is null), and both weights come from the oracle LSTM run's kernel output; a test
+# scene mixes test records only, so nothing leaks. Each track is scored against its matched boxes
+# (D10); acc_*_by_snr give the scene levels 0 and 10 dB (nominal, D12). Set the LSTM run's @k<N>
+# to the version that ran. Run from martahr (the inputs are hers); smoke first.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm_scenes.yaml
+run_id: 2026-12-05-mh-5-cnn-lstm-scenes
+stage: 5
+question: does the LSTM name the drones of scenes with 1-3 drones more often than voting does?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-scenes@k1       # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1     # frames
+  - martahr/rftrace-scenes-v0@v1                           # raw/*.json of the scenes
+  - martahr/rftrace-2026-12-04-mh-5-frame-cnn-lstm@k1      # weights/: track_lstm.pt + frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: lstm
+  cell: lstm
+  crop_size: 64      # px, as the CNN was trained
+  weights: weights/frame_cnn.pt
+  cnn:               # the vote run's settings; batch_size is used for the feature pass
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
+  lstm:              # must match the trained LSTM
+    hidden: 128
+    layers: 1
+    max_len: 64
+    epochs: 30
+    batch_size: 128
+    lr: 0.001
+    weights: weights/track_lstm.pt
