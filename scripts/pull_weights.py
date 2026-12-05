@@ -96,7 +96,8 @@ def check_members(names: list[str]) -> str:
     if not files:
         raise SystemExit("the demo zip is empty")
     for p in files:
-        if p.is_absolute() or ".." in p.parts:
+        # a zip names its folders with "/" only; a "\" or a drive is a path Windows reads otherwise
+        if p.is_absolute() or ".." in p.parts or "\\" in str(p) or ":" in str(p):
             raise SystemExit(f"unsafe path in the demo zip: {p}")
     if all(p.parts[0] in DEMO_DIRS for p in files):
         return ""
@@ -111,11 +112,13 @@ def unzip_demo(zip_path: Path, dest: Path) -> int:
     """Unzip the demo record into dest, leaving other files there alone; the count written."""
     with zipfile.ZipFile(zip_path) as zf:
         prefix = check_members(zf.namelist())
-        count = 0
+        count, root = 0, dest.resolve()
         for info in zf.infolist():
             if info.is_dir():
                 continue
             target = dest / info.filename.removeprefix(prefix)
+            if not target.resolve().is_relative_to(root):  # whatever the separator
+                raise SystemExit(f"{info.filename} would land outside {dest}")
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as src, target.open("wb") as out:
                 shutil.copyfileobj(src, out)

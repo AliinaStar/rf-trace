@@ -74,6 +74,8 @@ def test_check_members_accepts(names, prefix):
     [
         (["../frames/x.png"], "unsafe"),
         (["/frames/x.png"], "unsafe"),
+        (["frames/..\\..\\x.png"], "unsafe"),
+        (["frames/C:x.png"], "unsafe"),
         (["frames/x.png", "notes/x.txt"], "outside"),
         (["a/frames/x.png", "b/raw/x.json"], "outside"),
         ([], "empty"),
