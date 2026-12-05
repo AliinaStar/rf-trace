@@ -7,6 +7,7 @@ only the `run` command.
 
 Backend `yolo` (rftrace.detect.yolo): `run` (the default, what the Kaggle stage kernel calls) =
 train -> predict -> evaluate; each also runs alone (e.g. `predict --weights <older run>.pt`).
+With `detect.yolo.trained` set, `run` is predict -> evaluate with those weights.
 """
 
 from __future__ import annotations
@@ -47,9 +48,15 @@ def run_oracle(data_dir: Path, *, smoke: bool) -> dict[str, int]:
 def run_yolo(cfg, args: argparse.Namespace) -> None:
     from rftrace.detect import yolo  # ultralytics and torch only for this backend
 
-    weights = args.weights or yolo.default_weights(cfg)
+    trained = yolo.yolo_settings(cfg).trained is not None
+    if args.command == "train" and trained:
+        raise SystemExit(
+            f"error: {args.config}: detect.yolo.trained is set, the config predicts with trained"
+            " weights; drop it to train"
+        )
+    weights = args.weights or yolo.default_weights(cfg, args.data_dir)
     try:
-        if args.command in ("run", "train"):
+        if args.command == "train" or (args.command == "run" and not trained):
             yolo.train(cfg, args.data_dir, weights)
         if args.command in ("run", "predict"):
             yolo.predict(cfg, args.data_dir, weights)
@@ -66,7 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--data-dir", required=True, type=Path, help="data/ folder with raw/ and frames/"
     )
-    parser.add_argument("--weights", type=Path, help="yolo: default <run dir>/weights/yolo.pt")
+    parser.add_argument(
+        "--weights",
+        type=Path,
+        help="yolo: default detect.yolo.trained under --data-dir, else <run dir>/weights/yolo.pt",
+    )
     parser.add_argument("--split", choices=SPLITS, default="test", help="yolo: split to evaluate")
     args = parser.parse_args(argv)
 

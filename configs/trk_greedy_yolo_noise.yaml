@@ -1,0 +1,14 @@
+# Stage 4 of the YOLO chain on noisy copies (#16, P2-4): greedy tracker, the settings of
+# trk_greedy.yaml (P1-7), on the YOLO detections of the copies.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy_yolo_noise.yaml
+run_id: 2026-12-04-mh-4-greedy-yolo-noise
+stage: 4
+question: how does the greedy tracker do on YOLO detections of noisy copies?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles-noise@k1   # detections
+seed: 0
+smoke: false
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames
