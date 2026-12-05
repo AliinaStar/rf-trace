@@ -45,6 +45,13 @@ body.play {
 .ptape__btn:focus-visible { outline-offset: 2px; }
 
 .pctl { display: flex; gap: .4rem; }
+/* below ~1180px the seven names no longer fit beside the controls: the tapes keep their numbers,
+   the window names the step */
+@media (max-width: 1180px) {
+  .ptape__name { display: none; }
+  .ptape__btn { justify-content: center; }
+  .ptape__no { font-size: 1.0625rem; font-weight: 800; }
+}
 .pctl__btn {
   display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
   min-width: 2.85rem; min-height: 2.85rem; padding: 0 .7rem;
@@ -102,7 +109,7 @@ body.play {
 .scene__body {
   position: absolute; inset: 2.1rem clamp(1rem, 2vw, 1.75rem);
   display: grid; gap: 1rem; align-content: start;
-  min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--steel) transparent;
+  min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--steel) transparent;
   container-type: size;
 }
 .pfig { margin: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
@@ -132,10 +139,11 @@ body.play {
 .scene .cutbar__window.is-on { opacity: 1; }
 
 /* boxes */
-.scene--boxes .scene__body { display: flex; align-items: flex-start; gap: clamp(1rem, 2.5vw, 2rem); }
+/* one flex line, packed to the middle of the frame; the copy stays level with the frame's top */
+.scene--boxes .scene__body { display: flex; flex-wrap: wrap; align-content: safe center; align-items: flex-start; gap: clamp(1rem, 2.5vw, 2rem); }
 .ploupe { flex: none; width: min(64cqw, 133cqh); aspect-ratio: 4 / 3; }
 .ploupe .loupe__frame { width: 100%; height: 100%; max-height: none; }
-.pside { display: grid; gap: 1.1rem; align-content: start; min-width: 0; }
+.pside { flex: 1 1 0; display: grid; gap: 1.1rem; align-content: start; min-width: 0; }
 .pside__line { margin: 0; font-size: 1.3125rem; line-height: 1.4; color: var(--punched); }
 .pside__line b { font-weight: 800; }
 .box.is-stamp { animation: stamp .4s var(--ease-out) both; }
@@ -174,8 +182,18 @@ body.play {
     var(--orange);
 }
 .scene--answer .scene__body { align-content: safe center; justify-items: center; }
-.psheet { width: 100%; max-width: 62rem; }
-.psheet .answer__model { font-size: clamp(3rem, 9cqw, 6rem); }
+.psheet { width: 100%; max-width: 72rem; padding: clamp(1.25rem, 5cqh, 3rem) clamp(1.25rem, 4cqw, 3rem); }
+.psheet .answer__model { font-size: clamp(2.75rem, min(9cqw, 12cqh), 6rem); margin-bottom: clamp(.75rem, 2.5cqh, 1.5rem); }
+.psheet .answer__other, .psheet .answer__truth { margin-top: clamp(.75rem, 2.2cqh, 1.4rem); }
+.psheet .answer__actions { margin-top: clamp(1rem, 2.6cqh, 1.6rem); }
+@media (max-height: 820px) {
+  .psheet { padding-block: clamp(1rem, 3.5cqh, 2rem); border-width: 4px; }
+  .psheet .answer__label { font-size: 1.0625rem; }
+  .psheet .facts--answer, .psheet .answer__doubt { font-size: 1.0625rem; line-height: 1.4; }
+  .psheet .answer__doubt { padding-top: .6rem; }
+  .psheet .answer__other, .psheet .answer__truth { margin-top: .6rem; font-size: 1rem; }
+  .psheet .answer__actions { margin-top: .9rem; }
+}
 .answer__actions { display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
 
 /* ---------- the rail: the whole recording, the flag is the playhead ---------- */
@@ -251,7 +269,8 @@ body.play {
   .pwin .facts { display: none; }
 
   .scene__body { inset: 1.9rem .8rem; }
-  .scene--boxes .scene__body, .scene--votes .scene__body { flex-direction: column; align-items: stretch; }
+  .scene--boxes .scene__body, .scene--votes .scene__body { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: safe center; }
+  .pside, .pvotes { flex: none; }
   .ploupe, .ballot { align-self: center; }
   .scene--tracks .trim { width: 4rem; }
   .scene--votes .tally__row { grid-template-columns: 6.5rem minmax(0, 1fr) 3rem; gap: .5rem; }
@@ -261,6 +280,8 @@ body.play {
   .scene--votes.is-real .ballot { display: none; }
   .pside__line { font-size: 1.125rem; }
   .scene--intro .intro__lede { font-size: 1.125rem; }
+  .scene--print .pins { gap: 1.1rem .9rem; padding-top: .9rem; }
+  .scene--print .pin canvas { height: 3.5rem; }
 }
 
 @media (max-width: 560px) {
@@ -268,4 +289,14 @@ body.play {
   .pctl__btn--main span { display: none; }
   .scene--answer .btn { width: 100%; }
   .pfoot { font-size: .875rem; }
+
+  /* a phone has no room for window, gate, rail and footer on one screen: the page scrolls, the gate
+     keeps a frame tall enough for every scene, and the rail stays pinned as the playhead */
+  body.play { height: auto; min-height: 100dvh; overflow: visible; grid-template-rows: auto auto auto auto; }
+  .stage, .stage.is-wide { grid-template-rows: auto auto; }
+  .stage.is-wide { grid-template-rows: auto; }
+  .window.pwin { max-height: none; }
+  .gate { height: clamp(28rem, 80dvh, 42rem); }
+  .stage[data-scene="answer"] .gate { height: 56rem; }
+  .prail { position: sticky; bottom: 0; z-index: 3; }
 }

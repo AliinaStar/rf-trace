@@ -175,6 +175,7 @@ function setChrome(k) {
   $('#next').disabled = k < 1 || k >= LAST;
   paintToggle();
   stage.classList.toggle('is-wide', k === 0 || k === LAST);
+  stage.dataset.scene = SCENES[k].key;
   if (k > 0 && k < LAST) writeWindow(k);
   $('#announce').textContent = k === 0 ? '' : k < LAST ? `Крок ${k} з ${LAST - 1}: ${SCENES[k].name}` : 'Відповідь';
 }

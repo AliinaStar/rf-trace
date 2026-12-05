@@ -301,9 +301,10 @@ h1, h2 { margin: 0; }
 }
 .window::before { /* the punched edge: holes along the left */
   content: ""; position: absolute; left: .6rem; top: .8rem; bottom: .8rem; width: 9px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='20'%3E%3Crect x='0' y='4' width='9' height='12' rx='2' fill='%23000'/%3E%3C/svg%3E") 0 0 / 9px 20px repeat-y;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='20'%3E%3Crect x='0' y='4' width='9' height='12' rx='2' fill='%23000'/%3E%3C/svg%3E") 0 0 / 9px 20px no-repeat space;
 }
 .window p { max-width: 38em; }
+.window > p:last-child, .window > p:has(+ [hidden]:last-child) { margin-bottom: 0; }
 .window i { font-style: normal; font-weight: 600; }
 .step__title {
   display: flex; align-items: baseline; gap: .6rem;
@@ -510,7 +511,7 @@ h1, h2 { margin: 0; }
   font-size: clamp(3.5rem, 11vw, 6rem); line-height: .9; letter-spacing: -.015em;
 }
 .answer__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem 3rem; }
-.facts--answer { margin-top: 0; font-size: 1.1875rem; }
+.facts--answer { margin-top: 0; font-size: 1.1875rem; align-content: start; }
 .answer__doubt { border-top: 1px solid rgb(13 11 9 / .25); padding-top: .9rem; font-size: 1.1875rem; line-height: 1.45; }
 .answer__doubt-title { font-weight: 800; text-transform: uppercase; margin-bottom: .3rem !important; }
 .answer__other, .answer__truth { margin: 1.4rem 0 0; font-size: 1.0625rem; color: #4a453f; max-width: 52em; }
@@ -532,7 +533,7 @@ h1, h2 { margin: 0; }
   .minirail { grid-template-columns: auto minmax(0, 1fr); }
   .minirail__stages { display: none; }
   .pins { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bench-top__note { display: none; }
+  .bench-top__what { display: none; }
 }
 @media (max-width: 560px) {
   .tapes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -542,6 +543,9 @@ h1, h2 { margin: 0; }
   .tally__name { font-size: .9375rem; }
   .leader__title { font-size: 1.3rem; }
   .btn { width: 100%; }
+  .facts--answer { grid-template-columns: 1fr; row-gap: 0; }
+  .facts--answer dd { text-align: left; margin-bottom: .5rem; }
+  .facts--answer dd:last-child { margin-bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
