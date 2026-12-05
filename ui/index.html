@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rftrace: який дрон у цьому ефірі</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Sticky rail: appears once a recording is threaded. The strip pans with scroll. -->
+<nav class="minirail" id="minirail" aria-label="Кроки ланцюжка" hidden>
+  <a class="wordmark wordmark--small" href="#top">rftrace</a>
+  <div class="minirail__strip" aria-hidden="true">
+    <div class="minirail__track" id="minitrack"></div>
+    <div class="minirail__flag" id="miniflag"><span id="miniflag-label">Запис</span></div>
+  </div>
+  <ol class="minirail__stages" id="ministages"></ol>
+</nav>
+
+<header class="bench-top" id="top">
+  <a class="wordmark" href="#top" aria-label="rftrace, на початок">
+    <svg class="wordmark__reel" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="1.5"/><rect class="hole" x="4" y="6.5" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="4" y="10.9" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="4" y="15.3" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="17.8" y="6.5" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="17.8" y="10.9" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="17.8" y="15.3" width="2.2" height="2.2" rx=".4"/></svg>
+    rftrace
+  </a>
+  <p class="bench-top__note">Дослідницький проєкт: виявлення дронів за радіоефіром. <a href="play.html">Автоперегляд</a></p>
+</header>
+
+<main>
+  <section class="opening" aria-labelledby="headline">
+    <div class="opening__copy">
+      <h1 id="headline" class="display">Який дрон<br>у цьому ефірі?</h1>
+      <p class="lede">Кинь запис радіоефіру на плівку. rftrace розріже його на кадри, знайде в кадрах сигнал, простежить його крізь сотню кадрів і назве модель дрона. Кожен крок видно нижче.</p>
+    </div>
+
+    <div class="rail rail--hero" id="hero-rail">
+      <div class="rail__ruler" id="hero-ruler" aria-hidden="true"></div>
+      <div class="rail__frames" id="hero-frames">
+        <div class="frame frame--leader" id="leader">
+          <label class="leader__drop" id="drop" for="file">
+            <span class="leader__title" id="leader-title">Кинь запис сюди</span>
+            <span class="leader__hint" id="leader-hint">.npy, .iq, .bin, .sigmf-data</span>
+          </label>
+          <input type="file" id="file" class="visually-hidden" accept=".npy,.iq,.bin,.dat,.raw,.cfile,.sigmf-data">
+          <svg class="flag" viewBox="0 0 34 48" aria-hidden="true"><path d="M0 0h34v34L17 26 0 34z"/><path class="flag__fold" d="M0 34l17-8 17 8v14L17 40 0 48z"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="opening__actions">
+      <label class="btn btn--primary" for="file">Обрати файл</label>
+      <button class="btn" type="button" id="sample">Взяти приклад з RFUAV</button>
+      <p class="opening__status" id="status" role="status" aria-live="polite"></p>
+    </div>
+
+    <ol class="tapes" id="tapes" aria-label="Шість кроків і відповідь"></ol>
+  </section>
+
+  <div class="chain" id="chain" hidden>
+
+    <!-- 1. Read -->
+    <section class="step" id="s-read" data-stage="0" aria-labelledby="h-read">
+      <div class="window">
+        <h2 id="h-read" class="step__title"><span class="edge">1</span>Запис</h2>
+        <p>Приймач не записує звук чи картинку. Він записує ефір як потік пар чисел, <i>I</i> та <i>Q</i>: сто мільйонів пар щосекунди. Більше нічого в нас немає.</p>
+        <dl class="facts" id="facts-read"></dl>
+      </div>
+      <div class="viz">
+        <figure class="plate">
+          <canvas id="cv-envelope" class="plate__canvas plate__canvas--wide" role="img" aria-label="Амплітуда сигналу за всю секунду запису"></canvas>
+          <figcaption>Уся секунда запису. Висота показує, наскільки гучно в ефірі в кожну мить.</figcaption>
+        </figure>
+        <figure class="plate plate--loupe">
+          <canvas id="cv-iq" class="plate__canvas" role="img" aria-label="Двадцять мікросекунд запису: числа I та Q"></canvas>
+          <figcaption>Двадцять мікросекунд крупно: <span class="key key--i"></span>I <span class="key key--q"></span>Q</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 2. STFT -->
+    <section class="step" id="s-frames" data-stage="1" aria-labelledby="h-frames">
+      <div class="window">
+        <h2 id="h-frames" class="step__title"><span class="edge">2</span>Кадри</h2>
+        <p>Числа ріжемо на шматки по 10 мілісекунд і кожен перетворюємо на картинку: <b>спектрограму</b>. Зліва направо йде час, знизу вгору частота, а що світліше, то сильніший сигнал. Секунда запису стає плівкою зі 124 кадрів.</p>
+        <dl class="facts" id="facts-frames"></dl>
+      </div>
+      <div class="viz">
+        <figure class="plate">
+          <div class="cutbar">
+            <canvas id="cv-waterfall" class="plate__canvas plate__canvas--wide" role="img" aria-label="Спектрограма всієї секунди з позначками розрізів на кадри"></canvas>
+            <div class="cutbar__window" id="cut-window" aria-hidden="true"></div>
+          </div>
+          <figcaption>Уся секунда як одна стрічка. Помаранчева рамка показує вісім кадрів, збільшених нижче.</figcaption>
+        </figure>
+        <div class="rail rail--section">
+          <div class="rail__frames rail__frames--even" id="strip-frames"></div>
+        </div>
+        <div class="axes"><span>час: кожен кадр 10 мс</span><span>частота: 2,39–2,49 ГГц</span></div>
+      </div>
+    </section>
+
+    <!-- 3. Detector -->
+    <section class="step" id="s-boxes" data-stage="2" aria-labelledby="h-boxes">
+      <div class="window">
+        <h2 id="h-boxes" class="step__title"><span class="edge">3</span>Рамки</h2>
+        <p>Детектор (нейромережа YOLO) дивиться на кожен кадр окремо і обводить усе, що схоже на передавач. Число біля рамки показує, наскільки він певен. Помиляється він теж: дрібні рамки часто виявляються пультом або перешкодою.</p>
+        <dl class="facts" id="facts-boxes"></dl>
+      </div>
+      <div class="viz">
+        <div class="loupe">
+          <div class="loupe__frame" id="loupe">
+            <canvas id="cv-loupe" role="img" aria-label="Обраний кадр з рамками детектора"></canvas>
+            <div class="loupe__boxes" id="loupe-boxes"></div>
+            <span class="loupe__no" id="loupe-no"></span>
+          </div>
+          <div class="loupe__legend">
+            <span><i class="mark mark--sure"></i>певна рамка</span>
+            <span><i class="mark mark--weak"></i>слабка, менше 0,5</span>
+          </div>
+        </div>
+        <p class="hint" id="pick-hint">Обери кадр на плівці, щоб розглянути його рамки.</p>
+        <div class="rail rail--section rail--pick">
+          <div class="rail__frames" id="pick-frames" role="listbox" aria-label="Кадри для перегляду" aria-describedby="pick-hint"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Tracker -->
+    <section class="step" id="s-tracks" data-stage="3" aria-labelledby="h-tracks">
+      <div class="window">
+        <h2 id="h-tracks" class="step__title"><span class="edge">4</span>Треки</h2>
+        <p>Трекер зшиває рамки з різних кадрів, якщо вони сидять на тій самій частоті. Так з'являється <b>трек</b>: один передавач, простежений крізь багато кадрів. Рамки, які ні до чого не пришились, лишаються обрізками.</p>
+        <dl class="facts" id="facts-tracks"></dl>
+      </div>
+      <div class="viz">
+        <div class="rail rail--section rail--tracks">
+          <div class="rail__frames" id="track-frames"></div>
+          <svg class="tapes-overlay" id="track-tapes" aria-hidden="true"></svg>
+        </div>
+        <div class="bin" id="bin" aria-label="Обрізки: рамки без треку"></div>
+        <figure class="plate">
+          <svg class="timeline" id="timeline" role="img" aria-label="Треки на шкалі часу всієї секунди"></svg>
+          <figcaption>Уся секунда: де живе кожен трек і де лишились обрізки.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 5. Classifier -->
+    <section class="step" id="s-votes" data-stage="4" aria-labelledby="h-votes">
+      <div class="window">
+        <h2 id="h-votes" class="step__title"><span class="edge">5</span>Голоси</h2>
+        <p>Класифікатор дивиться на вирізку кожної рамки треку і називає модель дрона. Один кадр часто помиляється. Тому відповідає не кадр, а весь трек: кожен кадр голосує, перемагає більшість. Друга версія, LSTM, читає кадри по порядку.</p>
+        <div class="seg" role="radiogroup" aria-label="Як трек вирішує">
+          <button type="button" role="radio" aria-checked="true" data-method="vote">Голосування</button>
+          <button type="button" role="radio" aria-checked="false" data-method="lstm">LSTM</button>
+        </div>
+      </div>
+      <div class="viz">
+        <div class="rail rail--section rail--votes">
+          <div class="rail__frames" id="vote-frames"></div>
+        </div>
+        <p class="hint">Перші 24 кадри треку. Чорна стрічка під кадром означає голос за переможця, біла за іншу модель.</p>
+        <div class="tally" id="tally" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 6. Fingerprint -->
+    <section class="step" id="s-print" data-stage="5" aria-labelledby="h-print">
+      <div class="window">
+        <h2 id="h-print" class="step__title"><span class="edge">6</span>Відбиток</h2>
+        <p>Друга думка, отримана іншим шляхом. Для кожної рамки треку вирізаємо шматок сирих чисел із кроку 1 і даємо їх окремій моделі, яка картинок не бачить. Якщо обидві відповіді збігаються, їм можна вірити більше.</p>
+      </div>
+      <div class="viz">
+        <div class="pins" id="pins" aria-label="Шматки сирого сигналу, вирізані за рамками треку"></div>
+        <div class="slate slate--punched">
+          <p class="slate__title">Ця модель ще не навчена</p>
+          <p>Поки що крок 6 повторює відповідь кроку 5, тому другої думки тут немає. Коли модель відбитка навчиться, тут з'явиться окрема відповідь із сирого сигналу.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Answer -->
+    <section class="answer" id="s-answer" data-stage="6" aria-labelledby="h-answer">
+      <div class="answer__rail" aria-hidden="true"></div>
+      <div class="answer__sheet">
+        <h2 id="h-answer" class="answer__label">Відповідь для треку 1</h2>
+        <p class="answer__model" id="answer-model"></p>
+        <div class="answer__grid">
+          <dl class="facts facts--answer" id="facts-answer"></dl>
+          <div class="answer__doubt">
+            <p class="answer__doubt-title">Наскільки цьому вірити</p>
+            <p id="answer-doubt"></p>
+          </div>
+        </div>
+        <p class="answer__other" id="answer-other"></p>
+        <p class="answer__truth" id="answer-truth" hidden></p>
+        <div class="answer__actions">
+          <button class="btn btn--primary" type="button" id="again">Інший запис</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="bench-foot">
+  <p>Усі числа, кадри й рамки на цій сторінці синтетичні: модель ще не підключено до сторінки. Структура даних та сама, що в ланцюжку rftrace.</p>
+</footer>
+
+<script src="chain.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
