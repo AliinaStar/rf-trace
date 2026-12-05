@@ -11,19 +11,19 @@ Downloads from each kernel output only what evaluation reads: `data/raw/*.json` 
 `data/frames/<id>/meta.json` (frame geometry; never the pictures), and every file of
 `data/detections/`, `data/tracks/`, `data/results/`. A folder comes from the first kernel listed
 that has it, as in the stage kernel, so list the chain's own kernels, not an input it read
-weights from (whose `data/results/` is another run's). The Kaggle CLI serves the latest version
+weights from (whose `data/results/` is another run's). Kaggle serves the latest version
 of a kernel's output; the folder records which kernels it came from in `sources.txt`.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from kaggle_common import kernel_output
 
 # Only what rftrace.evaluate reads; the frames' pictures (GBs) are never downloaded.
 WANTED = r"^data/(raw/[^/]+\.json|frames/[^/]+/meta\.json|(detections|tracks|results)/.+)$"
@@ -31,13 +31,7 @@ FOLDERS = ("raw", "frames", "detections", "tracks", "results")
 
 
 def download(kernel: str, dest: Path) -> None:
-    subprocess.run(
-        ["kaggle", "kernels", "output", kernel, "-p", str(dest), "-o", "-q"]
-        # 200 a page (the CLI's max): it pages through every frame to match the pattern.
-        + ["--page-size", "200", "--file-pattern", WANTED],
-        check=True,
-        env={**os.environ, "PYTHONUTF8": "1"},  # the kernel log may not fit cp1252 (Windows)
-    )
+    kernel_output(kernel, dest, WANTED)
 
 
 def merge(outputs: list[tuple[str, Path]], out: Path) -> dict[str, str]:

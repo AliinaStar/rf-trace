@@ -1,0 +1,302 @@
+/* rftrace autoplay: the cutting bench as a flatbed viewer.
+   Top: stage tapes that fill as the film runs. Middle: the punched window and the gate,
+   where each scene is one frame of film. Bottom: the whole recording on the rail,
+   with the flag as the playhead. Tokens and components come from app.css. */
+
+body.play {
+  height: 100vh; height: 100dvh;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto;
+  overflow: hidden;
+  --rp: 5.25rem;            /* rail frame width */
+}
+
+/* ---------- top bar ---------- */
+
+.pbar {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: .6rem clamp(1rem, 2.5vw, 2.25rem);
+  padding: .55rem var(--pad) .6rem;
+  border-bottom: 1px solid var(--steel);
+}
+.pbar .wordmark { text-decoration: none; }
+
+.ptapes {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .45rem;
+}
+.ptape__btn {
+  position: relative; width: 100%;
+  display: flex; align-items: baseline; gap: .45rem;
+  padding: .75rem .15rem .35rem;
+  background: none; border: 0; border-radius: 0;
+  color: var(--edge); font: 800 1.0625rem/1 var(--font); text-transform: uppercase; text-align: left;
+  cursor: pointer;
+  transition: color .3s var(--ease-out);
+}
+.ptape__btn::before, .ptape__fill {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: .35rem; border-radius: 1px;
+}
+.ptape__btn::before { background: var(--steel); }
+.ptape__fill { background: var(--orange); transform: scaleX(0); transform-origin: left; }
+.ptape__no { font-weight: 600; font-size: .9375rem; }
+.ptape__btn:hover { color: var(--punched); }
+.ptape.is-done .ptape__btn { color: var(--punched); }
+.ptape.is-active .ptape__btn { color: var(--orange); }
+.ptape__btn:focus-visible { outline-offset: 2px; }
+
+.pctl { display: flex; gap: .4rem; }
+/* below ~1180px the seven names no longer fit beside the controls: the tapes keep their numbers,
+   the window names the step */
+@media (max-width: 1180px) {
+  .ptape__name { display: none; }
+  .ptape__btn { justify-content: center; }
+  .ptape__no { font-size: 1.0625rem; font-weight: 800; }
+}
+.pctl__btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  min-width: 2.85rem; min-height: 2.85rem; padding: 0 .7rem;
+  background: none; color: var(--orange);
+  border: 2px solid var(--orange); border-radius: 3px;
+  font: 600 1rem/1 var(--font); text-transform: uppercase; letter-spacing: .06em;
+  cursor: pointer;
+  transition: background-color .2s var(--ease-out), opacity .2s var(--ease-out);
+}
+.pctl__btn svg { width: 1.15rem; height: 1.15rem; fill: currentColor; flex: none; }
+.pctl__btn:hover:not(:disabled) { background: rgb(255 106 19 / .14); }
+.pctl__btn--main { min-width: 10rem; background: var(--orange); color: var(--ink); }
+.pctl__btn--main:hover:not(:disabled) { background: #ff8236; }
+.pctl__btn:disabled { opacity: .35; cursor: not-allowed; }
+.pctl__btn--main svg { display: none; }
+.pctl__btn--main[data-mode="pause"] .i-pause,
+.pctl__btn--main[data-mode="play"] .i-play,
+.pctl__btn--main[data-mode="again"] .i-again,
+.pctl__btn--main:not([data-mode]) .i-play { display: block; }
+
+/* ---------- window and gate ---------- */
+
+.stage {
+  display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  column-gap: clamp(1rem, 2vw, 1.75rem);
+  padding: 1rem var(--pad);
+  min-height: 0;
+  transition: grid-template-columns .8s var(--ease-out), column-gap .8s var(--ease-out);
+}
+.stage.is-wide { grid-template-columns: minmax(0, 0fr) minmax(0, 8fr); column-gap: 0; }
+
+.window.pwin {
+  position: relative; top: auto; align-self: start;
+  max-height: 100%; overflow: auto; scrollbar-width: thin;
+  transition: opacity .35s var(--ease-out), visibility 0s;
+}
+.stage.is-wide .pwin { opacity: 0; visibility: hidden; overflow: hidden; transition: opacity .2s var(--ease-out), visibility 0s .2s; }
+.pwin .step__title { font-size: clamp(2rem, 3.4vw, 3rem); }
+.pwin p { margin: 0; }
+
+.gate { position: relative; min-height: 0; overflow: hidden; background: var(--bench); }
+.gate.is-over .scene--intro .scene__body { outline: 3px dashed var(--ink); outline-offset: -1rem; }
+.reel { position: absolute; inset: 0; }
+
+/* each scene is one frame of film: charred base, perforations top and bottom */
+.scene {
+  position: absolute; inset: 0;
+  background:
+    var(--sprocket) repeat-x 0 .3rem / 22px 13px,
+    var(--sprocket) repeat-x 0 calc(100% - .3rem) / 22px 13px,
+    var(--charred);
+  border-radius: 2px;
+  will-change: transform;
+}
+.scene__body {
+  position: absolute; inset: 2.1rem clamp(1rem, 2vw, 1.75rem);
+  display: grid; gap: 1rem; align-content: start;
+  min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--steel) transparent;
+  container-type: size;
+}
+.pfig { margin: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.pcv { width: 100%; height: clamp(6rem, 18vh, 10rem); background: #0e0c0a; border: 1px solid var(--steel); }
+.pfig--grow .pcv, .pfig--grow .cutbar { height: 100%; min-height: 6rem; }
+.ticker { color: var(--punched); font-weight: 600; }
+.frame.is-hidden, .slate.is-hidden { visibility: hidden; }
+
+/* intro: the white leader at the head of the film */
+.scene--intro { background-color: var(--punched); color: var(--ink); }
+.scene--intro .scene__body { align-content: safe center; justify-items: start; gap: 1.4rem; padding: 0 clamp(.5rem, 4vw, 3.5rem); }
+.scene--intro .display { font-size: clamp(3rem, 8.5vw, 6rem); }
+.intro__lede { max-width: 34em; margin: 0; font-size: 1.3125rem; line-height: 1.45; }
+.intro__actions { display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
+.intro__status { margin: 0; min-height: 1.4em; font-size: 1.0625rem; color: #4a453f; max-width: 44em; }
+.intro__status[data-kind="error"] { color: var(--ink); font-weight: 600; }
+.intro__drop { margin: 0; font-size: 1rem; color: #4a453f; }
+.btn--ink { --fg: var(--ink); border-color: var(--ink); }
+.btn--ink:hover { --bg: rgb(13 11 9 / .08); }
+
+/* read */
+.scene--read .scene__body { grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; }
+
+/* frames */
+.scene--frames .scene__body { grid-template-rows: minmax(0, 1fr) auto auto; align-content: stretch; }
+.scene .cutbar__window { opacity: 0; transition: opacity .6s var(--ease-out); }
+.scene .cutbar__window.is-on { opacity: 1; }
+
+/* boxes */
+/* one flex line, packed to the middle of the frame; the copy stays level with the frame's top */
+.scene--boxes .scene__body { display: flex; flex-wrap: wrap; align-content: safe center; align-items: flex-start; gap: clamp(1rem, 2.5vw, 2rem); }
+.ploupe { flex: none; width: min(64cqw, 133cqh); aspect-ratio: 4 / 3; }
+.ploupe .loupe__frame { width: 100%; height: 100%; max-height: none; }
+.pside { flex: 1 1 0; display: grid; gap: 1.1rem; align-content: start; min-width: 0; }
+.pside__line { margin: 0; font-size: 1.3125rem; line-height: 1.4; color: var(--punched); }
+.pside__line b { font-weight: 800; }
+.box.is-stamp { animation: stamp .4s var(--ease-out) both; }
+@keyframes stamp { from { opacity: 0; scale: 1.18; } to { opacity: 1; scale: 1; } }
+
+/* tracks, votes, fingerprint: the composition sits in the middle of the frame */
+.scene--tracks .scene__body, .scene--print .scene__body { align-content: safe center; }
+.scene--tracks .scene__body { gap: 1.75rem; }
+.scene--tracks .trim { width: 5.25rem; }
+.scene--tracks .timeline { height: 7.5rem; }
+.mini-box--trim { transition: opacity .6s var(--ease-out); }
+.mini-box--trim.is-cut { opacity: .2; }
+.scene--tracks .bin { gap: 1.4rem 1rem; }
+
+/* votes */
+.scene--votes .scene__body { display: flex; align-items: safe center; gap: clamp(1rem, 2.5vw, 2.25rem); }
+.ballot { flex: none; width: min(38cqw, 70cqh); }
+.scene--votes .tally__cells i { height: 1.45rem; }
+.scene--votes .tally__row { grid-template-columns: 9rem minmax(0, 1fr) 3.5rem; }
+.ballot__frame.frame { width: 100%; border-width: 4px; }
+.ballot__say { margin: .75rem 0 0; font-size: 1.125rem; color: var(--grease); min-height: 2.9em; }
+.ballot__say b { color: var(--punched); font-weight: 800; }
+.pvotes { flex: 1 1 auto; min-width: 0; display: grid; gap: .9rem; align-content: start; }
+.pvotes .tally__note { margin: 0; min-height: 1.4em; }
+.plstm { border-top: 1px solid var(--steel); padding-top: .9rem; }
+.plstm__head { margin: 0 0 .6rem; color: var(--edge); font-size: 1rem; }
+
+/* fingerprint */
+.scene--print .scene__body { gap: 1.6rem; }
+
+/* answer: the sheet laid on the rail */
+.scene--answer {
+  background:
+    var(--sprocket) repeat-x 0 .3rem / 22px 13px,
+    var(--sprocket) repeat-x 0 calc(100% - .3rem) / 22px 13px,
+    var(--orange);
+}
+.scene--answer .scene__body { align-content: safe center; justify-items: center; }
+.psheet { width: 100%; max-width: 72rem; padding: clamp(1.25rem, 5cqh, 3rem) clamp(1.25rem, 4cqw, 3rem); }
+.psheet .answer__model { font-size: clamp(2.75rem, min(9cqw, 12cqh), 6rem); margin-bottom: clamp(.75rem, 2.5cqh, 1.5rem); }
+.psheet .answer__other, .psheet .answer__truth { margin-top: clamp(.75rem, 2.2cqh, 1.4rem); }
+.psheet .answer__actions { margin-top: clamp(1rem, 2.6cqh, 1.6rem); }
+@media (max-height: 820px) {
+  .psheet { padding-block: clamp(1rem, 3.5cqh, 2rem); border-width: 4px; }
+  .psheet .answer__label { font-size: 1.0625rem; }
+  .psheet .facts--answer, .psheet .answer__doubt { font-size: 1.0625rem; line-height: 1.4; }
+  .psheet .answer__doubt { padding-top: .6rem; }
+  .psheet .answer__other, .psheet .answer__truth { margin-top: .6rem; font-size: 1rem; }
+  .psheet .answer__actions { margin-top: .9rem; }
+}
+.answer__actions { display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
+
+/* ---------- the rail: the whole recording, the flag is the playhead ---------- */
+
+.prail {
+  position: relative; isolation: isolate; overflow: hidden;
+  height: calc(var(--rp) * .75 + 2.45rem);
+  background: var(--orange) var(--sprocket) repeat-x 0 .1rem / 18px 11px;
+}
+.prail::before { /* grain */
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: var(--grain); mix-blend-mode: multiply; opacity: .55; pointer-events: none;
+}
+.prail::after { content: ""; position: absolute; inset: 0; background: var(--sprocket) repeat-x 0 calc(100% - .1rem) / 18px 11px; pointer-events: none; }
+.prail__track {
+  position: absolute; left: 0; top: .9rem;
+  display: flex; column-gap: 6px;
+  will-change: transform;
+}
+.prail__track.is-glide { transition: transform .4s var(--ease-out); }
+.prail__flag.is-glide { transition: left .4s var(--ease-out); }
+.prail__track.is-blur { filter: blur(.8px); }
+.pf { flex: none; width: var(--rp); display: grid; gap: 3px; }
+.pf .frame { width: 100%; border-width: 2px; }
+.pf .frame canvas { visibility: hidden; }
+.pf.is-dev .frame canvas { visibility: visible; }
+.pf .frame__no { font-size: .75rem; }
+.pf__band { height: 5px; border-radius: 1px; }
+.pf[data-band="t1"] .pf__band, .pf[data-band="win"] .pf__band { background: var(--ink); }
+.pf[data-band="t2"] .pf__band { background: var(--punched); }
+.pf[data-band="lose"] .pf__band { background: var(--grease); }
+.pf.is-pick .frame { border-color: var(--punched); }
+.pf.is-at .frame { border-color: var(--punched); outline: 2px solid var(--ink); }
+.prail__flag {
+  position: absolute; top: 0; bottom: 0; left: 30%;
+  z-index: 1;
+  border-left: 2px solid var(--ink);
+  pointer-events: none;
+}
+.prail__flag span {
+  position: absolute; left: -2px; bottom: .1rem;
+  white-space: nowrap;
+  background: var(--ink); color: var(--orange);
+  font: 600 .875rem/1 var(--font); letter-spacing: .05em; text-transform: uppercase;
+  padding: .28rem .45rem;
+}
+
+.prail__flag.is-flip span { left: auto; right: 0; }
+
+.pfoot { padding: .5rem var(--pad) .6rem; color: var(--edge); font-size: .9375rem; }
+.pfoot p { margin: 0; }
+
+/* ---------- small screens: window above the gate, numbers on the tapes ---------- */
+
+@media (max-width: 860px) {
+  body.play { --rp: 3.9rem; }
+  .pbar { grid-template-columns: auto minmax(0, 1fr); }
+  .pctl { justify-self: end; }
+  .ptapes { grid-column: 1 / -1; grid-row: 2; gap: .3rem; }
+  .ptape__name { display: none; }
+  .ptape__btn { justify-content: center; padding-top: .65rem; }
+  .ptape__no { font-size: 1.0625rem; font-weight: 800; }
+  .pctl__btn--main { min-width: 8.5rem; }
+
+  .stage, .stage.is-wide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); row-gap: .75rem; padding: .75rem var(--pad); }
+  .stage.is-wide { grid-template-rows: minmax(0, 1fr); row-gap: 0; }
+  .stage.is-wide .pwin { display: none; }
+  .scene--read .scene__body, .scene--frames .scene__body { grid-template-rows: none; align-content: start; }
+  .pfig--grow .pcv, .pfig--grow .cutbar { height: clamp(7rem, 30cqh, 13rem); min-height: 0; }
+  .window.pwin { padding: .85rem 1rem .85rem 2.1rem; font-size: 1.0625rem; line-height: 1.4; max-height: 36vh; }
+  .window.pwin::before { left: .55rem; }
+  .pwin .step__title { font-size: 1.75rem; margin-bottom: .45rem; }
+  .pwin .facts { display: none; }
+
+  .scene__body { inset: 1.9rem .8rem; }
+  .scene--boxes .scene__body, .scene--votes .scene__body { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: safe center; }
+  .pside, .pvotes { flex: none; }
+  .ploupe, .ballot { align-self: center; }
+  .scene--tracks .trim { width: 4rem; }
+  .scene--votes .tally__row { grid-template-columns: 6.5rem minmax(0, 1fr) 3rem; gap: .5rem; }
+  .ploupe { width: min(100cqw, 80cqh); }
+  .ballot { width: min(70cqw, 55cqh); }
+  /* real record: the numbers are the point; the rail below already shows the track passing */
+  .scene--votes.is-real .ballot { display: none; }
+  .pside__line { font-size: 1.125rem; }
+  .scene--intro .intro__lede { font-size: 1.125rem; }
+  .scene--print .pins { gap: 1.1rem .9rem; padding-top: .9rem; }
+  .scene--print .pin canvas { height: 3.5rem; }
+}
+
+@media (max-width: 560px) {
+  .pctl__btn--main { min-width: 0; }
+  .pctl__btn--main span { display: none; }
+  .scene--answer .btn { width: 100%; }
+  .pfoot { font-size: .875rem; }
+
+  /* a phone has no room for window, gate, rail and footer on one screen: the page scrolls, the gate
+     keeps a frame tall enough for every scene, and the rail stays pinned as the playhead */
+  body.play { height: auto; min-height: 100dvh; overflow: visible; grid-template-rows: auto auto auto auto; }
+  .stage, .stage.is-wide { grid-template-rows: auto auto; }
+  .stage.is-wide { grid-template-rows: auto; }
+  .window.pwin { max-height: none; }
+  .gate { height: clamp(28rem, 80dvh, 42rem); }
+  .stage[data-scene="answer"] .gate { height: 56rem; }
+  .prail { position: sticky; bottom: 0; z-index: 3; }
+}

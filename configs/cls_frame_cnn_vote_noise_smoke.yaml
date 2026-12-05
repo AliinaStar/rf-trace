@@ -1,5 +1,5 @@
 # Smoke run of configs/cls_frame_cnn_vote_noise.yaml (same settings) on the noise smoke chain: a handful of
-# the seven copies of the smoke test record.
+# the five copies of the smoke test record.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_noise_smoke.yaml
 run_id: 2026-12-04-mh-5-frame-cnn-vote-noise-smoke
 stage: 5

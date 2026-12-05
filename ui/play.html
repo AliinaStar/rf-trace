@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rftrace: автоперегляд ланцюжка</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="play.css">
+</head>
+<body class="play">
+
+<header class="pbar">
+  <a class="wordmark wordmark--small" href="index.html" aria-label="rftrace, покроковий перегляд">
+    <svg class="wordmark__reel" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="1.5"/><rect class="hole" x="4" y="6.5" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="4" y="10.9" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="4" y="15.3" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="17.8" y="6.5" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="17.8" y="10.9" width="2.2" height="2.2" rx=".4"/><rect class="hole" x="17.8" y="15.3" width="2.2" height="2.2" rx=".4"/></svg>
+    rftrace
+  </a>
+  <ol class="ptapes" id="ptapes" aria-label="Кроки ланцюжка"></ol>
+  <div class="pctl" role="group" aria-label="Керування переглядом">
+    <button class="pctl__btn" type="button" id="prev" aria-label="Попередній крок" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.4v14H6zM19 5v14l-9.5-7z"/></svg>
+    </button>
+    <button class="pctl__btn pctl__btn--main" type="button" id="toggle">
+      <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5h3.8v14H6.5zM13.7 5h3.8v14h-3.8z"/></svg>
+      <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L19.5 12z"/></svg>
+      <svg class="i-again" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5a7.5 7.5 0 1 1-7.1 5.1l2.3.8A5.1 5.1 0 1 0 12 6.9V10L7.2 5.7 12 1.5z"/></svg>
+      <span id="toggle-label">Почати</span>
+    </button>
+    <button class="pctl__btn" type="button" id="next" aria-label="Наступний крок" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.6 5H18v14h-2.4zM5 5v14l9.5-7z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="stage is-wide" id="stage">
+  <aside class="window pwin" id="pwin" aria-live="off">
+    <div class="pwin__inner" id="pwin-inner"></div>
+  </aside>
+  <div class="gate" id="gate">
+    <div class="reel" id="reel"></div>
+  </div>
+</main>
+
+<div class="prail" id="prail" aria-hidden="true">
+  <div class="prail__track" id="ptrack"></div>
+  <div class="prail__flag" id="pflag"><span id="pflag-label">Плівка порожня</span></div>
+</div>
+
+<footer class="pfoot">
+  <p>Усі числа, кадри й рамки тут синтетичні: модель ще не підключено до сторінки. <a href="index.html">Покроковий перегляд</a> показує те саме з поясненнями, у твоєму темпі.</p>
+</footer>
+
+<p class="visually-hidden" id="announce" aria-live="polite"></p>
+<input type="file" id="file" class="visually-hidden" accept=".npy,.iq,.bin,.dat,.raw,.cfile,.sigmf-data" tabindex="-1">
+
+<script src="data/demo.js"></script>
+<script src="chain.js"></script>
+<script src="play.js"></script>
+</body>
+</html>

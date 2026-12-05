@@ -1,0 +1,21 @@
+# Stage 1 of the UI demo record (configs/data_rfuav_demo.yaml) on the laptop:
+#   python -m rftrace.pipeline --data-dir data/demo --config configs/read_rfuav_demo.yaml \
+#     --config configs/stft_512.yaml --config configs/det_oracle.yaml --config configs/trk_greedy.yaml
+# Threshold settings as in configs/read_rfuav_subset.yaml.
+run_id: 2026-12-05-as-1-rfuav-demo
+stage: 1
+question: is the UI demo slice read into the seam 1 -> 2 format?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: false
+read:
+  subset: configs/data_rfuav_demo.yaml
+  threshold:
+    nfft: 512
+    pool_rows: 8
+    noise_percentile: 20
+    margin_db: 8.0
+    min_area_cells: 6
+    closing: 3
+    edge_mhz: 3.0

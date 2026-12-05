@@ -1,5 +1,6 @@
 """Stage 3 yolo backend, pure part: labels, predicted boxes back to detections, box matching."""
 
+import numpy as np
 import pytest
 
 from rftrace.contracts import Box, Detection, FramesMeta, Labels, RawMeta
@@ -214,6 +215,62 @@ def test_merge_keeps_apart_what_is_not_one_burst():
     ]
     boxes, _ = merge_tile_boxes(parts, min_y_iou=0.7)
     assert len(boxes) == 4
+
+
+def _merge_every_pair(parts, min_y_iou):
+    """The join as first written: every pair of boxes compared (the reference)."""
+    from rftrace.detect.yolo_data import _y_iou
+
+    boxes, confs, tiles = [], [], []
+    for t, (x0, xyxy, conf) in enumerate(parts):
+        for (a, b, c, d), p in zip(xyxy, conf, strict=True):
+            boxes.append([float(a) + x0, float(b), float(c) + x0, float(d)])
+            confs.append(float(p))
+            tiles.append(t)
+    group = list(range(len(boxes)))
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            a, b = boxes[i], boxes[j]
+            if tiles[i] != tiles[j] and min(a[2], b[2]) > max(a[0], b[0]):
+                if _y_iou(a, b) >= min_y_iou:
+                    old, new = group[j], group[i]
+                    group = [new if g == old else g for g in group]
+    out = {}
+    for i, g in enumerate(group):
+        out.setdefault(g, []).append(i)
+    return sorted(
+        [min(boxes[i][0] for i in m), min(boxes[i][1] for i in m),
+         max(boxes[i][2] for i in m), max(boxes[i][3] for i in m), max(confs[i] for i in m)]
+        for m in out.values()
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_merge_by_sweep_gives_the_groups_of_every_pair(seed):
+    """Review of #67: the sweep over left edges joins exactly what comparing every pair does."""
+    from rftrace.detect.yolo_data import merge_tile_boxes
+
+    rng = np.random.default_rng(seed)
+    parts = []
+    for x0 in (0, 96, 192, 288):  # tiles 128 wide, overlap 32
+        n = int(rng.integers(0, 25))
+        a = rng.uniform(0, 120, n)
+        y = rng.choice([10.0, 40.0, 70.0], n) + rng.uniform(-2, 2, n)  # a few bands
+        xyxy = [[a[k], y[k], min(a[k] + rng.uniform(1, 60), 128), y[k] + 10] for k in range(n)]
+        parts.append((x0, xyxy, rng.uniform(0.001, 1, n).tolist()))
+    boxes, confs = merge_tile_boxes(parts, min_y_iou=0.7)
+    got = sorted([*b, c] for b, c in zip(boxes, confs, strict=True))
+    assert got == _merge_every_pair(parts, 0.7)  # same floats, same min/max: exact
+
+
+def test_merge_keeps_a_box_below_min_conf_as_it_is():
+    from rftrace.detect.yolo_data import merge_tile_boxes
+
+    parts = [(0, [[300, 10, 512, 20]], [0.9]), (360, [[100, 10, 300, 20]], [0.01])]
+    assert merge_tile_boxes(parts, 0.7)[0] == [[300.0, 10.0, 660.0, 20.0]]
+    boxes, confs = merge_tile_boxes(parts, 0.7, min_conf=0.25)
+    assert sorted(boxes) == [[300.0, 10.0, 512.0, 20.0], [460.0, 10.0, 660.0, 20.0]]
+    assert sorted(confs) == [0.01, 0.9]
 
 
 def test_merge_checks_boxes_against_confidences():

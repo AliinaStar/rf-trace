@@ -1,0 +1,21 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-3-oracle-noise
+date: 2026-12-04
+who: mh
+stage: 3
+question: does the oracle write detections for every noisy copy?
+commit: 3df1324b9e1903c869177bc07d8d340bdaccd0a7
+config: configs/det_oracle_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2
+metrics:
+  map50: null
+baseline: 2026-12-01-mh-3-oracle
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-3-oracle-noise@v1
+status: done
+conclusion: >-
+  306 380 detections on all 185 noisy copies (the 37 test records at -10, -5, 0, 5 and 10 dB,
+  nominal, D12), in 25.1 s, from the stage 2 noise kernel output (@k2). That is 5 x the 61 276
+  oracle boxes of the clean test records: adding noise does not move the labelled boxes, so
+  every copy is scored against the same truth. map50 is 1 by construction and not computed.

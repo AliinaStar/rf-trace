@@ -4,17 +4,18 @@
 # Run on Kaggle only; the IQ is rebuilt per archive in the kernel (D11):
 #   uv run python scripts/kaggle_run.py --stage 6 --config configs/fp_cnn1d_smoke.yaml \
 #       --raw-config configs/read_rfuav_subset.yaml
-# read_rfuav_subset.yaml comes with the P1-7 full run (#12, branch 12-full-run). No rftrace-raw
-# input: the kernel writes raw/ itself. Versions are placeholders: P1-7 saves the stage 4 and 5
-# outputs as rftrace-tracks@v2 and rftrace-results@v2; set the exact versions before running.
+# No rftrace-raw input: the kernel writes raw/ itself. Inputs are the P1-7 full run (#12):
+# rftrace-tracks v2 (greedy on oracle detections, journal 2026-12-01-mh-4-greedy) and
+# rftrace-results v2 (frame CNN + vote, read by 2026-12-01-mh-6-stub). Unowned inputs resolve
+# to the Kaggle user who runs it, so run from martahr, who holds them.
 # Settings are those of fp_cnn1d.yaml.
-run_id: 2026-12-02-as-6-fp-cnn1d-smoke
+run_id: 2026-12-04-mh-6-fp-cnn1d-smoke
 stage: 6
 question: does stage 6 cnn1d cut, train, predict and score end to end on Kaggle?
 inputs:
   - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
-  - rftrace-tracks@v1
-  - rftrace-results@v1
+  - rftrace-tracks@v2
+  - rftrace-results@v2
 seed: 0
 smoke: true
 fingerprint:

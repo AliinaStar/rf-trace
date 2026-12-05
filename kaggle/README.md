@@ -142,8 +142,22 @@ uv run python scripts/kaggle_run.py --stage scenes --config configs/scenes_v0_sm
   `RFTRACE_IQ_PENDING` to the archives still to come; at 0 (the last), a scene that still waits
   is an error. The scenes are the same, bit for bit, as from one call on a whole `raw/` (tested).
 - **Output.** `data/scenes/raw/` (written straight into `/kaggle/working`), `iq_cache.csv`, the
-  manifest; no `data/raw/*.json` (they came from the input). Save it as `rftrace-scenes`; the
-  stages read it with `--data-dir data/scenes`.
+  manifest; no `data/raw/*.json` (they came from the input). Save the kernel output as a
+  dataset `rftrace-scenes[-<suffix>]` in the Kaggle UI (too big to pass through a laptop);
+  locally the stages read it with `--data-dir data/scenes`.
+
+**Stages on scenes.** Any stage but the generator that lists a scenes dataset
+(`rftrace-scenes[-<suffix>]@v<N>`) gets its `raw/` linked as `/tmp/data/raw`, read-only: a
+scene is a recording in the raw format, `.npy` included, so stage 2 (or stage 6 `cnn1d`) reads
+its IQ from there and takes no `--raw-config` (refused, as is `rftrace-raw` next to it and
+`stft.noise`: scenes carry their own noise, D12). The manifest then has no `raw_config`.
+
+```bash
+uv run python scripts/kaggle_run.py --stage 2 --config configs/stft_512_scenes_smoke.yaml
+```
+
+Only a dataset is read this way: a raw kernel output of the generator still gives
+`data/scenes/`, which no stage reads.
 
 Cost, measured by planning `configs/scenes_v0.yaml` on the real subset (100 scenes of 0.2 s):
 each archive is downloaded once, as for stage 2; the cache holds at most about 6 GB (keeping the

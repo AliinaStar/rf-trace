@@ -4,7 +4,7 @@
 # differs; acc_e2e by snr_db is the number R1 is checked against. Predict only: classify.weights
 # is set, so `run` skips training; the cnn block must match the weights.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_yolo_noise.yaml
-run_id: 2026-12-04-mh-5-frame-cnn-vote-yolo-noise
+run_id: 2026-12-04-mh-5-cnn-vote-yolo-noise
 stage: 5
 question: how does the accuracy of the YOLO chain fall with the SNR of noisy test copies?
 inputs:
