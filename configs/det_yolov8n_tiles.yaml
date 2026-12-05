@@ -11,7 +11,7 @@ stage: 3
 question: does cutting frames into square tiles let YOLOv8n find more bursts than the squeezed whole frame?
 inputs:
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
-  - rftrace-raw@v2
+  - martahr/rftrace-raw@v2
 seed: 0
 smoke: false
 detect:

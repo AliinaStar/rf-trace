@@ -5,9 +5,9 @@ run_id: 2026-10-12-as-5-example-classify
 stage: 5
 question: does the LSTM over a track beat voting?
 inputs:
-  - rftrace-tracks@v1
-  - rftrace-frames@v1
-  - rftrace-raw@v1   # split, labels.model, snr_db of each record
+  - martahr/rftrace-tracks@v1
+  - martahr/rftrace-frames@v1
+  - martahr/rftrace-raw@v1   # split, labels.model, snr_db of each record
 seed: 0
 smoke: true
 classify:

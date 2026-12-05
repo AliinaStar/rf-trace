@@ -4,7 +4,7 @@ run_id: 2026-10-26-as-scenes-example
 stage: scenes
 question: do generator scenes come out with one gt track per mixed recording?
 inputs:
-  - rftrace-raw@v1
+  - martahr/rftrace-raw@v1
 seed: 0
 smoke: true
 scenes:

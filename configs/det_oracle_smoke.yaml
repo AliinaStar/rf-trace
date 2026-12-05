@@ -4,8 +4,8 @@ run_id: 2026-12-01-mh-3-oracle-smoke
 stage: 3
 question: does the oracle write detections for every record with frames?
 inputs:
-  - rftrace-frames@v1
-  - rftrace-raw@v1
+  - martahr/rftrace-frames@v1
+  - martahr/rftrace-raw@v1
 seed: 0
 smoke: true
 detect:

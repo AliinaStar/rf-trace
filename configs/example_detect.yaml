@@ -4,8 +4,8 @@ run_id: 2026-10-12-mh-3-example-detect
 stage: 3
 question: does YOLO find the bursts the threshold drew?
 inputs:
-  - rftrace-frames@v1
-  - rftrace-raw@v1   # split and oracle boxes (the .json files)
+  - martahr/rftrace-frames@v1
+  - martahr/rftrace-raw@v1   # split and oracle boxes (the .json files)
 seed: 0
 smoke: true
 detect:

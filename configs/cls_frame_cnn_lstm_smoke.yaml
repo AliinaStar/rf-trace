@@ -5,8 +5,8 @@ run_id: 2026-12-04-mh-5-frame-cnn-lstm-smoke
 stage: 5
 question: does the lstm backend read features, train and score end to end on Kaggle?
 inputs:
-  - rftrace-tracks@v2
-  - rftrace-raw@v2
+  - martahr/rftrace-tracks@v2
+  - martahr/rftrace-raw@v2
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1         # the P1-7 frames
   - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # its weights/frame_cnn.pt
 seed: 0

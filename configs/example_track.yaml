@@ -5,7 +5,7 @@ run_id: 2026-10-12-as-4-example-track
 stage: 4
 question: does the greedy tracker keep one id per transmitter on oracle boxes?
 inputs:
-  - rftrace-detections@v1
+  - martahr/rftrace-detections@v1
 seed: 0
 smoke: true
 track:

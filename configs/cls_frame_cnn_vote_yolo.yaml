@@ -5,7 +5,7 @@ run_id: 2026-12-02-mh-5-frame-cnn-vote-yolo
 stage: 5
 question: how often is a track right when the boxes come from YOLO instead of the labels?
 inputs:
-  - rftrace-raw@v2
+  - martahr/rftrace-raw@v2
   - martahr/rftrace-2026-12-02-mh-4-greedy-yolo@k1    # its data/tracks
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1       # the P1-7 frames
 seed: 0

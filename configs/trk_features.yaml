@@ -10,7 +10,7 @@ run_id: 2026-12-04-mh-4-features
 stage: 4
 question: does association by bandwidth, duration and period keep a link in fewer tracks than greedy?
 inputs:
-  - rftrace-detections@v2
+  - martahr/rftrace-detections@v2
 seed: 0
 smoke: false
 track:
