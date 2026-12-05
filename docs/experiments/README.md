@@ -45,9 +45,10 @@ when `status: done`.
 
 **Artifacts stay on Kaggle.** Weights and predictions are large, and the next stage's kernel reads
 them on Kaggle anyway. Downloading them to a laptop without a GPU gives nothing. Only
-`manifest.json` (a small receipt of the run) is pulled into `runs/<run_id>/`. Weights worth
-keeping are saved as a Kaggle *dataset* version, because kernel outputs can be overwritten by
-the next kernel version.
+`manifest.json` (a small receipt of the run) is pulled into `runs/<run_id>/`. Working weights
+stay in the kernel outputs that later kernels read. Frozen weights, the ones the journal, the
+paper or the UI quote, go to a GitHub Release `weights-<YYYY-MM-DD>` and are fetched with
+`scripts/pull_weights.py` ([workflow.md](../workflow.md) §4).
 
 **Executed notebooks are the exception.** For a notebook run, the executed notebook is
 committed as [notebooks/](notebooks/)`<run_id>.ipynb` with the entry, so its outputs and figures
