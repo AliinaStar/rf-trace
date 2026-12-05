@@ -8,7 +8,7 @@ burst is, and how long after the previous one it started. Steps follow `track.de
 which the contract keeps sorted by `t_start`, so step i is the detection of vote `det_idx` i.
 
 A track is read as consecutive `windows` of at most `max_len` steps; the LSTM's answer for the
-track is the mean of its answers over the windows.
+track is the mean of its answers over the windows, weighted by their lengths.
 """
 
 from collections.abc import Sequence

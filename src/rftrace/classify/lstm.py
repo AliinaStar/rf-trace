@@ -3,8 +3,9 @@
 A step is one detection: the frame CNN's feature of its crop next to `steps.step_geometry`. A
 track is read as consecutive windows of `max_len` steps (`steps.windows`); training treats every
 window as a sample labelled with its recording's model, and a track's answer is the mean softmax
-over its windows. Imports torch, so only the CLI imports this module (CI has no torch). Core
-functions take and return arrays and modules; saving the weights is the CLI's job.
+over its windows, each weighted by its length (a short last window counts for its few steps).
+Imports torch, so only the CLI imports this module (CI has no torch). Core functions take and
+return arrays and modules; saving the weights is the CLI's job.
 """
 
 from collections.abc import Sequence
@@ -65,7 +66,8 @@ def predict_tracks(
     batch_size: int,
     device: torch.device,
 ) -> np.ndarray:
-    """Mean softmax over each track's windows, float32 (n_tracks, n_classes)."""
+    """Mean softmax over each track's windows weighted by their lengths, float32
+    (n_tracks, n_classes): a 1-step last window does not weigh as much as a full one."""
     model.to(device)
     model.eval()
     n_classes = model.head.out_features
@@ -76,9 +78,9 @@ def predict_tracks(
     for start in range(0, len(wins), batch_size):
         x, lengths = _batch(wins[start : start + batch_size], device)
         probs = torch.softmax(model(x, lengths), dim=1).double().cpu().numpy()
-        np.add.at(sums, owner[start : start + batch_size], probs)
-    counts = np.bincount(owner, minlength=len(seqs)).astype(np.float64)
-    return (sums / counts[:, None]).astype(np.float32)
+        np.add.at(sums, owner[start : start + batch_size], probs * lengths.numpy()[:, None])
+    steps = np.bincount(owner, weights=[len(w) for w in wins], minlength=len(seqs))
+    return (sums / steps[:, None]).astype(np.float32)
 
 
 def train_lstm(

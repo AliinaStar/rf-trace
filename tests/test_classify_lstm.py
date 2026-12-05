@@ -16,7 +16,8 @@ def seqs(lengths, n_in=3, seed=0):
 
 
 @pytest.mark.parametrize("cell", ["lstm", "gru"])
-def test_a_track_answer_is_the_mean_over_its_windows(cell):
+def test_a_track_answer_is_the_mean_over_its_windows_weighted_by_length(cell):
+    """Review of #73: the 1-step last window counts for 1 step of 5, not for a third."""
     torch.manual_seed(0)
     model = lstm.TrackLstm(cell, 3, hidden=4, layers=1, n_classes=2)
     (track,) = seqs([5])
@@ -24,7 +25,9 @@ def test_a_track_answer_is_the_mean_over_its_windows(cell):
     parts = lstm.predict_tracks(
         model, [track[0:2], track[2:4], track[4:5]], max_len=2, batch_size=8, device=CPU
     )
-    np.testing.assert_allclose(probs[0], parts.mean(axis=0), atol=1e-6)
+    weighted = (2 * parts[0] + 2 * parts[1] + 1 * parts[2]) / 5
+    np.testing.assert_allclose(probs[0], weighted, atol=1e-6)
+    assert not np.allclose(probs[0], parts.mean(axis=0), atol=1e-6)
     assert probs.shape == (1, 2) and probs.sum() == pytest.approx(1.0)
 
 
