@@ -11,6 +11,9 @@ release's WEIGHTS.md and places it:
   results/). Files already in data/demo/ stay; the record's own files are overwritten.
 
 WEIGHTS.md is the source of truth for which files a release has and their hashes.
+`TAG` pins the release on purpose, so a commit always pulls the weights it was tested with:
+a new release changes it in the PR that moves to it (docs/workflow.md §4); `--tag` is for a
+one-off look at another release.
 Frozen weights only (docs/workflow.md §4); working weights stay in the kernel outputs.
 """
 
