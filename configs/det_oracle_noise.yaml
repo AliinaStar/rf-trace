@@ -1,0 +1,12 @@
+# Stage 3 of the oracle chain on noisy copies (#16, P2-4): labelled boxes cut to the frames of
+# the copies. Frames and raw/*.json (the copies' boxes) both come from the stage 2 noise kernel.
+#   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_oracle_noise.yaml
+run_id: 2026-12-04-mh-3-oracle-noise
+stage: 3
+question: does the oracle write detections for every noisy copy?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2   # frames + raw/*.json of the copies
+seed: 0
+smoke: false
+detect:
+  backend: oracle

@@ -1,0 +1,22 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-02-mh-4-greedy-yolo
+date: 2026-12-02
+who: mh
+stage: 4
+question: how does the greedy tracker do on YOLO detections instead of oracle boxes?
+commit: 60b2296f3d3fa37077f4819b181a3038f2042276
+config: configs/trk_greedy_yolo.yaml
+inputs:
+- martahr/rftrace-2026-12-02-mh-3-yolov8n-base@k1
+metrics:
+  idf1: null
+baseline: 2026-12-01-mh-4-greedy
+artifacts: kaggle:martahr/rftrace-2026-12-02-mh-4-greedy-yolo@v1
+status: done
+conclusion: >-
+  The P1-7 tracker settings on the YOLOv8n baseline detections (2026-12-02-mh-3-yolov8n-base):
+  98 records in 15 s. The stage 4 CLI writes no metric; scored with rftrace.evaluate (#58, #64)
+  on test: idf1 0.38 against 0.63 on oracle boxes (-25 pp), MOTA 0.07 (oracle 0.52). The
+  detector finds half the true pieces (recall 0.49, precision 0.73), and the missing and false
+  boxes break tracks further. Detections on Kaggle: kernel output @k1 of the YOLO run.

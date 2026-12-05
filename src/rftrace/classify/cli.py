@@ -2,12 +2,20 @@
 
     python -m rftrace.classify [run|train|predict|evaluate] --config <cfg> --data-dir <dir>
 
-`run` (the default, what the Kaggle stage kernel calls) = train -> predict -> evaluate.
+`run` (the default, what the Kaggle stage kernel calls) = train -> predict -> evaluate; with
+`classify.weights` in the config it skips training and predicts with those weights (e.g. a frame
+CNN trained by an earlier run, on data it has never seen: noisy copies, scenes).
 
-Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` and
-`<dir>/raw/<record_id>.json` (split, `labels.model`, `snr_db`); writes
+Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` (and
+`meta.json`) and `<dir>/raw/<record_id>.json` (split, labels, `snr_db`); writes
 `<dir>/results/<record_id>.json`. Weights go to `<run dir>/weights/frame_cnn.pt` (Kaggle:
-`RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle.
+`RFTRACE_RUN_DIR`, kept in the kernel output) or `runs/<run_id>/weights/` off Kaggle; `--weights`
+overrides both that and `classify.weights`.
+
+Truth: training learns each record's `labels.model` (one drone per training record). `evaluate`
+scores each track against its own matched boxes (D10, docs/contracts.md seam 4 -> 5), with
+`rftrace.evaluate.scores.scored_tracks`: so a scene with several drones (`labels.model` null)
+counts, and a track with no matched box is a false track, counted and not scored.
 """
 
 import argparse
@@ -30,11 +38,14 @@ from rftrace.contracts import (
     Track,
     TrackResult,
     frame_path,
+    read_frames_meta,
     read_raw_meta,
     read_results,
     read_tracks,
     write_results,
 )
+from rftrace.evaluate.scores import scored_tracks
+from rftrace.evaluate.truth import TruePiece, true_pieces
 from rftrace.runtime import SPLITS, diagnostics_dir, run_dir, write_metrics
 
 COMMANDS = ("run", "train", "predict", "evaluate")
@@ -71,7 +82,11 @@ def load_classes(subset: Path) -> list[str]:
         raise StageError(f"{subset}: cannot read the model list: {exc}") from exc
 
 
-def default_weights(cfg: RunConfig) -> Path:
+def default_weights(cfg: RunConfig, data_dir: Path) -> Path:
+    """`classify.weights` under the data dir if set, else where `train` saves them."""
+    assert cfg.classify is not None
+    if cfg.classify.weights is not None:
+        return data_dir / cfg.classify.weights
     root = run_dir() or Path("runs") / cfg.run_id
     return root / "weights" / WEIGHTS_FILE
 
@@ -224,6 +239,11 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
             f" the config says {cfg.classify.crop_size}"
         )
     classes = list(ckpt["classes"])
+    print(f"weights {weights}: run {ckpt.get('run_id')}, best epoch {ckpt.get('best_epoch')}")
+    diag = diagnostics_dir()
+    if diag is not None:  # which trained CNN made these results, for a run that did not train it
+        info = {k: ckpt.get(k) for k in ("run_id", "best_epoch", "arch", "crop_size", "classes")}
+        (diag / "weights.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     model = cnn.build_model(len(classes), pretrained=False)
     model.load_state_dict(ckpt["state_dict"])
     device = cnn.inference_device()
@@ -247,29 +267,45 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
     return written
 
 
+def record_truth(data_dir: Path, meta: RawMeta) -> list[TruePiece]:
+    """The labelled boxes of a record cut to its frames, as the oracle cuts them (D10)."""
+    path = data_dir / "frames" / meta.record_id / "meta.json"
+    if not path.exists():
+        raise StageError(f"{path} not found: the true boxes are cut to the frames it describes")
+    return true_pieces(meta, read_frames_meta(path))
+
+
 def evaluate(cfg: RunConfig, data_dir: Path, subset: Path, split: str) -> dict:
-    """Main metrics (also via write_metrics) and the diagnostics of one split."""
+    """Main metrics (also via write_metrics) and the diagnostics of one split; each track is
+    scored against its matched boxes (D10)."""
     classes = load_classes(subset)
     metas = record_metas(data_dir)
-    scored = []
+    scored: list[ScoredTrack] = []
+    false_tracks = 0
     for rid in records_of(metas, select_records(metas, cfg.smoke), split):
-        truth = metas[rid].labels.model
-        if truth is None:
-            print(f"skip {rid}: labels.model is null, no single truth to score against")
-            continue
         path = data_dir / "results" / f"{rid}.json"
         if not path.exists():
             raise StageError(f"{path} not found; run `predict` first")
-        scored += [ScoredTrack(rid, r, truth, metas[rid].snr_db) for r in read_results(path)]
+        tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
+        pieces = record_truth(data_dir, metas[rid])
+        try:
+            s, f = scored_tracks(rid, tracks, read_results(path), pieces, metas[rid].snr_db)
+        except ValueError as exc:
+            raise StageError(str(exc)) from exc
+        scored += s
+        false_tracks += f
     if not scored:
-        raise StageError(f"no scored tracks in split {split!r}")
+        raise StageError(f"no scored tracks in split {split!r} ({false_tracks} false tracks)")
     metrics = main_metrics(scored)
     print(json.dumps({"split": split, **metrics}, indent=2, default=str))
     write_metrics(metrics)
     diag = diagnostics_dir()
     if diag is not None:
         (diag / f"classify_{split}.json").write_text(
-            json.dumps({"split": split, **diagnostics(scored, classes)}, indent=2),
+            json.dumps(
+                {"split": split, **diagnostics(scored, classes), "false_tracks": false_tracks},
+                indent=2,
+            ),
             encoding="utf-8",
         )
     return metrics
@@ -286,7 +322,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("command", nargs="?", choices=COMMANDS, default="run")
     p.add_argument("--config", type=Path, required=True)
     p.add_argument("--data-dir", type=Path, required=True)
-    p.add_argument("--weights", type=Path, help="default: <run dir>/weights/" + WEIGHTS_FILE)
+    p.add_argument(
+        "--weights",
+        type=Path,
+        help=f"default: classify.weights under --data-dir, else <run dir>/weights/{WEIGHTS_FILE}",
+    )
     p.add_argument("--subset", type=Path, default=Path(DEFAULT_SUBSET), help="model list")
     p.add_argument("--split", choices=SPLITS, default="test", help="split to evaluate")
     return p.parse_args(argv)
@@ -296,8 +336,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         cfg = load_stage_config(args.config)
-        weights = args.weights or default_weights(cfg)
-        if args.command in ("run", "train"):
+        assert cfg.classify is not None
+        given = cfg.classify.weights is not None
+        if args.command == "train" and given:
+            raise StageError(
+                f"{args.config}: classify.weights is set, the config predicts with trained"
+                " weights; drop it to train"
+            )
+        weights = args.weights or default_weights(cfg, args.data_dir)
+        if args.command == "train" or (args.command == "run" and not given):
             train(cfg, args.data_dir, weights, args.subset)
         if args.command in ("run", "predict"):
             predict(cfg, args.data_dir, weights)

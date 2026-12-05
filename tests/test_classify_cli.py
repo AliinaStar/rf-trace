@@ -12,7 +12,8 @@ from PIL import Image
 
 from rftrace.classify import cli
 from rftrace.contracts import (
-    Detection,
+    Box,
+    FramesMeta,
     Labels,
     RawMeta,
     Track,
@@ -20,10 +21,13 @@ from rftrace.contracts import (
     Vote,
     frame_path,
     read_results,
+    read_tracks,
+    write_frames_meta,
     write_raw_meta,
     write_results,
     write_tracks,
 )
+from rftrace.detect.oracle import oracle_detections
 from rftrace.manifest import metric_problems
 
 H, W = 24, 32
@@ -57,9 +61,12 @@ classify:
 """
 
 
-def make_config(tmp_path: Path, backend="vote", smoke=False) -> Path:
+def make_config(tmp_path: Path, backend="vote", smoke=False, weights=None) -> Path:
     path = tmp_path / "cls.yaml"
-    path.write_text(CONFIG.format(backend=backend, smoke=str(smoke).lower()), encoding="utf-8")
+    text = CONFIG.format(backend=backend, smoke=str(smoke).lower())
+    if weights is not None:
+        text += f"  weights: {weights}\n"
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -69,58 +76,76 @@ def make_subset(tmp_path: Path) -> Path:
     return path
 
 
-def detection(rid: str, frame_idx: int, x: float) -> Detection:
-    t = frame_idx * 0.008
-    return Detection(
-        record_id=rid,
-        frame_idx=frame_idx,
-        t_start=t,
-        t_end=t + 0.002,
-        f_low=2.40e9 + x * 1e5,
-        f_high=2.41e9 + x * 1e5,
-        x=x,
-        y=4.0,
-        w=8.0,
-        h=12.0,
-        confidence=1.0,
-    )
+# Frame geometry: n_fft rows x (frame_duration * FS / hop) columns = H x W pixels.
+FS, FC = 1e8, 2.45e9
+HOP = 31250
+COL = HOP / FS  # s per pixel column
+STEP = 0.008  # s between frame starts (10 ms frames, 2 ms overlap)
+TRACK_X = (2.0, 18.0)  # left pixel of each track's box in every frame; y 4, 8 x 12 px
 
 
-def make_data(root: Path, n_frames: int = 3) -> Path:
-    """raw/*.json, frames/<rid>/*.png and tracks/*.json: two tracks of n_frames boxes each.
+def frames_meta(n_frames: int) -> FramesMeta:
+    return FramesMeta(
+        n_fft=H, hop_length=HOP, window="hann", scale="dB", vmin=-100.0, vmax=-40.0,
+        freq_min=FC - FS / 2, freq_max=FC + FS / 2, frame_duration=0.010, frame_overlap=0.002,
+        n_frames=n_frames,
+    )  # fmt: skip
 
-    Model A draws bright boxes, model B striped ones, so a CNN could tell them apart.
+
+def true_box(frame_idx: int, x: float, model: str, track: int) -> Box:
+    """The labelled box the oracle cuts to pixels x..x+8, rows 4..16 of frame `frame_idx`."""
+    t = frame_idx * STEP + x * COL
+    f_high = FC + FS / 2 - 4 / H * FS
+    return Box(
+        t_start=t, t_end=t + 8 * COL, f_low=f_high - 12 / H * FS, f_high=f_high, model=model,
+        source_record=f"src-{track}", gt_track_id=0,
+    )  # fmt: skip
+
+
+def make_data(
+    root: Path, n_frames: int = 3, models: dict[str, tuple[str, str]] | None = None
+) -> Path:
+    """raw/*.json (labels + boxes), frames/<rid>/*.png + meta.json and tracks/*.json: two
+    tracks of n_frames boxes each, cut from the boxes by the oracle (so they match them).
+
+    Model A draws bright boxes, model B striped ones, so a CNN could tell them apart. `models`
+    gives a record one model per track (a 2-drone scene: `labels.model` null).
     """
     rng = np.random.default_rng(0)
     for rid, (split, model, snr) in RECORDS.items():
-        (root / "raw").mkdir(parents=True, exist_ok=True)
-        write_raw_meta(
-            root / "raw" / f"{rid}.json",
-            RawMeta(
-                record_id=rid,
-                source="rfuav",
-                receiver="usrp",
-                sample_rate=1e8,
-                center_freq=2.45e9,
-                duration=1.0,
-                snr_db=snr,
-                session_id=rid,
-                split=split,
-                labels=Labels(model=model),
-            ),
+        per_track = (models or {}).get(rid, (model, model))
+        boxes = [
+            true_box(i, x, per_track[k], k) for k, x in enumerate(TRACK_X) for i in range(n_frames)
+        ]
+        raw = RawMeta(
+            record_id=rid,
+            source="rfuav",
+            receiver="usrp",
+            sample_rate=FS,
+            center_freq=FC,
+            duration=1.0,
+            snr_db=snr,
+            session_id=rid,
+            split=split,
+            labels=Labels(model=model if len(set(per_track)) == 1 else None, boxes=boxes),
         )
+        (root / "raw").mkdir(parents=True, exist_ok=True)
+        write_raw_meta(root / "raw" / f"{rid}.json", raw)
+        meta = frames_meta(n_frames)
+        dets = oracle_detections(raw, meta)
         tracks = []
-        for track_id, x in enumerate((2.0, 18.0)):
-            dets = [detection(rid, i, x) for i in range(n_frames)]
+        for track_id, x in enumerate(TRACK_X):
+            own = [d for d in dets if abs(d.x - x) < 0.5 and abs(d.w - 8) < 0.5]
+            assert len(own) == n_frames
             tracks.append(
                 Track(
                     track_id=track_id,
                     record_id=rid,
-                    t_start=dets[0].t_start,
-                    t_end=dets[-1].t_end,
+                    t_start=own[0].t_start,
+                    t_end=own[-1].t_end,
                     n_frames=n_frames,
                     gaps=0,
-                    detections=dets,
+                    detections=own,
                 )
             )
         for i in range(n_frames):
@@ -131,6 +156,7 @@ def make_data(root: Path, n_frames: int = 3) -> Path:
             path = frame_path(root / "frames", rid, i)
             path.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(frame, mode="L").save(path)
+        write_frames_meta(root / "frames" / rid / "meta.json", meta)
         (root / "tracks").mkdir(parents=True, exist_ok=True)
         write_tracks(root / "tracks" / f"{rid}.json", tracks)
     return root
@@ -158,18 +184,12 @@ def test_lstm_backend_is_refused(tmp_path, capsys):
     assert "lstm is not implemented in P1" in capsys.readouterr().err
 
 
-def test_evaluate_without_torch(tmp_path, monkeypatch):
-    """Hand-written results: metrics, metric names and diagnostics files."""
-    data = make_data(tmp_path / "data")
-    run = tmp_path / "run"
-    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
-    (data / "results").mkdir()
-    for rid, (_, model, _) in RECORDS.items():
-        wrong = "B" if model == "A" else "A"
-        # track 0: 2 of 3 votes right (track right); track 1: all wrong
-        preds = [[model, model, wrong], [wrong, wrong, wrong]]
+def hand_results(data: Path, preds: dict[str, list[list[str]]]) -> None:
+    """results/<rid>.json with these per-detection predictions, one list per track."""
+    (data / "results").mkdir(exist_ok=True)
+    for rid, per_track in preds.items():
         results = []
-        for track_id, p in enumerate(preds):
+        for track_id, p in enumerate(per_track):
             votes = [
                 Vote(det_idx=i, frame_idx=i, type_pred=m, type_conf=0.9) for i, m in enumerate(p)
             ]
@@ -178,6 +198,19 @@ def test_evaluate_without_torch(tmp_path, monkeypatch):
                 TrackResult(track_id=track_id, type_pred=top, type_conf=0.5, votes=votes)
             )
         write_results(data / "results" / f"{rid}.json", results)
+
+
+def test_evaluate_without_torch(tmp_path, monkeypatch):
+    """Hand-written results: metrics, metric names and diagnostics files."""
+    data = make_data(tmp_path / "data")
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    preds = {}
+    for rid, (_, model, _) in RECORDS.items():
+        wrong = "B" if model == "A" else "A"
+        # track 0: 2 of 3 votes right (track right); track 1: all wrong
+        preds[rid] = [[model, model, wrong], [wrong, wrong, wrong]]
+    hand_results(data, preds)
 
     assert cli.main(args(tmp_path, data, "evaluate")) == 0
     metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
@@ -189,6 +222,53 @@ def test_evaluate_without_torch(tmp_path, monkeypatch):
     diag = json.loads((run / "diagnostics" / "classify_test.json").read_text(encoding="utf-8"))
     assert diag["vote"]["labels"] == ["A", "B"] and diag["n_records"] == 2
     assert {"confusion", "accuracy_per_class", "macro_f1"} <= set(diag["frame"])
+
+
+def test_a_record_with_two_drones_scores_each_track_by_its_own_boxes(tmp_path, monkeypatch):
+    """D10: a 2-drone scene has `labels.model` null; each track takes its matched boxes' model."""
+    data = make_data(tmp_path / "data", models={"a-test": ("A", "B")})
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    hand_results(data, {"a-test": [["A"] * 3, ["B"] * 3], "b-test": [["B"] * 3, ["A"] * 3]})
+    assert cli.main(args(tmp_path, data, "evaluate")) == 0
+    metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["acc_vote_by_snr"] == {"1": 1.0}  # both a-test tracks right, by their own box
+    assert metrics["acc_vote"] == pytest.approx(3 / 4)  # b-test track 1 is wrong
+    diag = json.loads((run / "diagnostics" / "classify_test.json").read_text(encoding="utf-8"))
+    assert diag["n_records"] == 2 and diag["false_tracks"] == 0
+
+
+def test_a_track_with_no_true_box_is_a_false_track(tmp_path, monkeypatch):
+    data = make_data(tmp_path / "data")
+    path = data / "tracks" / "b-test.json"
+    tracks = read_tracks(path)
+    ghost = [d.model_copy(update={"x": 10.0}) for d in tracks[0].detections]  # between the boxes
+    write_tracks(path, [*tracks, tracks[0].model_copy(update={"track_id": 2, "detections": ghost})])
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    hand_results(data, {"a-test": [["A"] * 3] * 2, "b-test": [["B"] * 3] * 2 + [["A"] * 3]})
+    assert cli.main(args(tmp_path, data, "evaluate")) == 0
+    assert json.loads((run / "metrics.json").read_text(encoding="utf-8"))["acc_vote"] == 1.0
+    diag = json.loads((run / "diagnostics" / "classify_test.json").read_text(encoding="utf-8"))
+    assert diag["false_tracks"] == 1
+
+
+def test_stage_5_scores_as_the_evaluation_script(tmp_path, monkeypatch):
+    """The kernel's numbers and `python -m rftrace.evaluate --stage 5` agree (P2-4)."""
+    from rftrace.evaluate.__main__ import main as evaluate_main
+
+    data = make_data(tmp_path / "data", models={"a-test": ("A", "B")})
+    hand_results(data, {"a-test": [["A", "B", "A"], ["B"] * 3], "b-test": [["B"] * 3, ["A"] * 3]})
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    assert cli.main(args(tmp_path, data, "evaluate")) == 0
+    ours = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    monkeypatch.delenv("RFTRACE_RUN_DIR")
+    out = tmp_path / "eval"
+    argv = ["--stage", "5", "--data-dir", str(data), "--subset", str(make_subset(tmp_path))]
+    assert evaluate_main([*argv, "--out", str(out)]) == 0
+    theirs = json.loads((out / "metrics_stage5_test.json").read_text(encoding="utf-8"))
+    assert ours == theirs
 
 
 def test_evaluate_needs_results(tmp_path, capsys):
@@ -276,3 +356,41 @@ def test_training_is_seeded(tmp_path, monkeypatch):
         assert cli.main(argv) == 0
         states.append(torch.load(tmp_path / name / "cnn.pt", weights_only=True)["state_dict"])
     assert all(torch.equal(states[0][k], states[1][k]) for k in states[0])
+
+
+def test_run_with_weights_in_the_config_predicts_without_training(tmp_path, monkeypatch, capsys):
+    """`classify.weights`: an earlier run's CNN, under the data dir, scores new data untrained."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    data = make_data(tmp_path / "data")
+    trained = tmp_path / "w" / "cnn.pt"
+    assert cli.main(args(tmp_path, data, "train")) == 0
+    (data / "weights").mkdir()
+    (data / "weights" / "frame_cnn.pt").write_bytes(trained.read_bytes())
+    trained.unlink()
+
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    monkeypatch.setattr(cli, "train", lambda *a: pytest.fail("trained despite classify.weights"))
+    cfg = make_config(tmp_path, weights="weights/frame_cnn.pt")
+    argv = ["--config", str(cfg), "--data-dir", str(data), "--subset", str(make_subset(tmp_path))]
+    assert cli.main(argv) == 0
+    assert all((data / "results" / f"{rid}.json").exists() for rid in RECORDS)
+    assert "acc_vote" in json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    info = json.loads((run / "diagnostics" / "weights.json").read_text(encoding="utf-8"))
+    assert info["run_id"] == "2026-11-15-as-5-cls-test" and info["classes"] == ["A", "B"]
+    assert not (run / "weights").exists() and torch is not None
+
+    assert cli.main(["train", *argv]) == 1  # a predict-only config is never trained
+    assert "classify.weights is set" in capsys.readouterr().err
+
+
+def test_missing_config_weights_are_an_error(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("torch")
+    data = make_data(tmp_path / "data")
+    cfg = make_config(tmp_path, weights="weights/frame_cnn.pt")
+    argv = ["--config", str(cfg), "--data-dir", str(data), "--subset", str(make_subset(tmp_path))]
+    assert cli.main(argv) == 1
+    assert "frame_cnn.pt not found" in capsys.readouterr().err

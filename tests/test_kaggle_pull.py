@@ -97,7 +97,7 @@ def test_written_entry_reads_back_and_is_never_overwritten(tmp_path):
 
 def test_download_never_returns_a_stale_manifest(tmp_path, monkeypatch):
     (tmp_path / "manifest.json").write_text(manifest().model_dump_json(), encoding="utf-8")
-    monkeypatch.setattr(kaggle_pull.subprocess, "run", lambda *a, **k: None)  # output has none
+    monkeypatch.setattr(kaggle_pull, "kernel_output", lambda *a, **k: [])  # output has none
     assert kaggle_pull.download_manifest("k", tmp_path) is None
 
 

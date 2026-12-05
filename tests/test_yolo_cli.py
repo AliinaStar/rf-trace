@@ -342,6 +342,36 @@ def test_cli_reports_a_stage_error(tmp_path, fake_yolo):
         main(["predict", *args, "--weights", str(tmp_path / "none.pt")])
 
 
+def write_trained_config(tmp_path: Path) -> Path:
+    path = write_config(tmp_path)
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    cfg["detect"]["yolo"]["trained"] = "weights/yolo.pt"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    return path
+
+
+def test_cli_run_with_trained_weights_predicts_without_training(tmp_path, fake_yolo):
+    data = tmp_path / "data"
+    write_data(data)
+    (data / "weights").mkdir()
+    (data / "weights" / "yolo.pt").write_bytes(b"trained")  # an earlier run's, in the inputs
+    fake_yolo.truth = oracle_truth(data)
+    assert main(["--config", str(write_trained_config(tmp_path)), "--data-dir", str(data)]) == 0
+    kinds = [c[0] for c in fake_yolo.calls]
+    assert "train" not in kinds
+    assert kinds.index("predict") < kinds.index("val")
+    assert ("init", str(data / "weights" / "yolo.pt")) in fake_yolo.calls
+    assert sorted(p.name for p in (data / "detections").glob("*.csv"))
+
+
+def test_cli_train_refuses_a_config_with_trained_weights(tmp_path, fake_yolo):
+    write_data(tmp_path / "data")
+    args = ["--config", str(write_trained_config(tmp_path)), "--data-dir", str(tmp_path / "data")]
+    with pytest.raises(SystemExit, match="trained is set"):
+        main(["train", *args])
+    assert not fake_yolo.calls
+
+
 def test_training_refuses_cpu(monkeypatch):
     torch = pytest.importorskip("torch")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)

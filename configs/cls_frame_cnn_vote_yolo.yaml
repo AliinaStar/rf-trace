@@ -1,0 +1,21 @@
+# Stage 5 on the YOLO chain (P2-4 e2e, #16): the P1-7 settings (configs/cls_frame_cnn_vote.yaml)
+# on the tracks built from the YOLOv8n detections. The CNN is trained again, on crops of those
+# boxes; each crop is labelled with its recording's model, as in P1-7.
+run_id: 2026-12-02-mh-5-frame-cnn-vote-yolo
+stage: 5
+question: how often is a track right when the boxes come from YOLO instead of the labels?
+inputs:
+  - rftrace-raw@v2
+  - martahr/rftrace-2026-12-02-mh-4-greedy-yolo@k1    # its data/tracks
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1       # the P1-7 frames
+seed: 0
+smoke: false
+classify:
+  backend: vote
+  crop_size: 64      # px
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001

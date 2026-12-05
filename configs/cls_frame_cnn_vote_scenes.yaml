@@ -1,0 +1,27 @@
+# Stage 5 of the oracle chain on scenes v0 (P2-2, #14, D8, D12): the P1-7 frame CNN
+# (2026-12-01-mh-5-frame-cnn-vote, trained on RFUAV train records; a test scene mixes test
+# records only, so nothing leaks) predicts on the scenes' tracks. Each track is scored against
+# its matched boxes (D10), so scenes with 2-3 drones count; acc_frame and acc_vote by snr_db give
+# the scene levels 0 and 10 dB (nominal, D12). Predict only: classify.weights is set, so `run`
+# skips training; the cnn block must match the weights.
+#   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_scenes.yaml
+run_id: 2026-12-04-mh-5-cnn-vote-scenes
+stage: 5
+question: does voting over a track beat one box on scenes with 1-3 drones, at 0 and 10 dB?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-scenes@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: vote
+  crop_size: 64      # px, as the weights were trained
+  weights: weights/frame_cnn.pt
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001

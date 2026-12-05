@@ -19,6 +19,10 @@ A stage that reads raw IQ (`needs_iq`, D11: stage 2, stage 6 cnn1d, the scene ge
 archives are still to come, RFTRACE_IQ_PENDING) and deletes the IQ before the next one. The scene
 generator (`plans_from_meta`) also needs the rftrace-raw input: it plans every scene from
 raw/*.json first.
+
+A stage other than the generator that gets a scenes dataset (`rftrace-scenes[-<suffix>]@v<N>`)
+reads its raw/ as data/raw: the scenes are recordings in the raw format, IQ included, so a
+`needs_iq` stage then takes no --raw-config.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ SRC_DATASET = "rftrace-src"  # <user>/rftrace-src: the rftrace wheel of the comm
 SRC_WAIT_S = 600  # how long to wait for a new rftrace-src version to be ready
 SRC_POLL_S = 10  # seconds between two checks of it
 IQ_DIR = "_iq"  # repo-relative folder of the per-archive stage 1 configs inside the kernel
+SCENES = "scenes"  # the generator's stage code and data folder; its raw/ is read as data/raw
 
 
 def kernel_slug(run_id: str) -> str:
@@ -73,14 +78,18 @@ def data_folder(slug: str) -> str:
     return name
 
 
-def mounts(inputs: list[str], user: str) -> list[dict]:
+def mounts(inputs: list[str], user: str, stage: str | None = None) -> list[dict]:
     """Kaggle inputs, datasets first: `[owner/]name@v<N>` and kernel outputs `[owner/]slug@k<N>`,
     owner defaulting to the user.
 
-    Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there. A kernel
+    Dataset `rftrace-<folder>` holds the files of data/<folder>/ and is linked there
+    (`src_folder` is the folder it holds, `sub` a folder inside it to link instead of all of
+    it). For any `stage` but the generator a scenes dataset is linked as data/raw: its `raw/`
+    holds the scenes in the raw format (see `SCENES`). A kernel
     output (too big to pass through a laptop, e.g. the frames of the whole subset) gives every
-    `data/<folder>/` it has that no dataset gave. Inputs with another version (e.g.
-    `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
+    `data/<folder>/` it has that no dataset gave, except the stage's own output folder, and its
+    `weights/` as `data/weights/` (trained weights, e.g. stage 5 `classify.weights`). Inputs with
+    another version (e.g. `kitofrank/RFUAV@<revision>`, Hugging Face) are read by the stage itself.
     """
     datasets, kernels = [], []
     for spec in inputs:
@@ -94,10 +103,16 @@ def mounts(inputs: list[str], user: str) -> list[dict]:
         if not match:
             continue
         handle = f"{owner or user}/{slug}/versions/{match[1]}"
-        folder = data_folder(slug)
+        src_folder = data_folder(slug)
+        folder, sub = src_folder, ""
+        if src_folder == SCENES and stage is not None and stage != SCENES:
+            folder, sub = "raw", "raw"
         if any(m["folder"] == folder for m in datasets):
             raise ValueError(f"two inputs for data/{folder}: {spec} and an earlier one")
-        datasets.append({"kind": "dataset", "handle": handle, "name": name, "folder": folder})
+        datasets.append(
+            {"kind": "dataset", "handle": handle, "name": name, "folder": folder,
+             "src_folder": src_folder, "sub": sub}
+        )  # fmt: skip
     return datasets + kernels
 
 
@@ -184,15 +199,29 @@ def iq_steps(
 def raw_plan(
     root: Path, stage: str, cfg: RunConfig, raw_config: str | None, user: str
 ) -> list[dict]:
-    """The IQ steps of a stage that reads IQ (empty for the others); ValueError if not runnable."""
+    """The IQ steps of a stage that reads IQ (empty for the others); ValueError if not runnable.
+
+    A scenes dataset input (`mounts`) holds its IQ, so such a stage reads it and rebuilds none.
+    """
     if not stage_cli(stage, cfg).needs_iq:
         if raw_config:
             raise ValueError(f"stage {stage} reads no raw IQ; drop --raw-config")
         return []
+    scenes = [m["name"] for m in mounts(cfg.inputs, user, stage) if m.get("src_folder") == SCENES]
+    if scenes and stage != SCENES:
+        if raw_config:
+            raise ValueError(f"{scenes[0]} already holds the IQ of the scenes; drop --raw-config")
+        if cfg.stft and cfg.stft.noise:
+            raise ValueError(
+                "stft.noise on scenes: they carry their own noise level (D12), and the noisy "
+                "copies would write into the read-only scenes input"
+            )
+        return []
     if not raw_config:
         raise ValueError(
             f"stage {stage} reads raw IQ, which no dataset keeps (D11): pass --raw-config "
-            "configs/<read>.yaml, the stage 1 config that rebuilds it"
+            "configs/<read>.yaml, the stage 1 config that rebuilds it, or read scenes from an "
+            "rftrace-scenes dataset input"
         )
     raw_cfg = load_config(root / raw_config)
     if raw_cfg.stage != "1":
@@ -200,7 +229,7 @@ def raw_plan(
     missing = [spec for spec in raw_cfg.inputs if spec not in cfg.inputs]
     if missing:
         raise ValueError(f"inputs must list {missing}: the kernel rebuilds the IQ from them")
-    raw_input = any(m["folder"] == "raw" for m in mounts(cfg.inputs, user))
+    raw_input = any(m["folder"] == "raw" for m in mounts(cfg.inputs, user, stage))
     if STAGES[stage].plans_from_meta and not raw_input:
         raise ValueError(
             f"stage {stage} plans from data/raw/*.json before any IQ comes: add the rftrace-raw "
@@ -238,7 +267,7 @@ def build(
     }
     files["pyproject.toml"] = (root / "pyproject.toml").read_text(encoding="utf-8")
     slug = kernel_slug(cfg.run_id)
-    kernel_mounts = mounts(cfg.inputs, user)
+    kernel_mounts = mounts(cfg.inputs, user, stage)
     script = render(
         "stage.py.j2",
         run_id=cfg.run_id,

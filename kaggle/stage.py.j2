@@ -12,6 +12,9 @@ archive's data/raw/*.npy and .json in /tmp/data, the stage runs (IQ_PENDING_ENV 
 to come), the .npy is deleted; the output also keeps diagnostics/iq_cache.csv (time and disk
 per archive) and, unless the stage planned from the rftrace-raw input, data/raw/*.json.
 data/<out folder> is written straight into /kaggle/working (a symlink) when no input gives it.
+A kernel output input gives its data/<folder>/ that no dataset gave, never data/<out folder>,
+and its weights/ as /tmp/data/weights (stage 5 `classify.weights`). A scenes dataset gives its
+raw/ as /tmp/data/raw (any stage but the generator): the stage reads the scenes as its records.
 The kernel fails (non-zero exit) when the stage fails, so its Kaggle status says so.
 """
 
@@ -40,7 +43,9 @@ REPO_URL = {{ repo_url | py }}  # github.com/<owner>/<repo>, the source of COMMI
 SRC_DATASET = {{ src_dataset | py }}  # <user>/rftrace-src: the rftrace wheel of COMMIT
 OUT_FOLDER = {{ out_folder | py }}  # data/<OUT_FOLDER> is the stage's output, kept
 INPUTS = {{ inputs | py }}  # config inputs, `name@version`, written to the manifest as given
-MOUNTS = {{ mounts | py }}  # Kaggle datasets: handle (owner/slug/versions/N), name, data folder
+# Kaggle inputs: handle (owner/slug/versions/N), name, data folder; a dataset also has the
+# folder it holds (src_folder) and a folder inside it to link instead of all of it (sub).
+MOUNTS = {{ mounts | py }}
 FILES = {{ files | py }}  # repo-relative path -> text (configs/, pyproject.toml)
 # Raw IQ rebuilt per archive (D11): RAW_CONFIG is the stage 1 config it comes from, IQ_MODULE
 # stage 1's CLI; each step has the archive, its records and its own stage 1 config and subset
@@ -155,12 +160,23 @@ def writable(folder: str) -> bool:
 
 for mount in MOUNTS:  # datasets first, so a folder a dataset gives wins over a kernel output's
     if mount["kind"] == "kernel":
-        data = fetch(mount) / "data"
-        for sub in sorted(data.iterdir()) if data.is_dir() else []:
-            if sub.is_dir() and not (DATA / sub.name).exists():
+        root = fetch(mount)
+        data = root / "data"
+        # Never the stage's own output folder: a kernel output read for its weights or inputs
+        # (e.g. stage 5 weights, whose data/results is another run's) must not seed this run's.
+        subs = sorted(data.iterdir()) if data.is_dir() else []
+        for sub in subs:
+            if sub.is_dir() and sub.name != OUT_FOLDER and not (DATA / sub.name).exists():
                 link(sub, DATA / sub.name, writable=writable(sub.name))
+        # Trained weights (stage 5 `classify.weights`): <kernel output>/weights -> DATA/weights.
+        if (root / "weights").is_dir() and not (DATA / "weights").exists():
+            link(root / "weights", DATA / "weights", writable=False)
         continue
-    src = folder_in(fetch(mount), mount["folder"])
+    src = folder_in(fetch(mount), mount["src_folder"])
+    if mount["sub"]:  # a scenes dataset read as data/raw: its raw/
+        src = src / mount["sub"]
+        if not src.is_dir():
+            raise SystemExit(f"input {mount['handle']}: no {mount['sub']}/ folder in it")
     link(src, DATA / mount["folder"], writable=writable(mount["folder"]))
 
 # The stage writes its output straight into OUT, so a big output (16 GB of scenes) is not on

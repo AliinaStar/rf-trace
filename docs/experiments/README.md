@@ -23,7 +23,7 @@ for the same reason.
 | `question` | one plain line: what this run checks | the human description of the run |
 | `commit` | git SHA the Kaggle kernel installed | the exact code |
 | `config` | path to the YAML with every setting (STFT size, backend, learning rate…) | the exact settings |
-| `raw_config` | only for a stage that reads raw IQ: the stage 1 config its kernel rebuilt the IQ with (subset, threshold); written by `kaggle_pull.py` | the raw IQ is in no dataset (roadmap D11), so this names how it was made |
+| `raw_config` | only for a stage that reads raw IQ: the stage 1 config its kernel rebuilt the IQ with (subset, threshold); written by `kaggle_pull.py`; absent when the IQ came from a scenes dataset input | the raw IQ is in no dataset (roadmap D11), so this names how it was made |
 | `inputs` | exact data versions read, e.g. `rftrace-frames@v3` | the exact data. "RFUAV test" does not say which STFT made the frames; `@v3` does |
 | `metrics` | numbers, with names from the table below | |
 | `baseline` | `run_id` this run is compared against | without it a number means nothing |
@@ -78,8 +78,11 @@ per-SNR split, and a plot over SNR. `--stage e2e` gives `acc_e2e`: each true dro
 track the IDF1 assignment pairs it with, and counts as right when that track's stage 5 answer is
 its model (a drone no track found counts as wrong); with `--reference-dir <oracle chain>` it also
 writes the e2e diagnostic "accuracy lost at each stage" (detection recall and precision, `idf1`,
-`acc_vote`, `acc_e2e`: reference, model, and the difference). Not yet: adding noise where a
-dataset has no SNR level.
+`acc_vote`, `acc_e2e`: reference, model, and the difference). Where a dataset has no SNR level
+(or too few), stage 2 with `stft.noise` writes noisy copies of its records at known levels
+(configs/README.md); the chain then runs on those copies and the same script splits them per
+level. A copy's level is nominal **(D12)**, not on RFUAV's own scale, so copies are scored apart
+from the original records.
 
 | name | stage | the question it answers | how it is computed | good is |
 |---|---|---|---|---|

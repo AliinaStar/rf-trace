@@ -1,0 +1,14 @@
+# Stage 4 on the YOLO detections (P2-4 e2e, #16): the P1-7 tracker settings (configs/trk_greedy.yaml)
+# on the detections of the YOLOv8n baseline run, so the e2e evaluation can compare the YOLO chain
+# with the oracle chain stage by stage.
+run_id: 2026-12-02-mh-4-greedy-yolo
+stage: 4
+question: how does the greedy tracker do on YOLO detections instead of oracle boxes?
+inputs:
+  - martahr/rftrace-2026-12-02-mh-3-yolov8n-base@k1   # its data/detections
+seed: 0
+smoke: false
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames

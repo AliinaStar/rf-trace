@@ -1,0 +1,12 @@
+# Smoke run of configs/det_oracle_noise.yaml (same settings) on the noise smoke chain: a handful of
+# the five copies of the smoke test record.
+#   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_oracle_noise_smoke.yaml
+run_id: 2026-12-04-mh-3-oracle-noise-smoke
+stage: 3
+question: does the oracle write detections for every noisy copy?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise-smoke@k1   # frames + raw/*.json of the copies
+seed: 0
+smoke: true
+detect:
+  backend: oracle
