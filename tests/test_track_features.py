@@ -85,6 +85,47 @@ def test_bursts_of_one_frame_join_the_track_an_earlier_burst_started():
     assert [d.frame_idx for d in t.detections] == [0, 0, 0, 0]
 
 
+FRAME_SPAN = 0.010  # s one frame shows: frames overlap by FRAME_SPAN - FRAME_STEP = 2 ms
+
+
+def cut(bursts: list[Detection]) -> list[Detection]:
+    """The bursts as the oracle cuts them (rftrace.detect.oracle): one piece per overlapping
+    frame it shows in, so a burst inside an overlap is in two frames with the same start, and a
+    burst across a frame edge is two pieces that overlap in time."""
+    out = []
+    for b in bursts:
+        first = max(0, int((b.t_start - FRAME_SPAN) // FRAME_STEP))
+        for k in range(first, int(b.t_end // FRAME_STEP) + 1):
+            t0 = k * FRAME_STEP
+            t_start, t_end = max(b.t_start, t0), min(b.t_end, t0 + FRAME_SPAN)
+            if t_end - t_start > 1e-5:  # about a pixel column
+                piece = {"frame_idx": k, "t_start": t_start, "t_end": t_end}
+                out.append(b.model_copy(update=piece))
+    return out
+
+
+@pytest.mark.parametrize(
+    ("dur", "period"),
+    [(3e-3, 5e-3), (5e-4, 2.5e-3), (1e-3, 7e-3)],  # like H16; like MINI4 video; sparse
+)
+def test_a_fixed_channel_link_in_overlapping_frames_stays_one_track(dur, period):
+    """Review of #74: a copy of a burst in the next frame has dt ~ 0, which the period term
+    used to price above max_cost, so the link split."""
+    dets = cut([det(i * period + 1e-4, 2.44e9, 10e6, dur) for i in range(40)])
+    assert len(dets) > 40  # some bursts are in two frames
+    (t,) = features.track(dets, FEATURES)
+    assert len(t.detections) == len(dets)
+    shuffled = list(dets)
+    np.random.default_rng(2).shuffle(shuffled)
+    assert features.track(shuffled, FEATURES) == [t]
+
+
+def test_a_hopper_next_to_video_in_overlapping_frames_stays_two_tracks():
+    links = [cut(hopper(60)), cut(video(15))]
+    tracks = features.track([d for link in links for d in link], FEATURES)
+    assert sorted(len(t.detections) for t in tracks) == sorted(len(link) for link in links)
+
+
 def test_a_track_closes_after_max_gap_missed_frames():
     dets = [det(0.0, 2.44e9, 1e6, 4e-4), det(5 * FRAME_STEP, 2.44e9, 1e6, 4e-4)]  # 4 frames missed
     assert len(features.track(dets, FEATURES)) == 2
@@ -101,6 +142,14 @@ def test_the_period_counts_only_once_a_track_has_three_detections():
     three = hopper(3, period=0.002)
     late3 = det(three[-1].t_start + 0.02, 2.44e9, 1e6, 4e-4)
     assert features.cost(late3, three, cfg.max_df, cfg) == pytest.approx(0.5 * np.log(10))
+
+
+def test_a_piece_of_the_last_burst_costs_nothing_and_starts_no_period():
+    recent = cut([det(0.0081 + i * 0.002, 2.44e9, 1e6, 4e-4) for i in range(3)])[:3]
+    copy = recent[-1].model_copy(update={"frame_idx": recent[-1].frame_idx + 1})
+    assert features.cost(copy, recent, FEATURES.max_df, FEATURES) == 0.0
+    cut_short = copy.model_copy(update={"t_end": copy.t_start + 1e-4})  # duration not priced
+    assert features.cost(cut_short, recent, FEATURES.max_df, FEATURES) == 0.0
 
 
 def test_a_jump_costs_at_most_w_freq():
