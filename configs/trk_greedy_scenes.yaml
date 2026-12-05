@@ -1,0 +1,14 @@
+# Stage 4 of the oracle chain on scenes v0 (P2-2, #14): greedy tracker with the settings of
+# trk_greedy.yaml (P1-7). It is also the greedy side of the tracker comparison on scenes (#17).
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy_scenes.yaml
+run_id: 2026-12-04-mh-4-greedy-scenes
+stage: 4
+question: does the greedy tracker write tracks for every scene?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections
+seed: 0
+smoke: false
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames

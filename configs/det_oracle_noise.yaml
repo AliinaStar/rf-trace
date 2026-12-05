@@ -5,7 +5,7 @@ run_id: 2026-12-04-mh-3-oracle-noise
 stage: 3
 question: does the oracle write detections for every noisy copy?
 inputs:
-  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k1   # frames + raw/*.json of the copies
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2   # frames + raw/*.json of the copies
 seed: 0
 smoke: false
 detect:

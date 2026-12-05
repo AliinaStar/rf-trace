@@ -1,0 +1,51 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-5-frame-cnn-vote-noise
+date: 2026-12-04
+who: mh
+stage: 5
+question: how does the P1-7 classifier's accuracy fall with the SNR of noisy test
+  copies?
+commit: 3df1324b9e1903c869177bc07d8d340bdaccd0a7
+config: configs/cls_frame_cnn_vote_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2
+- martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1
+metrics:
+  acc_frame: 0.2940955675957961
+  acc_vote: 0.31712158808933
+  gain_pp: 2.302602049353392
+  acc_frame_by_snr:
+    -10: 0.14702330439323716
+    -5: 0.2776780468699001
+    0: 0.3140544421959658
+    5: 0.35677916313075264
+    10: 0.3749428813891246
+  acc_vote_by_snr:
+    -10: 0.017369727047146403
+    -5: 0.19106699751861042
+    0: 0.2630272952853598
+    5: 0.5260545905707196
+    10: 0.5880893300248139
+  gain_pp_by_snr:
+    -10: -12.965357734609077
+    -5: -8.661104935128968
+    0: -5.1027146910606005
+    5: 16.927542743996693
+    10: 21.314644863568926
+baseline: 2026-12-01-mh-5-frame-cnn-vote
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-5-frame-cnn-vote-noise@v2
+status: done
+conclusion: >-
+  The P1-7 classifier (trained on the clean recordings) falls apart under added noise, even at
+  the mildest level. acc_vote 0.59 at 10 dB, 0.53 at 5, 0.26 at 0, 0.19 at -5 and 0.02 at
+  -10 dB, against 0.83 on the clean test records; acc_frame 0.37 to 0.15 (clean 0.71). Voting
+  helps from 5 dB up (gain_pp +17 to +21) and hurts below 0 dB (-5 to -13), where the frames
+  are wrong in the same direction. acc_vote is not above 0.9 at any level, nor on the clean
+  records, so this run gives no X for R1 (D8): the classifier is the limit, not the noise
+  level. The levels are nominal (D12): noise against the recording, on top of its own. The next
+  step is training on noisy copies too, not reading X off this curve. 48 min on a Kaggle GPU on
+  the oracle tracks of the noisy copies. Version 2 is a rerun of version 1 at the same commit and
+  seed (two copies of the queue script pushed it) with the same metrics; scored on the laptop
+  with `python -m rftrace.evaluate`, acc_e2e is 0.08, 0.19, 0.27, 0.41, 0.43 from -10 to 10 dB.

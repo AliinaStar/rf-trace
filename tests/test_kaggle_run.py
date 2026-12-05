@@ -134,12 +134,16 @@ def test_only_kaggle_versions_are_mounted_owner_defaults_to_user():
             "handle": "me/rftrace-detections/versions/2",
             "name": "rftrace-detections",
             "folder": "detections",
+            "src_folder": "detections",
+            "sub": "",
         },
         {
             "kind": "dataset",
             "handle": "marta/rftrace-frames/versions/1",
             "name": "marta/rftrace-frames",
             "folder": "frames",
+            "src_folder": "frames",
+            "sub": "",
         },
     ]
 
@@ -1114,3 +1118,164 @@ def test_real_features_tracker_configs_render_on_cpu(tmp_path, config):
     meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
     assert meta["enable_gpu"] is False
     assert "martahr/rftrace-detections" in meta["dataset_sources"]
+
+
+# --- Stages on scenes: a scenes dataset is read as data/raw, its IQ included ------------------
+
+SCENES_STFT_ID = "2026-12-04-as-2-scenes-stft-test"
+SCENES_STFT = f"""run_id: {SCENES_STFT_ID}
+stage: 2
+inputs:
+  - marta/rftrace-scenes-v0@v1
+seed: 0
+smoke: false
+stft:   # frames short enough for the 0.8 ms fixture recording
+  n_fft: 64
+  hop_length: 64
+  window: hann
+  vmin: -100.0
+  vmax: -40.0
+  frame_duration: 0.0002
+  frame_overlap: 0.00005
+"""
+
+
+def scenes_stft_config(tmp_path: Path, extra: str = "", inputs: str = "") -> kaggle_run.RunConfig:
+    path = tmp_path / "stft_scenes.yaml"
+    text = SCENES_STFT.replace("inputs:\n", "inputs:\n" + inputs) + extra
+    path.write_text(text, encoding="utf-8")
+    return kaggle_run.load_config(path)
+
+
+@pytest.mark.parametrize("slug", ["rftrace-scenes", "rftrace-scenes-v0"])
+def test_a_scenes_dataset_is_read_as_data_raw_by_every_stage_but_the_generator(slug):
+    for stage in ["2", "3", "5", "6", "evaluate"]:
+        (m,) = kaggle_run.mounts([f"{slug}@v1"], "me", stage)
+        assert (m["folder"], m["src_folder"], m["sub"]) == ("raw", "scenes", "raw")
+    (m,) = kaggle_run.mounts([f"{slug}@v1"], "me", "scenes")
+    assert (m["folder"], m["src_folder"], m["sub"]) == ("scenes", "scenes", "")
+    (m,) = kaggle_run.mounts(["rftrace-frames@v1"], "me", "3")
+    assert (m["folder"], m["src_folder"], m["sub"]) == ("frames", "frames", "")
+
+
+def test_scenes_and_rftrace_raw_together_are_refused():
+    with pytest.raises(ValueError, match="two inputs for data/raw"):
+        kaggle_run.mounts(["rftrace-raw@v2", "rftrace-scenes@v1"], "me", "3")
+
+
+def test_a_stage_that_reads_iq_reads_it_from_a_scenes_input(tmp_path):
+    cfg = scenes_stft_config(tmp_path)
+    assert kaggle_run.raw_plan(tmp_path, "2", cfg, None, "me") == []
+    with pytest.raises(ValueError, match="already holds the IQ"):
+        kaggle_run.raw_plan(tmp_path, "2", cfg, "configs/read.yaml", "me")
+    noisy = scenes_stft_config(tmp_path, "  noise: {snr_db: [0], splits: [test]}\n")
+    with pytest.raises(ValueError, match="stft.noise on scenes"):
+        kaggle_run.raw_plan(tmp_path, "2", noisy, None, "me")
+
+
+def test_without_iq_or_scenes_the_message_names_both_ways(tmp_path):
+    cfg = scenes_stft_config(tmp_path)
+    cfg = cfg.model_copy(update={"inputs": ["kitofrank/RFUAV@abc"]})
+    with pytest.raises(ValueError, match="pass --raw-config.*rftrace-scenes dataset"):
+        kaggle_run.raw_plan(tmp_path, "2", cfg, None, "me")
+
+
+def test_real_stage_2_kernel_makes_frames_of_the_scenes_in_a_scenes_dataset(tmp_path):
+    """End to end with `rftrace.spectrogram` itself: the fixture recording stands in for a
+    scene, inside a dataset made from the generator's whole kernel output (data/scenes/raw)."""
+    import shutil
+
+    repo = make_repo(tmp_path / "repo")
+    (repo / "configs" / "stft_scenes.yaml").write_text(SCENES_STFT, encoding="utf-8")
+    cfg = kaggle_run.load_config(repo / "configs" / "stft_scenes.yaml")
+    kernel_dir = kaggle_run.build(
+        repo, "configs/stft_scenes.yaml", cfg, "2", "me", "abc1234", tmp_path / "build"
+    )
+    const = runner_constants(kernel_dir)
+    assert (const["IQ_STEPS"], const["RAW_CONFIG"]) == ([], None)
+    scenes = tmp_path / "inputs" / "marta" / "rftrace-scenes-v0"
+    (scenes / "diagnostics").mkdir(parents=True)
+    shutil.copytree(Path(__file__).parent / "fixtures" / "raw", scenes / "data" / "scenes" / "raw")
+    out = tmp_path / "working"
+    env = {
+        **os.environ,
+        "RFTRACE_RUNNER_DRY": "1",
+        "RFTRACE_RUNNER_REPO": str(tmp_path / "krepo"),
+        "RFTRACE_RUNNER_DATA": str(tmp_path / "kdata"),
+        "RFTRACE_RUNNER_OUT": str(out),
+        "RFTRACE_RUNNER_INPUTS": str(tmp_path / "inputs"),
+    }
+    proc = subprocess.run(
+        [sys.executable, str(kernel_dir / "runner.py")], env=env, capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (out / "data" / "frames" / "fixture-h16" / "meta.json").exists()
+    assert not (out / "data" / "raw").exists()  # the scenes stay in their dataset
+    m = read_manifest(out / "manifest.json")
+    assert (m.stage, m.raw_config, set(m.seconds)) == ("2", None, {"2"})
+
+
+def test_a_scenes_dataset_without_raw_fails_the_kernel(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    (repo / "configs" / "stft_scenes.yaml").write_text(SCENES_STFT, encoding="utf-8")
+    cfg = kaggle_run.load_config(repo / "configs" / "stft_scenes.yaml")
+    kernel_dir = kaggle_run.build(
+        repo, "configs/stft_scenes.yaml", cfg, "2", "me", "abc1234", tmp_path / "build"
+    )
+    (tmp_path / "inputs" / "marta" / "rftrace-scenes-v0").mkdir(parents=True)
+    env = {
+        **os.environ,
+        "RFTRACE_RUNNER_DRY": "1",
+        "RFTRACE_RUNNER_REPO": str(tmp_path / "krepo"),
+        "RFTRACE_RUNNER_DATA": str(tmp_path / "kdata"),
+        "RFTRACE_RUNNER_OUT": str(tmp_path / "working"),
+        "RFTRACE_RUNNER_INPUTS": str(tmp_path / "inputs"),
+    }
+    proc = subprocess.run(
+        [sys.executable, str(kernel_dir / "runner.py")], env=env, capture_output=True, text=True
+    )
+    assert proc.returncode != 0
+    assert "no raw/ folder in it" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "config", ["configs/stft_512_scenes.yaml", "configs/stft_512_scenes_smoke.yaml"]
+)
+def test_real_scenes_stft_configs_render_without_iq_steps(tmp_path, config):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    const = runner_constants(kaggle_run.build(root, config, cfg, "2", "me", "c0ffee1", tmp_path))
+    assert (const["IQ_STEPS"], const["RAW_CONFIG"]) == ([], None)
+    (m,) = const["MOUNTS"]
+    assert (m["folder"], m["src_folder"], m["sub"]) == ("raw", "scenes", "raw")
+
+
+SCENES_CHAIN = [
+    ("3", "configs/det_oracle_scenes.yaml"),
+    ("3", "configs/det_oracle_scenes_smoke.yaml"),
+    ("4", "configs/trk_greedy_scenes.yaml"),
+    ("4", "configs/trk_greedy_scenes_smoke.yaml"),
+    ("5", "configs/cls_frame_cnn_vote_scenes.yaml"),
+    ("5", "configs/cls_frame_cnn_vote_scenes_smoke.yaml"),
+]
+
+
+@pytest.mark.parametrize(("stage", "config"), SCENES_CHAIN)
+def test_real_oracle_chain_configs_on_scenes_render(tmp_path, stage, config):
+    """P2-2 (#14): stages 3-5 on scenes; where the scenes dataset is an input, its raw/ is
+    data/raw, and no stage takes a --raw-config. A smoke config reads only smoke outputs."""
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    assert cfg.run_id.split("-")[3] == "mh" and cfg.smoke == config.endswith("_smoke.yaml")
+    if cfg.smoke:
+        kernels = [i for i in cfg.inputs if "-mh-5-frame-cnn-vote@" not in i and "@k" in i]
+        assert kernels and all("-smoke@k" in i for i in kernels)
+    kernel_dir = kaggle_run.build(root, config, cfg, stage, "martahr", "c0ffee1", tmp_path)
+    const = runner_constants(kernel_dir)
+    assert (const["IQ_STEPS"], const["RAW_CONFIG"]) == ([], None)
+    scenes = [m for m in const["MOUNTS"] if m.get("src_folder") == "scenes"]
+    if stage == "4":
+        assert scenes == []
+    else:
+        (m,) = scenes
+        assert (m["folder"], m["sub"]) == ("raw", "raw")

@@ -139,6 +139,13 @@ class YoloSettings(_Schema):
     tiles: TileSettings | None = Field(
         default=None, description="cut frames into tiles along time; null: the whole frame"
     )
+    trained: str | None = Field(
+        default=None,
+        description=(
+            "trained YOLO weights, relative to the data dir (on Kaggle: `weights/yolo.pt` of a"
+            " stage 3 kernel output listed in inputs); set, `run` skips training"
+        ),
+    )
 
 
 class DetectSettings(_Schema):

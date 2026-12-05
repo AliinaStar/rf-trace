@@ -1,0 +1,30 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-4-greedy-noise
+date: 2026-12-04
+who: mh
+stage: 4
+question: does the greedy tracker write tracks for every noisy copy?
+commit: 3df1324b9e1903c869177bc07d8d340bdaccd0a7
+config: configs/trk_greedy_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-3-oracle-noise@k1
+metrics:
+  idf1: 0.6294960506560481
+  idf1_by_snr:
+    '-10': 0.6294960506560481
+    '-5': 0.6294960506560481
+    '0': 0.6294960506560481
+    '5': 0.6294960506560481
+    '10': 0.6294960506560481
+baseline: 2026-12-01-mh-4-greedy
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-4-greedy-noise@v1
+status: done
+conclusion: >-
+  As expected for an oracle chain: the greedy tracker on true boxes does not see the pixels, so
+  every noise level gives the same tracks. idf1 0.63 and MOTA 0.52 at each of the five levels,
+  all 61 276 true pieces in tracks per level, none missed or false, 29 303 id switches per level.
+  The tracker splits transmitters (up to 7 tracks per true transmitter in one copy; 68 one-piece
+  tracks per level), which is the loss stage 5 has to live with; idf1 by SNR only starts to mean
+  something on the YOLO chain. Scored on the laptop with `python -m rftrace.evaluate --stage 4`
+  on the pulled tracks (the baseline entry has no idf1: it predates the evaluation script).

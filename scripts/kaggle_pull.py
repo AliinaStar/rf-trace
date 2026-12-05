@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -24,7 +23,7 @@ from pathlib import Path
 import yaml
 
 import journal
-from kaggle_common import BUILD, ROOT
+from kaggle_common import BUILD, ROOT, kernel_output
 from rftrace.config import ConfigError, load_config
 from rftrace.manifest import RUN_ID, STAGE_METRICS, Manifest, read_manifest
 
@@ -104,16 +103,7 @@ def download_manifest(kernel: str, dest: Path) -> Manifest | None:
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / "manifest.json"
     path.unlink(missing_ok=True)  # a manifest from an earlier pull must not pass for this one
-    subprocess.run(
-        ["kaggle", "kernels", "output", kernel, "-p", str(dest), "-o", "-q"]
-        # The CLI pages through the whole output to match the pattern: 20 files a page (its
-        # default) is hundreds of calls for 12 000 frames and Kaggle answers 429; 200 is its max.
-        + ["--page-size", "200", "--file-pattern", r"^manifest\.json$"],
-        check=True,
-        # The CLI also saves the kernel log; on Windows a non-cp1252 character in it crashes the
-        # CLI ("'charmap' codec can't encode") after the manifest is saved.
-        env={**os.environ, "PYTHONUTF8": "1"},
-    )
+    kernel_output(kernel, dest, r"^manifest\.json$")
     return read_manifest(path) if path.exists() else None
 
 
