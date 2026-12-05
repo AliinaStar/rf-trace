@@ -1,0 +1,22 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-2-stft-512-scenes
+date: 2026-12-05
+who: mh
+stage: 2
+question: does stage 2 write frames of every scene of scenes v0 on Kaggle?
+commit: 8dbb566aee43be70df1715b49df66dcadf3bf903
+config: configs/stft_512_scenes.yaml
+inputs:
+- martahr/rftrace-scenes-v0@v1
+metrics:
+  scenes: 100
+  scenes_written: 100
+baseline: 2026-12-01-mh-2-stft-512
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@v1
+status: done
+conclusion: >-
+  Yes: stage 2 read all 100 scenes of scenes v0 and wrote frames for each (100 written, 0
+  already there), same STFT settings as the baseline, in 700.8 s on Kaggle. Checked only that the
+  stage runs to the end on scenes; the frames feed the scenes chain (stages 3 to 5 on scenes),
+  which has not run yet.

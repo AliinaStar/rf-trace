@@ -1,0 +1,32 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-4-greedy-yolo-noise
+date: 2026-12-05
+who: mh
+stage: 4
+question: how does the greedy tracker do on YOLO detections of noisy copies?
+commit: fc9dd71f1b7e231c7ec34d91512fbbb27c189b09
+config: configs/trk_greedy_yolo_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles-noise@k1
+metrics:
+  idf1: 0.1141698887911699
+  idf1_by_snr:
+    '-10': 0.021305502377570555
+    '-5': 0.03510051644151373
+    '0': 0.08887673658581045
+    '5': 0.16584384064405375
+    '10': 0.21460729250245164
+baseline: 2026-12-04-mh-4-greedy-noise
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-4-greedy-yolo-noise@v1
+status: done
+conclusion: >-
+  The tracker inherits the detector's losses: idf1 0.11 on YOLO boxes of the noisy copies
+  against 0.63 on true boxes of the same copies (baseline, flat over levels). By level idf1 is
+  0.02 at -10 dB, 0.04 (-5), 0.09 (0), 0.17 (5) and 0.21 at +10 dB, tracking stage 3 recall
+  (0.03 to 0.23) almost one for one, so most of the drop is missed bursts. MOTA is below
+  zero at every level (-0.02 to -0.11, -0.08 overall): 43 507 false boxes and 14 107 id switches
+  outweigh the 34 435 found pieces. 45 of 185 true transmitters (one per copy) get no track at all
+  (23 at -10 dB, 18 at -5, 4 at 0, none at 5 and 10); at 5 and 10 dB each is split into 2 to 26
+  tracks. Over all levels 1 016 of 1 867 tracks are 1-4 pieces long. Scored on the laptop with
+  `python -m rftrace.evaluate --stage 4` on the pulled tracks; level is nominal (D12).
