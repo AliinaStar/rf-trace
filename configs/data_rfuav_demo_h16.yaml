@@ -1,0 +1,22 @@
+# One RFUAV slice for the release demo record (#89): the YUNZHUO H16 test slice of
+# configs/data_rfuav_subset.yaml, same record_id (rfuav-yunzhuo-h16-s00047-pack2-01) and the same
+# slice settings, so stage 1 rebuilds the IQ the frozen weights were tested on. Read with
+# configs/read_rfuav_demo_h16.yaml.
+source: kitofrank/RFUAV
+revision: d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+slice_s: 1.0
+max_slices_per_pack: 6
+frames: {duration_ms: 10, overlap_ms: 2}
+models:
+  - model: YUNZHUO H16
+    archive: "YUNZHUO H16.rar"
+    split_mode: in_session
+    why: >-
+      The release demo record: a test slice, so no model of the journal was trained on it.
+    sessions:
+      - session_id: rfuav-yunzhuo-h16-s00047
+        pack: "YUNZHUO H16/pack2"
+        xml: "YUNZHUO H16/pack2.xml"
+        meta: {serial: "00048", snr_db: 22}
+        slices:
+          - {start: 1, split: test, t: [0.5, 1.0]}
