@@ -1,0 +1,27 @@
+# Smoke run of det_yolov8n_tiles_e40.yaml (1 epoch, the smoke records).
+# Stage 3, P2-3 (#15): det_yolov8n_tiles.yaml trained 40 epochs instead of 15, nothing else
+# changed. In 2026-12-04-mh-3-yolov8n-tiles val map50 on tiles was still rising at its last
+# epoch (0.79 at 15), unlike the baseline's plateau; test map50 on whole frames was 0.54.
+# Run on Kaggle only: uv run python scripts/kaggle_run.py --stage 3 --config <this file>.
+# About 3 h on a Kaggle GPU (3.2 min per epoch plus about 1 h of tiling and scoring).
+run_id: 2026-12-04-mh-3-yolov8n-tiles-e40-smoke
+stage: 3
+question: does training on tiles for 40 epochs instead of 15 raise map50 on whole frames?
+inputs:
+  - rftrace-frames@v1   # the P1-7 smoke frames (3 H16 records)
+  - rftrace-raw@v2
+seed: 0
+smoke: true
+detect:
+  backend: yolo
+  yolo:
+    weights: yolov8n.pt
+    epochs: 40
+    imgsz: 512            # px, a tile's own size
+    batch_size: 16
+    conf: 0.25            # kept boxes in detections/
+    iou: 0.7              # NMS
+    tiles:
+      width: 512          # px (frame columns) per tile
+      overlap: 128        # px, at least, between neighbouring tiles
+      merge_y_iou: 0.7    # pieces of one burst: overlap in time and this IoU in frequency
