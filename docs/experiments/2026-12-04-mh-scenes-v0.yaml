@@ -1,0 +1,36 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-scenes-v0
+date: 2026-12-03
+who: mh
+stage: scenes
+question: build scenes v0, 1-3 drones per scene at 0 and 10 dB, for YOLO on scenes
+  (P2-3)
+commit: 16de04dd53e07e9e9c03629b0f407825b3d6436d
+config: configs/scenes_v0_mh.yaml
+raw_config: configs/read_rfuav_subset.yaml
+inputs:
+- martahr/rftrace-raw@v2
+- kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+metrics:
+  scenes_train: 70.0
+  scenes_val: 15.0
+  scenes_test: 15.0
+  sources_0: 5.0
+  sources_1: 23.0
+  sources_2: 54.0
+  sources_3: 18.0
+baseline: null
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-scenes-v0@v1
+status: done
+conclusion: >-
+  Scenes v0 built from martahr's account: 100 scenes of 0.2 s (70 train, 15 val, 15 test) at 0
+  and 10 dB, from the 98 RFUAV records of the P1-7 subset. The dataset martahr/rftrace-scenes-v0
+  v1 (14.8 GB) holds them, and the scenes configs on main read it. By number of drones: 5 empty,
+  23 with one, 54 with two, 18 with three. The config asks for 10 % empty and 20/40/40 % of one,
+  two and three; three-drone scenes come out at half that share, because a third source must pass
+  the pairing rule (P2-1b, #50: same sample rate and receiver, an overlapping band, a shift that
+  keeps its boxes inside), and the count is capped when the first source has fewer partners. Stage 1 rebuilt the raw
+  IQ in 30 min, the generator took 21 min. The same config as Alina's scenes_v0.yaml with an mh
+  run id; the smoke run (3 scenes per split) passed first. What a scene's SNR means is still
+  open (D12).
