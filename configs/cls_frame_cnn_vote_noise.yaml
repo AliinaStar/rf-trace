@@ -8,7 +8,7 @@ stage: 5
 question: how does the P1-7 classifier's accuracy fall with the SNR of noisy test copies?
 inputs:
   - martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1   # tracks
-  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k1   # frames + raw/*.json
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2   # frames + raw/*.json
   - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
 seed: 0
 smoke: false
