@@ -106,13 +106,20 @@ def test_input_must_be_versioned(tmp_path):
     assert ": inputs.0: " in line
 
 
+LSTM = {"hidden": 16, "layers": 1, "max_len": 8, "epochs": 1, "batch_size": 4, "lr": 1e-3}
+
+
 def classify(**over):
     block = {
         "backend": "lstm",
         "crop_size": 64,
         "cnn": {"arch": "resnet18", "pretrained": True, "epochs": 1, "batch_size": 8, "lr": 1e-3},
     }
-    data = base(stage=5, inputs=["rftrace-tracks@v1"], classify=block | over)
+    block |= over
+    if block["backend"] == "lstm" and "lstm" not in over:
+        block["lstm"] = LSTM
+    block = {k: v for k, v in block.items() if v is not None}  # lstm=None: no lstm block
+    data = base(stage=5, inputs=["rftrace-tracks@v1"], classify=block)
     del data["track"]
     return data
 
@@ -309,3 +316,20 @@ def test_old_greedy_settings_files_still_match():
 
     old = TrackSettings.model_validate_json('{"method": "greedy", "max_df": 1.0, "max_gap": 2}')
     assert old == TrackSettings(method="greedy", max_df=1.0, max_gap=2)
+
+
+def test_lstm_block_goes_with_the_lstm_backend(tmp_path):
+    cfg = load_config(write(tmp_path, classify()))
+    assert cfg.classify.lstm.max_len == 8 and cfg.classify.lstm.weights is None
+    (line,) = errors_of(tmp_path, classify(lstm=None))
+    assert "backend lstm needs an lstm block" in line
+    (line,) = errors_of(tmp_path, classify(backend="vote", lstm=LSTM))
+    assert "an lstm block is set but backend is vote" in line
+    assert load_config(write(tmp_path, classify(backend="vote"))).classify.lstm is None
+
+
+def test_lstm_select_share_defaults_to_a_quarter_and_stays_inside_0_1(tmp_path):
+    assert load_config(write(tmp_path, classify())).classify.lstm.select_share == 0.25
+    for bad in (0, 1, 1.5):
+        (line,) = errors_of(tmp_path, classify(lstm={**LSTM, "select_share": bad}))
+        assert "select_share" in line

@@ -29,3 +29,6 @@ kaggle/_build/
 kaggle.json
 
 !tests/fixtures/raw/*.npy
+
+# UI demo data: derived from RFUAV, rebuilt by scripts/ui_demo.py
+ui/data/

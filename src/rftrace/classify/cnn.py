@@ -112,6 +112,34 @@ def train_cnn(
     return best
 
 
+def _features(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """ResNet18 up to its average pool: the input of `fc`, (N, fc.in_features)."""
+    for name in ("conv1", "bn1", "relu", "maxpool", "layer1", "layer2", "layer3", "layer4"):
+        x = getattr(model, name)(x)
+    return torch.flatten(model.avgpool(x), 1)
+
+
+@torch.no_grad()
+def features_and_probs(
+    model: nn.Module, crops: np.ndarray, batch_size: int, device: torch.device
+) -> tuple[np.ndarray, np.ndarray]:
+    """One pass: the penultimate features (N, 512) the `lstm` backend reads and the softmax
+    class probabilities (N, n_classes) that vote, both float32."""
+    model.to(device)
+    model.eval()
+    feats, probs = [], []
+    for idx in _batches(len(crops), batch_size):
+        f = _features(model, to_input(crops[idx.numpy()]).to(device))
+        feats.append(f.float().cpu().numpy())
+        probs.append(torch.softmax(model.fc(f), dim=1).float().cpu().numpy())
+    if not feats:
+        return (
+            np.zeros((0, model.fc.in_features), dtype=np.float32),
+            np.zeros((0, model.fc.out_features), dtype=np.float32),
+        )
+    return np.concatenate(feats), np.concatenate(probs)
+
+
 @torch.no_grad()
 def predict_probs(
     model: nn.Module, crops: np.ndarray, batch_size: int, device: torch.device
