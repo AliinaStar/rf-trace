@@ -1,6 +1,7 @@
 """Evaluate a stage's output against the labelled boxes (P2-4, #16).
 
     python -m rftrace.evaluate --stage 4 --data-dir data [--split test] [--out <dir>]
+    python -m rftrace.evaluate --stage 5 --backend lstm --data-dir data  # acc_lstm too
 
 Reads `<data-dir>/raw/<id>.json` (truth: boxes with model and transmitter, split, snr_db),
 `<data-dir>/frames/<id>/meta.json` (the frame geometry the boxes are cut with) and the stage's
@@ -46,7 +47,7 @@ DEFAULT_SUBSET = Path("configs/data_rfuav_subset.yaml")
 CURVES = {
     "3": ["precision", "recall"],
     "4": ["idf1", "mota"],
-    "5": ["acc_frame", "acc_vote"],
+    "5": ["acc_frame", "acc_vote", "acc_lstm"],  # acc_lstm only with --backend lstm
     "e2e": ["acc_e2e"],
 }
 
@@ -83,7 +84,12 @@ def _read_each(folder: Path, suffix: str, ids, reader) -> dict:
 
 
 def evaluate(
-    stage: str, data_dir: Path, split: str, subset: Path, reference: Path | None = None
+    stage: str,
+    data_dir: Path,
+    split: str,
+    subset: Path,
+    reference: Path | None = None,
+    backend: str = "vote",
 ) -> tuple[dict, dict]:
     if stage == "e2e":
         return evaluate_chain(data_dir, split, subset, reference)
@@ -96,7 +102,7 @@ def evaluate(
         return evaluate_tracks(tracks, records)
     results = _read_each(data_dir / "results", ".json", records, read_results)
     classes = model_classes(yaml.safe_load(subset.read_text(encoding="utf-8")) or {})
-    return evaluate_results(tracks, results, records, classes)
+    return evaluate_results(tracks, results, records, classes, backend)
 
 
 def chain_numbers(data_dir: Path, split: str, subset: Path) -> dict[str, float | None]:
@@ -189,11 +195,17 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="e2e: the oracle chain's data folder; adds the accuracy lost at each stage",
     )
+    p.add_argument(
+        "--backend",
+        choices=["vote", "lstm"],
+        default="vote",
+        help="stage 5: the run's classify.backend; lstm also scores acc_lstm (type_pred)",
+    )
     args = p.parse_args(argv)
 
     try:
         metrics, report = evaluate(
-            args.stage, args.data_dir, args.split, args.subset, args.reference_dir
+            args.stage, args.data_dir, args.split, args.subset, args.reference_dir, args.backend
         )
     except (EvalError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

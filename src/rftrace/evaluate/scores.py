@@ -287,9 +287,11 @@ def evaluate_results(
     results: Mapping[str, Sequence[TrackResult]],
     records: Mapping[str, RecordTruth],
     classes: Sequence[str],
+    backend: str = "vote",
 ) -> tuple[dict, dict]:
     """Stage 5: `acc_frame`, `acc_vote`, `gain_pp` (+ `_by_snr`) and the classifier
-    diagnostics, each track scored against its matched truth."""
+    diagnostics, each track scored against its matched truth; with backend `lstm` also
+    `acc_lstm` (the tracks' `type_pred`) and its diagnostics, and `gain_pp` takes the better."""
     scored, false_tracks = [], 0
     for rid, ts in tracks.items():
         rec = records[rid]
@@ -298,8 +300,8 @@ def evaluate_results(
         false_tracks += f
     if not scored:
         raise ValueError("no track matched a true box: nothing to score")
-    report = {**diagnostics(scored, classes), "false_tracks": false_tracks}
-    return main_metrics(scored), report
+    report = {**diagnostics(scored, classes, backend), "false_tracks": false_tracks}
+    return main_metrics(scored, backend), report
 
 
 def evaluate_e2e(
