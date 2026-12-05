@@ -298,3 +298,10 @@ def test_lstm_block_goes_with_the_lstm_backend(tmp_path):
     (line,) = errors_of(tmp_path, classify(backend="vote", lstm=LSTM))
     assert "an lstm block is set but backend is vote" in line
     assert load_config(write(tmp_path, classify(backend="vote"))).classify.lstm is None
+
+
+def test_lstm_select_share_defaults_to_a_quarter_and_stays_inside_0_1(tmp_path):
+    assert load_config(write(tmp_path, classify())).classify.lstm.select_share == 0.25
+    for bad in (0, 1, 1.5):
+        (line,) = errors_of(tmp_path, classify(lstm={**LSTM, "select_share": bad}))
+        assert "select_share" in line

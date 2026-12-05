@@ -8,9 +8,16 @@ CNN trained by an earlier run, on data it has never seen: noisy copies, scenes).
 
 Backend `lstm` (#18): the frame CNN still votes on every detection; an LSTM reads each track's
 steps (CNN feature + `steps.step_geometry`) and gives `type_pred`. `train` trains the CNN unless
-`classify.weights` is set, then the LSTM unless `classify.lstm.weights` is set, on the CNN's
-features of the train/val tracks. The LSTM is saved as `track_lstm.pt` next to a copy of the CNN
-it read, so that weights/ alone predicts on other tracks (tracker output).
+`classify.weights` is set, then the LSTM unless `classify.lstm.weights` is set. The LSTM is saved
+as `track_lstm.pt` next to a copy of the CNN it read, so that weights/ alone predicts on other
+tracks (tracker output).
+
+The LSTM learns on the CNN's features of the **val** tracks, never the train tracks: the CNN was
+fitted on the train crops, so their features are cleaner than any it gives at test, and an LSTM
+learning on them would trust them too much (stacking). Each val record's latest-starting tracks
+(`lstm.select_share`) are held out to pick the LSTM's epoch (`steps.split_val_tracks`). Limits:
+those tracks share recordings with the fitting ones, so the epoch choice is optimistic; and a CNN
+trained in the same run chose its own epoch on val.
 
 Reads `<dir>/tracks/<record_id>.json`, `<dir>/frames/<record_id>/<frame_idx:06d>.png` (and
 `meta.json`) and `<dir>/raw/<record_id>.json` (split, labels, `snr_db`); writes
@@ -38,7 +45,7 @@ from PIL import Image
 from rftrace.classify.crops import cut_crop
 from rftrace.classify.data import model_classes, records_of, select_records
 from rftrace.classify.metrics import ScoredTrack, diagnostics, main_metrics
-from rftrace.classify.steps import step_geometry
+from rftrace.classify.steps import split_val_tracks, step_geometry
 from rftrace.classify.vote import vote_track, votes_from_probs
 from rftrace.config import ConfigError, RunConfig, load_config
 from rftrace.contracts import (
@@ -326,10 +333,12 @@ def labelled_steps(
     size: int,
     batch_size: int,
     device,
-) -> tuple[list[np.ndarray], np.ndarray]:
-    """The steps of every track of the records `ids`, labelled by the recording's model."""
+    share: float,
+) -> tuple[list[np.ndarray], np.ndarray, list[np.ndarray], np.ndarray]:
+    """The steps of every track of the (val) records `ids`, labelled by the recording's model
+    and split per record by `steps.split_val_tracks`: (fit, y_fit, select, y_select)."""
     index = {name: i for i, name in enumerate(classes)}
-    seqs, ys = [], []
+    fit, y_fit, select, y_select = [], [], [], []
     for rid in ids:
         model = metas[rid].labels.model
         if model is None:
@@ -337,12 +346,15 @@ def labelled_steps(
             continue
         if model not in index:
             raise StageError(f"{rid}: labels.model {model!r} is not in the CNN's classes")
-        for _, steps, _ in record_steps(
-            cnn_model, data_dir, rid, metas[rid], size, batch_size, device
-        ):
-            seqs.append(steps)
-            ys.append(index[model])
-    return seqs, np.asarray(ys, dtype=np.int64)
+        per_track = record_steps(cnn_model, data_dir, rid, metas[rid], size, batch_size, device)
+        starts = [track.detections[0].t_start for track, _, _ in per_track]
+        fit_idx, select_idx = split_val_tracks(starts, share)
+        fit += [per_track[i][1] for i in fit_idx]
+        y_fit += [index[model]] * len(fit_idx)
+        select += [per_track[i][1] for i in select_idx]
+        y_select += [index[model]] * len(select_idx)
+    as_labels = lambda ys: np.asarray(ys, dtype=np.int64)  # noqa: E731
+    return fit, as_labels(y_fit), select, as_labels(y_select)
 
 
 def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path) -> Path:
@@ -355,16 +367,23 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
     metas = record_metas(data_dir)
     ids = select_records(metas, cfg.smoke)
     size, cnn_batch = cfg.classify.crop_size, cfg.classify.cnn.batch_size
-    args = (cnn_model, data_dir, metas)
-    tr, y_tr = labelled_steps(
-        *args, records_of(metas, ids, "train"), classes, size, cnn_batch, device
+    # Val only: the CNN never trained on these crops, so their features are as clean as on test.
+    tr, y_tr, va, y_va = labelled_steps(
+        cnn_model,
+        data_dir,
+        metas,
+        records_of(metas, ids, "val"),
+        classes,
+        size,
+        cnn_batch,
+        device,
+        settings.select_share,
     )
-    va, y_va = labelled_steps(
-        *args, records_of(metas, ids, "val"), classes, size, cnn_batch, device
+    print(
+        f"lstm on val tracks: fit {len(tr)}, select {len(va)}, cell {cfg.classify.cell}, {device}"
     )
-    print(f"lstm: train tracks {len(tr)}, val tracks {len(va)}, cell {cfg.classify.cell}, {device}")
     if not tr:
-        raise StageError("no training tracks for the LSTM; is the train split in the inputs?")
+        raise StageError("no val tracks for the LSTM to learn on; is the val split in the inputs?")
     n_in = tr[0].shape[1]
     lstm.torch.manual_seed(cfg.seed)
     model = lstm.TrackLstm(
@@ -384,6 +403,12 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
         device=device,
     )
     lstm_weights.parent.mkdir(parents=True, exist_ok=True)
+    data = {  # how the LSTM's training features were made, for the journal entry
+        "features_from": "val",
+        "fit_tracks": len(tr),
+        "select_tracks": len(va),
+        "select_share": settings.select_share,
+    }
     lstm.torch.save(
         {
             "state_dict": result.state_dict,
@@ -395,6 +420,7 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
             "max_len": settings.max_len,
             "best_epoch": result.best_epoch,
             "run_id": cfg.run_id,
+            **data,
         },
         lstm_weights,
     )
@@ -406,7 +432,9 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
     diag = diagnostics_dir()
     if diag is not None:
         (diag / "lstm_history.json").write_text(
-            json.dumps({"best_epoch": result.best_epoch, "history": result.history}, indent=2),
+            json.dumps(
+                {**data, "best_epoch": result.best_epoch, "history": result.history}, indent=2
+            ),
             encoding="utf-8",
         )
     return lstm_weights

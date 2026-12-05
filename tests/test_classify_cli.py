@@ -443,6 +443,28 @@ def test_lstm_run_trains_both_and_reports_three_accuracies(tmp_path, monkeypatch
     assert len(history["history"]) == 2 and "val_track_acc" in history["history"][0]
 
 
+def test_lstm_learns_on_val_tracks_only(tmp_path, monkeypatch):
+    """Review of #73: the CNN fitted the train crops, so the LSTM must not learn on their
+    features. It reads the val records, fits on part of each and picks its epoch on the rest."""
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    data = make_data(tmp_path / "data")
+    read, real = [], cli.record_steps
+
+    def spy(cnn_model, data_dir, rid, *rest):
+        read.append(rid)
+        return real(cnn_model, data_dir, rid, *rest)
+
+    monkeypatch.setattr(cli, "record_steps", spy)
+    assert cli.main(lstm_argv(tmp_path, data, "train")) == 0  # train: no predict pass
+    assert sorted(read) == ["a-val", "b-val"]
+    history = json.loads((run / "diagnostics" / "lstm_history.json").read_text(encoding="utf-8"))
+    assert history["features_from"] == "val" and history["select_share"] == 0.25
+    assert (history["fit_tracks"], history["select_tracks"]) == (2, 2)  # 2 tracks per record
+
+
 def test_lstm_reads_a_given_cnn_and_keeps_a_copy_next_to_the_lstm(tmp_path, monkeypatch):
     pytest.importorskip("torchvision")
     monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")

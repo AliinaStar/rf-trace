@@ -1,7 +1,9 @@
 # Stage 5, P2-6 (#18): the lstm backend on oracle tracks. The frame CNN of the P1-7 vote run
 # (2026-12-01-mh-5-frame-cnn-vote) is reused, not retrained: its weights/frame_cnn.pt comes from
 # that kernel output. It still votes, so this run reports acc_frame, acc_vote and acc_lstm on the
-# same tracks. Run from martahr (the inputs are hers); smoke first: cls_frame_cnn_lstm_smoke.yaml.
+# same tracks. The LSTM learns on the CNN's features of the val tracks (the CNN never trained on
+# them), a quarter of each val record's tracks picking its epoch. Run from martahr (the inputs
+# are hers); smoke first: cls_frame_cnn_lstm_smoke.yaml.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm.yaml
 # The kernel output keeps weights/track_lstm.pt next to a copy of the CNN: the input of
 # cls_frame_cnn_lstm_yolo.yaml. LSTM settings are a first guess, not tuned.

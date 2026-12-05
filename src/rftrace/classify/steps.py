@@ -11,6 +11,8 @@ A track is read as consecutive `windows` of at most `max_len` steps; the LSTM's 
 track is the mean of its answers over the windows.
 """
 
+from collections.abc import Sequence
+
 import numpy as np
 
 from rftrace.contracts import Track
@@ -40,6 +42,22 @@ def step_geometry(track: Track, sample_rate: float) -> np.ndarray:
     out[:, 0] = np.clip(out[:, 0], -1.0, 1.0)
     out[:, 2:] = np.clip(out[:, 2:], 0.0, MAX_TIME)
     return out.astype(np.float32)
+
+
+def split_val_tracks(starts: Sequence[float], share: float) -> tuple[list[int], list[int]]:
+    """One val record's tracks (by their start times) -> (fit, select) indices, each in input
+    order: the latest-starting `round(n * share)` tracks select the LSTM's epoch, the rest fit
+    it. A record of two or more tracks gives each side at least one; a lone track fits.
+
+    By track, not by record: 7 of the 9 RFUAV models have one val record, so holding out whole
+    records would take a model out of fitting or out of selecting."""
+    if not 0 < share < 1:
+        raise ValueError(f"share must be in (0, 1), got {share}")
+    n = len(starts)
+    n_select = 0 if n < 2 else min(max(round(n * share), 1), n - 1)
+    order = sorted(range(n), key=lambda i: (starts[i], i))
+    select = set(order[n - n_select :])
+    return [i for i in range(n) if i not in select], sorted(select)
 
 
 def windows(n: int, max_len: int) -> list[tuple[int, int]]:

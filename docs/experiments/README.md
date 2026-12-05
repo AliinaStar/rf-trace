@@ -90,7 +90,7 @@ from the original records.
 | `idf1` | 4 tracker | does the tracker keep each transmitter under one id without mixing them up? | share of detections that got the right track id | close to 1 |
 | `acc_frame` | 5 | how often is one detection (one box), judged alone, given the right drone model? | correct detections / all detections, from `votes` (one vote per detection) | the baseline |
 | `acc_vote` | 5 | how often is a whole track right, if frames vote? | correct tracks / all tracks, each named by the majority of its `votes` (so an `lstm` run reports it too) | > `acc_frame` |
-| `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks, each named by `type_pred` of an `lstm` run | > `acc_vote` |
+| `acc_lstm` | 5 | how often is a whole track right, if the LSTM reads it? | correct tracks / all tracks, each named by `type_pred` of an `lstm` run; the LSTM learns on the frame CNN's features of **val** tracks, never the train crops the CNN fitted, and its entry says so (`lstm_history.json`: `features_from`, fit/select tracks) | > `acc_vote` |
 | `gain_pp` | 5 | how much does deciding per track help? | best track accuracy − `acc_frame`, in percentage points | > 2 |
 | `acc_fp` | 6 fingerprint | how often does the raw-signal model name the drone model right? | correct tracks / all tracks | reported |
 | `acc_e2e` | e2e | from a raw recording, how often is the final answer right? | true drones whose assigned track (IDF1 assignment) names their model / true drones in the recordings | reported |

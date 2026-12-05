@@ -3,7 +3,13 @@
 import numpy as np
 import pytest
 
-from rftrace.classify.steps import MAX_TIME, N_GEOMETRY, step_geometry, windows
+from rftrace.classify.steps import (
+    MAX_TIME,
+    N_GEOMETRY,
+    split_val_tracks,
+    step_geometry,
+    windows,
+)
 from rftrace.contracts import Detection, Track
 
 FS = 100e6
@@ -53,3 +59,19 @@ def test_windows_cover_every_step_once():
     assert windows(0, 3) == []
     with pytest.raises(ValueError, match="max_len"):
         windows(3, 0)
+
+
+def test_val_tracks_split_the_latest_starting_off_to_select_the_epoch():
+    starts = [0.5, 0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4]  # 8 tracks of one record, any order
+    fit, select = split_val_tracks(starts, 0.25)
+    assert select == [2, 6]  # starts 0.9 and 0.8
+    assert fit == [0, 1, 3, 4, 5, 7]
+
+
+def test_every_record_of_two_or_more_tracks_feeds_both_sides():
+    assert split_val_tracks([], 0.25) == ([], [])
+    assert split_val_tracks([0.3], 0.25) == ([0], [])  # a lone track fits
+    assert split_val_tracks([0.3, 0.1], 0.25) == ([1], [0])  # round(0.5) = 0, raised to 1
+    assert split_val_tracks([0.3, 0.1, 0.2], 0.9) == ([1], [0, 2])  # at least one fits
+    with pytest.raises(ValueError, match="share"):
+        split_val_tracks([0.1, 0.2], 1.0)

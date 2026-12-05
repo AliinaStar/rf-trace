@@ -192,6 +192,15 @@ class LstmSettings(_Schema):
     epochs: int = Field(gt=0)
     batch_size: int = Field(gt=0, description="windows per batch")
     lr: float = Field(gt=0)
+    select_share: float = Field(
+        default=0.25,
+        gt=0,
+        lt=1,
+        description=(
+            "the LSTM learns on val tracks; this share of each val record's tracks (the latest"
+            " starting) is held out to pick its epoch"
+        ),
+    )
     weights: str | None = Field(
         default=None,
         description=(
