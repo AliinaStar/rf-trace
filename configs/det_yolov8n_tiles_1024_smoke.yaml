@@ -11,7 +11,7 @@ stage: 3
 question: does showing the tiles to YOLOv8n at twice their size find more thin bursts?
 inputs:
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
-  - rftrace-raw@v2
+  - martahr/rftrace-raw@v2
 seed: 0
 smoke: true
 detect:
