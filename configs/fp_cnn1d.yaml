@@ -14,8 +14,8 @@ stage: 6
 question: "model-level fingerprint baseline: how often does a 1D CNN on IQ pieces name the drone model of a track?"
 inputs:
   - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
-  - rftrace-tracks@v2
-  - rftrace-results@v2
+  - martahr/rftrace-tracks@v2
+  - martahr/rftrace-results@v2
 seed: 0
 smoke: false
 fingerprint:

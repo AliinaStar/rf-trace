@@ -8,7 +8,7 @@ stage: 3
 question: how well does a briefly trained YOLOv8n find the bursts the oracle boxes mark?
 inputs:
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
-  - rftrace-raw@v2
+  - martahr/rftrace-raw@v2
 seed: 0
 smoke: false
 detect:

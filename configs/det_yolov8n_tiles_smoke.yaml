@@ -11,8 +11,8 @@ run_id: 2026-12-04-mh-3-yolov8n-tiles-smoke
 stage: 3
 question: does cutting frames into square tiles let YOLOv8n find more bursts than the squeezed whole frame?
 inputs:
-  - rftrace-frames@v1   # the P1-7 smoke frames (3 H16 records)
-  - rftrace-raw@v2
+  - martahr/rftrace-frames@v1   # the P1-7 smoke frames (3 H16 records)
+  - martahr/rftrace-raw@v2
 seed: 0
 smoke: true
 detect:

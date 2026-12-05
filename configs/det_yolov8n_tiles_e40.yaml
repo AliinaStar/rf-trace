@@ -8,7 +8,7 @@ stage: 3
 question: does training on tiles for 40 epochs instead of 15 raise map50 on whole frames?
 inputs:
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
-  - rftrace-raw@v2
+  - martahr/rftrace-raw@v2
 seed: 0
 smoke: false
 detect:

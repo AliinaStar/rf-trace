@@ -7,7 +7,7 @@ run_id: 2026-12-04-mh-5-frame-cnn-lstm-yolo
 stage: 5
 question: does the LSTM trained on oracle tracks keep its accuracy on YOLO + greedy tracks?
 inputs:
-  - rftrace-raw@v2
+  - martahr/rftrace-raw@v2
   - martahr/rftrace-2026-12-02-mh-4-greedy-yolo@k1      # its data/tracks
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1         # the P1-7 frames
   - martahr/rftrace-2026-12-04-mh-5-frame-cnn-lstm@k1   # weights/: track_lstm.pt + frame_cnn.pt

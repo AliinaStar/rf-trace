@@ -8,8 +8,8 @@ run_id: 2026-12-04-mh-3-yolov8n-tiles-e40-smoke
 stage: 3
 question: does training on tiles for 40 epochs instead of 15 raise map50 on whole frames?
 inputs:
-  - rftrace-frames@v1   # the P1-7 smoke frames (3 H16 records)
-  - rftrace-raw@v2
+  - martahr/rftrace-frames@v1   # the P1-7 smoke frames (3 H16 records)
+  - martahr/rftrace-raw@v2
 seed: 0
 smoke: true
 detect:

@@ -7,8 +7,8 @@ run_id: 2026-12-02-mh-3-yolov8n-base-smoke
 stage: 3
 question: does stage 3 yolo train, predict and evaluate end to end on Kaggle?
 inputs:
-  - rftrace-frames@v1
-  - rftrace-raw@v2   # all 98 records; the smoke frames (v1) cover 3 of them
+  - martahr/rftrace-frames@v1
+  - martahr/rftrace-raw@v2   # all 98 records; the smoke frames (v1) cover 3 of them
 seed: 0
 smoke: true
 detect:
