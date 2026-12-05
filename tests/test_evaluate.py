@@ -370,6 +370,17 @@ def test_cli_e2e_with_a_reference_writes_the_stage_losses(tmp_path, monkeypatch)
     assert all(v["lost"] == 0.0 for v in report["stage_losses"].values())
 
 
+def test_cli_e2e_of_an_lstm_chain_takes_acc_lstm_as_the_stage_5_number(tmp_path, monkeypatch):
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    args = ["--stage", "e2e", "--data-dir", str(FIXTURES), "--split", "all", "--backend", "lstm"]
+    args += ["--reference-dir", str(FIXTURES), "--out", str(tmp_path)]
+    assert main(args) == 0
+    report = json.loads((tmp_path / "evaluate_e2e_all.json").read_text("utf-8"))
+    losses = report["stage_losses"]
+    assert {"stage5_acc_vote", "stage5_acc_lstm"} <= set(losses)
+    assert losses["stage5_acc_lstm"] == {"model": 1.0, "reference": 1.0, "lost": 0.0}
+
+
 def test_curves_leave_out_a_snr_level_with_no_value():
     from rftrace.evaluate.__main__ import curves
 
