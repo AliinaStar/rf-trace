@@ -138,6 +138,9 @@ class FakeYOLO:
         self.weights = weights
         FakeYOLO.calls.append(("init", weights))
 
+    def add_callback(self, event, fn):
+        FakeYOLO.calls.append(("callback", event, fn))
+
     def train(self, **kw):
         FakeYOLO.calls.append(("train", kw))
         save_dir = Path(kw["project"]) / kw["name"]
@@ -263,6 +266,54 @@ def test_train_kwargs_pass_the_config_to_ultralytics(tmp_path):
         "deterministic": True, "device": "0", "translate": 0.3, "project": "p", "name": "run",
         "exist_ok": True, "plots": False,
     }  # fmt: skip
+
+
+def test_new_train_settings_are_passed_only_when_set(tmp_path):
+    s = load_config(write_config(tmp_path)).detect.yolo
+    args = {"data_yaml": Path("d.yaml"), "smoke": False, "seed": 0, "device": "0",
+            "translate": 0.1, "project": Path("p")}  # fmt: skip
+    assert {"scale", "mosaic", "time"}.isdisjoint(yolo.train_kwargs(s, **args))
+    kw = yolo.train_kwargs(s.model_copy(update={"scale": 0.2, "mosaic": 0.5}), **args)
+    assert (kw["scale"], kw["mosaic"]) == (0.2, 0.5) and "time" not in kw
+
+
+def test_time_cap_stops_before_an_epoch_that_would_not_fit():
+    now = [0.0]
+    cap = yolo.TimeCap(1.0, clock=lambda: now[0])  # 1 h
+    trainer = types.SimpleNamespace(stop=False)
+    for t in (1200, 2400):  # two 20 min epochs: a third ends at 60 min, still inside
+        now[0] = t
+        cap(trainer)
+    assert trainer.stop is False
+    now[0] = 2700  # a 5 min epoch; the slowest (20 min) would end at 65 min
+    cap(trainer)
+    assert trainer.stop is True
+
+
+def test_train_writes_epochs_to_the_run_dir_and_caps_the_time(tmp_path, fake_yolo):
+    data = tmp_path / "data"
+    write_data(data)
+    path = write_config(tmp_path)
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    cfg["detect"]["yolo"]["max_hours"] = 6
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    yolo.train(load_config(path), data, tmp_path / "w.pt")
+    (kw,) = [c[1] for c in fake_yolo.calls if c[0] == "train"]
+    assert Path(kw["project"]) == tmp_path / "run" / "yolo_train"
+    assert (tmp_path / "run" / "yolo_train" / "run" / "weights" / "best.pt").exists()
+    (cb,) = [c for c in fake_yolo.calls if c[0] == "callback"]
+    assert cb[1] == "on_fit_epoch_end" and cb[2].limit == 6 * 3600
+
+
+def test_starting_weights_are_a_name_or_a_path_under_the_data_dir(tmp_path):
+    s = load_config(write_config(tmp_path)).detect.yolo
+    assert yolo.start_weights(s, tmp_path) == "yolov8n.pt"
+    given = s.model_copy(update={"weights": "weights/yolo.pt"})
+    with pytest.raises(yolo.StageError, match="kernel output in inputs"):
+        yolo.start_weights(given, tmp_path)
+    (tmp_path / "weights").mkdir()
+    (tmp_path / "weights" / "yolo.pt").write_bytes(b"512")
+    assert yolo.start_weights(given, tmp_path) == str(tmp_path / "weights" / "yolo.pt")
 
 
 def test_smoke_trains_one_epoch(tmp_path, fake_yolo):

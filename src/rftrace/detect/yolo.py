@@ -12,6 +12,9 @@ for every record with frames, all splits (stage 4 tracks them all).
   recording, as raw/ says), YOLO fine-tuned from `yolo.weights`. The best weights go to
   `<run dir>/weights/yolo.pt` (Kaggle: `RFTRACE_RUN_DIR`, kept in the kernel output) or
   `runs/<run_id>/weights/yolo.pt`. Refuses to train without CUDA (training runs on Kaggle).
+  ultralytics writes its epochs (last.pt, best.pt, results.csv) to `<run dir>/yolo_train/`, so
+  a run stopped early keeps them; `yolo.max_hours` stops training before another epoch would
+  pass it (`TimeCap`).
   The frequency shift of docs/contracts.md (at least +-20 MHz, train only) is YOLO's
   `translate`, sized from the band and the frame's shape (`yolo_data.shift_fraction`).
 - `yolo.trained`: weights of an earlier run; `run` then skips training (predict -> evaluate),
@@ -225,7 +228,9 @@ def train_kwargs(
     translate: float,
     project: Path,
 ) -> dict:
-    """The arguments of ultralytics `model.train`. Pure, so the tests see them without torch."""
+    """The arguments of ultralytics `model.train`. Pure, so the tests see them without torch.
+    A setting left null is not passed, so ultralytics keeps its default."""
+    optional = {"scale": s.scale, "mosaic": s.mosaic}
     return {
         "data": str(data_yaml),
         "epochs": 1 if smoke else s.epochs,
@@ -239,7 +244,48 @@ def train_kwargs(
         "name": "run",
         "exist_ok": True,
         "plots": False,
+        **{k: v for k, v in optional.items() if v is not None},
     }
+
+
+class TimeCap:
+    """An ultralytics `on_fit_epoch_end` callback: stops training once another epoch, as long as
+    the slowest so far, would end more than `hours` after the cap was made (just before
+    training). Stopping there keeps last.pt and best.pt; ultralytics `time` would instead stretch
+    the run to fill the hours."""
+
+    def __init__(self, hours: float, clock=None):
+        import time
+
+        self.clock = clock or time.monotonic
+        self.limit = hours * 3600
+        self.start = self.last = self.clock()
+        self.slowest = 0.0
+
+    def __call__(self, trainer) -> None:
+        now = self.clock()
+        self.slowest = max(self.slowest, now - self.last)
+        self.last = now
+        if now - self.start + self.slowest > self.limit:
+            print(f"stop: another epoch (~{self.slowest / 60:.0f} min) would pass the time cap")
+            trainer.stop = True
+
+
+def start_weights(s: YoloSettings, data_dir: Path) -> str:
+    """What YOLO starts from: an ultralytics name as is, a path under the data dir (not the
+    working dir, which on Kaggle is not where the inputs are)."""
+    if Path(s.weights).parent == Path("."):
+        return s.weights
+    path = Path(data_dir) / s.weights
+    if not path.exists():
+        raise StageError(f"starting weights {path} not found; is their kernel output in inputs?")
+    return str(path)
+
+
+def train_dir(cfg: RunConfig) -> Path:
+    """Where ultralytics writes its epochs: in the run dir (Kaggle: the kernel output), so a run
+    stopped early still leaves last.pt and results.csv behind."""
+    return (run_dir() or Path("runs") / cfg.run_id) / "yolo_train"
 
 
 # --- commands ------------------------------------------------------------------------------
@@ -250,6 +296,7 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
 
     s = yolo_settings(cfg)
     device = training_device()  # refuse before reading any data
+    start = start_weights(s, data_dir)  # and before building the dataset
     inputs = load_inputs(data_dir)
     metas, frames = inputs
     ids = chosen(metas, cfg.smoke)
@@ -264,7 +311,9 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
     )
     with tempfile.TemporaryDirectory(prefix="rftrace-yolo-") as tmp:
         data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids, s.tiles)
-        model = YOLO(s.weights)
+        model = YOLO(start)
+        if s.max_hours is not None and not cfg.smoke:
+            model.add_callback("on_fit_epoch_end", TimeCap(s.max_hours))
         model.train(
             **train_kwargs(
                 s,
@@ -273,7 +322,7 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
                 seed=cfg.seed,
                 device=device,
                 translate=translate,
-                project=Path(tmp) / "train",
+                project=train_dir(cfg),
             )
         )
         save_dir = Path(model.trainer.save_dir)
