@@ -8,7 +8,7 @@ inputs:
   - martahr/rftrace-2026-12-04-mh-4-greedy-scenes-smoke@k1     # tracks
   - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes-smoke@k1   # frames
   - martahr/rftrace-scenes-v0@v1                               # raw/*.json of the scenes
-  - martahr/rftrace-2026-12-04-mh-5-frame-cnn-lstm-smoke@k1    # weights/: track_lstm.pt + frame_cnn.pt
+  - rftrace-2026-12-04-mh-5-frame-cnn-lstm-smoke@k1            # weights/: track_lstm.pt + frame_cnn.pt
 seed: 0
 smoke: true
 classify:
