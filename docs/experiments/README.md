@@ -21,7 +21,7 @@ for the same reason.
 | `who` | `as` (Alina) or `mh` (Marta), nothing else | |
 | `stage` | `0` checks · `1`–`6` pipeline stage · `scenes` generator · `e2e` whole chain | decides which metric names are allowed |
 | `question` | one plain line: what this run checks | the human description of the run |
-| `commit` | git SHA the Kaggle kernel installed | the exact code |
+| `commit` | git SHA the Kaggle kernel installed; tag `run/<run_id>` points at it | the exact code, reachable even after the run branch is deleted |
 | `config` | path to the YAML with every setting (STFT size, backend, learning rate…) | the exact settings |
 | `raw_config` | only for a stage that reads raw IQ: the stage 1 config its kernel rebuilt the IQ with (subset, threshold); written by `kaggle_pull.py`; absent when the IQ came from a scenes dataset input | the raw IQ is in no dataset (roadmap D11), so this names how it was made |
 | `inputs` | exact data versions read, e.g. `rftrace-frames@v3` | the exact data. "RFUAV test" does not say which STFT made the frames; `@v3` does |
