@@ -18,16 +18,25 @@ import numpy as np
 from rftrace.contracts import Track
 
 N_GEOMETRY = 4
+BANDWIDTH_COLUMN = 1
 MS = 1e-3
 TIME_SCALE = 10 * MS  # 10 ms (one frame) -> 1.0
 MAX_TIME = 10.0  # durations and gaps are clipped at 100 ms
 
 
-def step_geometry(track: Track, sample_rate: float) -> np.ndarray:
+def n_geometry(use_bandwidth: bool = True) -> int:
+    """Geometry values per step: 4, or 3 without the bandwidth."""
+    return N_GEOMETRY if use_bandwidth else N_GEOMETRY - 1
+
+
+def step_geometry(track: Track, sample_rate: float, use_bandwidth: bool = True) -> np.ndarray:
     """float32 (n, 4), one row per detection: Δ centre / fs, bandwidth / fs, duration, Δ start.
 
     Δ centre and Δ start are 0 for the first step. Times are in units of 10 ms, clipped at
-    `MAX_TIME`; Δ centre is clipped to [-1, 1].
+    `MAX_TIME`; Δ centre is clipped to [-1, 1]. `use_bandwidth=False` drops the bandwidth
+    column, (n, 3): in the RFUAV subset each DJI model is tested at a video bandwidth (VTSBW)
+    that its train and val records never have, so a model that reads the bandwidth learns a
+    shortcut that is wrong on test.
     """
     if sample_rate <= 0:
         raise ValueError(f"sample_rate must be positive, got {sample_rate}")
@@ -41,6 +50,8 @@ def step_geometry(track: Track, sample_rate: float) -> np.ndarray:
     out[1:, 3] = np.diff(start) / TIME_SCALE
     out[:, 0] = np.clip(out[:, 0], -1.0, 1.0)
     out[:, 2:] = np.clip(out[:, 2:], 0.0, MAX_TIME)
+    if not use_bandwidth:
+        out = np.delete(out, BANDWIDTH_COLUMN, axis=1)
     return out.astype(np.float32)
 
 

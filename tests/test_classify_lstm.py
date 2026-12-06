@@ -56,6 +56,49 @@ def test_training_learns_an_easy_order_and_keeps_the_best_epoch():
     assert (pred == y).all()
 
 
+def test_inverse_frequency_gives_every_present_class_the_same_total_weight():
+    w = lstm.inverse_frequency(np.array([0, 0, 0, 1]), n_classes=3)
+    np.testing.assert_allclose(w, [4 / (2 * 3), 4 / (2 * 1), 0.0])
+    np.testing.assert_allclose([3 * w[0], 1 * w[1]], [2.0, 2.0])  # n / k each, n in total
+    with pytest.raises(ValueError, match="outside"):
+        lstm.inverse_frequency(np.array([0, 3]), n_classes=3)
+
+
+def test_track_loss_is_the_mean_negative_log_of_the_true_class():
+    probs = np.array([[0.5, 0.5], [0.25, 0.75]], dtype=np.float32)
+    assert lstm.track_loss(probs, np.array([0, 1])) == pytest.approx(
+        -(np.log(0.5) + np.log(0.75)) / 2
+    )
+
+
+def train_easy(**kw):
+    up = [np.linspace(0, 1, 6, dtype=np.float32)[:, None] for _ in range(8)]
+    down = [s[::-1].copy() for s in up]
+    tracks, y = up + down, np.array([0] * 8 + [1] * 8)
+    torch.manual_seed(0)
+    model = lstm.TrackLstm("lstm", 1, hidden=8, layers=1, n_classes=2, dropout=kw.pop("drop", 0))
+    result = lstm.train_lstm(
+        model, tracks, y, tracks, y, max_len=6, epochs=30, batch_size=8, lr=0.05, seed=0,
+        device=CPU, **kw,
+    )  # fmt: skip
+    return model, result
+
+
+def test_select_by_loss_keeps_the_lowest_val_loss_epoch():
+    _, result = train_easy(select_by="loss")
+    losses = [row["val_track_loss"] for row in result.history]
+    assert result.best_epoch == 1 + int(np.argmin(losses))
+    with pytest.raises(ValueError, match="select_by"):
+        train_easy(select_by="f1")
+
+
+def test_regularised_training_still_learns_and_loads_without_dropout():
+    model, result = train_easy(drop=0.3, weight_decay=1e-4, class_weights=True)
+    assert max(row["val_track_acc"] for row in result.history) == 1.0
+    plain = lstm.TrackLstm("lstm", 1, hidden=8, layers=1, n_classes=2)
+    plain.load_state_dict(result.state_dict)  # dropout has no weights
+
+
 def test_bad_inputs_are_refused():
     with pytest.raises(ValueError, match="unknown cell"):
         lstm.TrackLstm("mamba", 3, 4, 1, 2)

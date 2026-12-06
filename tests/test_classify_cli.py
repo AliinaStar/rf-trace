@@ -72,14 +72,14 @@ LSTM_BLOCK = """  lstm:
 
 
 def make_config(
-    tmp_path: Path, backend="vote", smoke=False, weights=None, lstm_weights=None
+    tmp_path: Path, backend="vote", smoke=False, weights=None, lstm_weights=None, lstm_extra=""
 ) -> Path:
     path = tmp_path / "cls.yaml"
     text = CONFIG.format(backend=backend, smoke=str(smoke).lower())
     if weights is not None:
         text += f"  weights: {weights}\n"
     if backend == "lstm":
-        text += LSTM_BLOCK
+        text += LSTM_BLOCK + lstm_extra
         if lstm_weights is not None:
             text += f"    weights: {lstm_weights}\n"
     path.write_text(text, encoding="utf-8")
@@ -505,6 +505,46 @@ def test_lstm_with_both_weights_trains_nothing(tmp_path, monkeypatch, capsys):
     assert info["cell"] == "lstm" and info["max_len"] == 2
     assert cli.main(lstm_argv(tmp_path, data, "train", **given)) == 1
     assert "classify.lstm.weights" in capsys.readouterr().err
+
+
+REGULARISED = """    use_bandwidth: false
+    dropout: 0.3
+    weight_decay: 0.0001
+    class_weights: true
+    select_by: loss
+"""
+
+
+def test_lstm_without_bandwidth_keeps_that_in_its_checkpoint(tmp_path, monkeypatch):
+    """#18: the LSTM may be trained without the bandwidth; whoever reuses its weights steps the
+    same way, whatever the predicting config says."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    first = tmp_path / "first"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(first))
+    data = make_data(tmp_path / "data")
+    assert cli.main(lstm_argv(tmp_path, data, "train", lstm_extra=REGULARISED)) == 0
+    ckpt = torch.load(first / "weights" / "track_lstm.pt", weights_only=True)
+    assert ckpt["use_bandwidth"] is False and ckpt["n_in"] == 512 + 3
+    history = json.loads((first / "diagnostics" / "lstm_history.json").read_text("utf-8"))
+    assert history["select_by"] == "loss" and "val_track_loss" in history["history"][0]
+    assert sum(history["fit_tracks_per_class"].values()) == history["fit_tracks"]
+
+    (data / "weights").mkdir()
+    for name in ("frame_cnn.pt", "track_lstm.pt"):
+        (data / "weights" / name).write_bytes((first / "weights" / name).read_bytes())
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    given = {"weights": "weights/frame_cnn.pt", "lstm_weights": "weights/track_lstm.pt"}
+    assert cli.main(lstm_argv(tmp_path, data, **given)) == 0  # config keeps the default: true
+    info = json.loads((run / "diagnostics" / "lstm_weights.json").read_text(encoding="utf-8"))
+    assert info["use_bandwidth"] is False
+
+
+def test_a_checkpoint_older_than_use_bandwidth_read_the_bandwidth():
+    assert cli.use_bandwidth_of({}) is True
+    assert cli.use_bandwidth_of({"use_bandwidth": False}) is False
 
 
 def test_lstm_training_is_seeded(tmp_path, monkeypatch):

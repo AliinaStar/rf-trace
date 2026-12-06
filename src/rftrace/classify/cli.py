@@ -304,10 +304,18 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
 
 
 def record_steps(
-    cnn_model, data_dir: Path, rid: str, meta: RawMeta, size: int, batch_size: int, device
+    cnn_model,
+    data_dir: Path,
+    rid: str,
+    meta: RawMeta,
+    size: int,
+    batch_size: int,
+    device,
+    use_bandwidth: bool = True,
 ) -> list[tuple[Track, np.ndarray, np.ndarray]]:
-    """Per track of the record: the track, its steps (CNN feature + geometry, (n, 516)) and the
-    CNN's class probabilities per detection (n, n_classes). One CNN pass per record."""
+    """Per track of the record: the track, its steps (CNN feature + geometry, (n, 516), or
+    (n, 515) without the bandwidth) and the CNN's class probabilities per detection
+    (n, n_classes). One CNN pass per record."""
     from rftrace.classify import cnn
 
     tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
@@ -318,7 +326,8 @@ def record_steps(
     out, start = [], 0
     for track, c in zip(tracks, crops, strict=True):
         end = start + len(c)
-        steps = np.concatenate([feats[start:end], step_geometry(track, meta.sample_rate)], axis=1)
+        geometry = step_geometry(track, meta.sample_rate, use_bandwidth)
+        steps = np.concatenate([feats[start:end], geometry], axis=1)
         out.append((track, steps, probs[start:end]))
         start = end
     return out
@@ -334,6 +343,7 @@ def labelled_steps(
     batch_size: int,
     device,
     share: float,
+    use_bandwidth: bool = True,
 ) -> tuple[list[np.ndarray], np.ndarray, list[np.ndarray], np.ndarray]:
     """The steps of every track of the (val) records `ids`, labelled by the recording's model
     and split per record by `steps.split_val_tracks`: (fit, y_fit, select, y_select)."""
@@ -346,7 +356,9 @@ def labelled_steps(
             continue
         if model not in index:
             raise StageError(f"{rid}: labels.model {model!r} is not in the CNN's classes")
-        per_track = record_steps(cnn_model, data_dir, rid, metas[rid], size, batch_size, device)
+        per_track = record_steps(
+            cnn_model, data_dir, rid, metas[rid], size, batch_size, device, use_bandwidth
+        )
         starts = [track.detections[0].t_start for track, _, _ in per_track]
         fit_idx, select_idx = split_val_tracks(starts, share)
         fit += [per_track[i][1] for i in fit_idx]
@@ -378,16 +390,25 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
         cnn_batch,
         device,
         settings.select_share,
+        settings.use_bandwidth,
     )
     print(
         f"lstm on val tracks: fit {len(tr)}, select {len(va)}, cell {cfg.classify.cell}, {device}"
     )
     if not tr:
         raise StageError("no val tracks for the LSTM to learn on; is the val split in the inputs?")
+    fit_counts = np.bincount(y_tr, minlength=len(classes))
+    per_class = zip(classes, fit_counts, strict=True)
+    print("fit tracks per class: " + ", ".join(f"{c} {n}" for c, n in per_class))
     n_in = tr[0].shape[1]
     lstm.torch.manual_seed(cfg.seed)
     model = lstm.TrackLstm(
-        cfg.classify.cell or "lstm", n_in, settings.hidden, settings.layers, len(classes)
+        cfg.classify.cell or "lstm",
+        n_in,
+        settings.hidden,
+        settings.layers,
+        len(classes),
+        dropout=settings.dropout,
     )
     result = lstm.train_lstm(
         model,
@@ -401,6 +422,9 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
         lr=settings.lr,
         seed=cfg.seed,
         device=device,
+        weight_decay=settings.weight_decay,
+        class_weights=settings.class_weights,
+        select_by=settings.select_by,
     )
     lstm_weights.parent.mkdir(parents=True, exist_ok=True)
     data = {  # how the LSTM's training features were made, for the journal entry
@@ -408,6 +432,12 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
         "fit_tracks": len(tr),
         "select_tracks": len(va),
         "select_share": settings.select_share,
+        "fit_tracks_per_class": dict(zip(classes, fit_counts.tolist(), strict=True)),
+        "use_bandwidth": settings.use_bandwidth,
+        "dropout": settings.dropout,
+        "weight_decay": settings.weight_decay,
+        "class_weights": settings.class_weights,
+        "select_by": settings.select_by,
     }
     lstm.torch.save(
         {
@@ -458,10 +488,17 @@ def load_lstm(lstm_weights: Path, classes: list[str]):
     if diag is not None:
         keys = ("run_id", "best_epoch", "cell", "hidden", "layers", "max_len", "classes")
         info = {k: ckpt.get(k) for k in keys}
+        info["use_bandwidth"] = use_bandwidth_of(ckpt)
         (diag / "lstm_weights.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     model = lstm.TrackLstm(ckpt["cell"], ckpt["n_in"], ckpt["hidden"], ckpt["layers"], len(classes))
     model.load_state_dict(ckpt["state_dict"])
-    return model, int(ckpt["max_len"])
+    return model, int(ckpt["max_len"]), use_bandwidth_of(ckpt)
+
+
+def use_bandwidth_of(ckpt: dict) -> bool:
+    """Whether the LSTM read the bandwidth: the checkpoint says, not the predicting config, so
+    a run reusing the weights steps the same way. Checkpoints older than the key had it."""
+    return bool(ckpt.get("use_bandwidth", True))
 
 
 def predict_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path) -> list[Path]:
@@ -470,7 +507,7 @@ def predict_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Pa
 
     assert cfg.classify is not None and cfg.classify.lstm is not None
     cnn_model, classes = load_cnn(cfg, weights)
-    model, max_len = load_lstm(lstm_weights, classes)
+    model, max_len, use_bandwidth = load_lstm(lstm_weights, classes)
     device = cnn.inference_device()
     metas = record_metas(data_dir)
     out_dir = data_dir / "results"
@@ -478,7 +515,9 @@ def predict_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Pa
     size, cnn_batch = cfg.classify.crop_size, cfg.classify.cnn.batch_size
     written = []
     for rid in select_records(metas, cfg.smoke):
-        per_track = record_steps(cnn_model, data_dir, rid, metas[rid], size, cnn_batch, device)
+        per_track = record_steps(
+            cnn_model, data_dir, rid, metas[rid], size, cnn_batch, device, use_bandwidth
+        )
         results = []
         if per_track:
             seqs = [steps for _, steps, _ in per_track]
