@@ -48,6 +48,17 @@ kernel `<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to
 a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
 The run_id must keep the kernel name within 50 characters.
 
+Before it uploads anything, a real (not `--dry-run`, not `smoke: true`) run tags HEAD with the
+annotated tag `run/<run_id>` and pushes it to origin. Run configs are not reviewed, so a run is
+often pushed from a branch that is never merged; the tag keeps the commit the journal entry names
+(`commit:`) reachable after that branch is deleted. Pushing the same run_id again at the same
+commit leaves the tag alone. If the tag (local or on origin) points at another commit, the script
+stops: a rerun of the same run_id after a fix (a new kernel version, `@v2`) passes `--retag`,
+which moves the tag to HEAD and force-pushes it (the journal entry, written by `kaggle_pull.py`
+from the last version's manifest, names the new commit too); anything else gets a new run_id.
+Smoke runs are not logged, so they get no tag. The tag is pushed before the kernel, so a failed
+`kaggle kernels push` leaves a tag without a run; harmless, a retry at the same commit passes.
+
 The kernel:
 
 1. installs `rftrace[kaggle]` at the commit (the `kaggle` extra adds ultralytics; torch ships in
