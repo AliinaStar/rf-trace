@@ -289,6 +289,10 @@ class Cnn1dSettings(_Schema):
     epochs: int = Field(gt=0)
     batch_size: int = Field(ge=2, description="batch norm needs batches of at least 2")
     lr: float = Field(gt=0)
+    class_weights: bool = Field(
+        default=False,
+        description="weight the loss by inverse class frequency of the training pieces",
+    )
 
 
 class FingerprintSettings(_Schema):

@@ -55,6 +55,18 @@ def _rotate(x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
     return torch.stack([i * cos - q * sin, i * sin + q * cos], dim=1)
 
 
+def inverse_frequency(labels: np.ndarray, n_classes: int) -> np.ndarray:
+    """float32 (n_classes,): n / (k * count) per present class (sklearn's "balanced"), so each of
+    the k present classes weighs n / k in total; 0 for a class without pieces (never a target)."""
+    counts = np.bincount(np.asarray(labels, dtype=np.int64), minlength=n_classes)
+    if len(counts) > n_classes:
+        raise ValueError(f"a label is outside 0..{n_classes - 1}")
+    present = counts > 0
+    out = np.zeros(n_classes, dtype=np.float64)
+    out[present] = counts.sum() / (present.sum() * counts[present])
+    return out.astype(np.float32)
+
+
 @dataclass
 class TrainResult:
     state_dict: dict
@@ -74,16 +86,21 @@ def train_cnn1d(
     lr: float,
     seed: int,
     device: torch.device,
+    class_weights: bool = False,
 ) -> TrainResult:
-    """Adam + cross-entropy; keeps the weights of the epoch with the best val accuracy (earliest
-    on a tie), the last epoch without val pieces. As stage 5's `train_cnn`."""
+    """Adam + cross-entropy, optionally weighted by `inverse_frequency` of the training pieces;
+    keeps the weights of the epoch with the best val accuracy (earliest on a tie), the last
+    epoch without val pieces. As stage 5's `train_cnn`."""
     if batch_size < 2 or len(x_train) < 2:
         raise ValueError("batch norm needs at least 2 pieces per batch and 2 training pieces")
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
     model.to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
-    loss_fn = nn.CrossEntropyLoss()
+    weight = None
+    if class_weights:
+        weight = torch.from_numpy(inverse_frequency(y_train, model[-1].out_features)).to(device)
+    loss_fn = nn.CrossEntropyLoss(weight=weight)
     x_t, y_t = to_input(x_train), torch.from_numpy(y_train.astype(np.int64))
     best: TrainResult | None = None
     best_acc = -1.0
