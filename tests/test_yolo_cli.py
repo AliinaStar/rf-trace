@@ -252,6 +252,19 @@ def test_train_fine_tunes_with_the_config_and_keeps_the_best_weights(tmp_path, f
     assert history.read_text(encoding="utf-8").startswith("epoch")
 
 
+def test_train_kwargs_pass_the_config_to_ultralytics(tmp_path):
+    s = load_config(write_config(tmp_path)).detect.yolo
+    kw = yolo.train_kwargs(
+        s, data_yaml=Path("d.yaml"), smoke=False, seed=7, device="0", translate=0.3,
+        project=Path("p"),
+    )  # fmt: skip
+    assert kw == {
+        "data": "d.yaml", "epochs": 5, "imgsz": 640, "batch": 4, "seed": 7,
+        "deterministic": True, "device": "0", "translate": 0.3, "project": "p", "name": "run",
+        "exist_ok": True, "plots": False,
+    }  # fmt: skip
+
+
 def test_smoke_trains_one_epoch(tmp_path, fake_yolo):
     data = tmp_path / "data"
     write_data(data)

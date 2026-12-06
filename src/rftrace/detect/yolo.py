@@ -215,6 +215,33 @@ def inference_device() -> str:
     return "0" if torch.cuda.is_available() else "cpu"
 
 
+def train_kwargs(
+    s: YoloSettings,
+    *,
+    data_yaml: Path,
+    smoke: bool,
+    seed: int,
+    device: str,
+    translate: float,
+    project: Path,
+) -> dict:
+    """The arguments of ultralytics `model.train`. Pure, so the tests see them without torch."""
+    return {
+        "data": str(data_yaml),
+        "epochs": 1 if smoke else s.epochs,
+        "imgsz": s.imgsz,
+        "batch": s.batch_size,
+        "seed": seed,
+        "deterministic": True,
+        "device": device,
+        "translate": translate,
+        "project": str(project),
+        "name": "run",
+        "exist_ok": True,
+        "plots": False,
+    }
+
+
 # --- commands ------------------------------------------------------------------------------
 
 
@@ -239,18 +266,15 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path) -> Path:
         data_yaml = build_dataset(Path(tmp) / "dataset", data_dir, inputs, ids, s.tiles)
         model = YOLO(s.weights)
         model.train(
-            data=str(data_yaml),
-            epochs=1 if cfg.smoke else s.epochs,
-            imgsz=s.imgsz,
-            batch=s.batch_size,
-            seed=cfg.seed,
-            deterministic=True,
-            device=device,
-            translate=translate,
-            project=str(Path(tmp) / "train"),
-            name="run",
-            exist_ok=True,
-            plots=False,
+            **train_kwargs(
+                s,
+                data_yaml=data_yaml,
+                smoke=cfg.smoke,
+                seed=cfg.seed,
+                device=device,
+                translate=translate,
+                project=Path(tmp) / "train",
+            )
         )
         save_dir = Path(model.trainer.save_dir)
         best = save_dir / "weights" / "best.pt"
