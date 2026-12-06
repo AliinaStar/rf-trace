@@ -9,6 +9,10 @@ const DEMO = window.RFTRACE_DEMO || null;   // set by data/demo.js when it was b
 const REAL = !!DEMO;
 // the real record carries stage 5's verdicts (results/ of the frozen classifier) for its tracks
 const VERDICT = REAL && DEMO.tracks.some(t => t.votes?.length);
+// who drew the real record's boxes: the frozen YOLO, or the threshold of stage 1 (oracle boxes);
+// a demo.js written before scripts/ui_demo.py exported it is the threshold record of #85
+const BY_YOLO = REAL && DEMO.meta.boxes_from === 'yolo';
+const RAN_ON = BY_YOLO ? 'етапи 1–4 прораховано на Kaggle тими самими вагами' : 'етапи 1–4 прораховано на ноутбуці';
 
 // ---------- constants: one recording, cut like configs/stft_512.yaml ----------
 const N = REAL ? DEMO.meta.n_frames : 124;  // 1.0 s: 10 ms frames, 2 ms overlap -> 8 ms step
@@ -265,12 +269,17 @@ function tapePoints(strip, base) {
 
 // Real-mode copy shared by both pages: plain words for a wide audience, no pipeline jargon.
 const COPY = REAL ? {
-  boxes: 'Тут рамки намалював простий поріг: обведено все, що помітно гучніше за шум. Нейромережа YOLO мала б знаходити ці сплески сама, але поки знаходить приблизно половину.',
-  boxMark: 'рамка за порогом',
-  boxesDone: n => `У всіх ${N} кадрах поріг обвів <b>${num(n)}</b> ${plural(n, 'сплеск', 'сплески', 'сплесків')} сигналу, кожен окремо. Зшити їх у передавачі має наступний крок.`,
+  boxes: BY_YOLO
+    ? 'Тут рамки намалювала нейромережа YOLO із замороженими вагами: у кожному кадрі вона обводить усе, що схоже на передавач. Справжніх сплесків вона поки знаходить приблизно половину.'
+    : 'Тут рамки намалював простий поріг: обведено все, що помітно гучніше за шум. Нейромережа YOLO мала б знаходити ці сплески сама, але поки знаходить приблизно половину.',
+  boxMark: BY_YOLO ? 'рамка YOLO' : 'рамка за порогом',
+  boxesDone: n => `У всіх ${N} кадрах ${BY_YOLO ? 'YOLO обвела' : 'поріг обвів'} <b>${num(n)}</b> ${plural(n, 'сплеск', 'сплески', 'сплесків')} сигналу, кожен окремо. Зшити їх у передавачі має наступний крок.`,
   tracks: rec => {
-    const [T1] = rec.tracks, rest = rec.dets.length - T1.detections.length;
-    return `Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Тут майже все зшилося в один трек на ${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, це відеосигнал дрона. Осторонь лишились тільки ${nOf(rest, 'рамка', 'рамки', 'рамок')} біля верхнього краю смуги.`;
+    const [T1] = rec.tracks, rest = rec.dets.length - T1.detections.length, others = rec.tracks.length - 1;
+    const aside = others
+      ? `Решта ${nOf(rest, 'рамка', 'рамки', 'рамок')} ${plural(rest, 'розійшлася', 'розійшлися', 'розійшлися')} по ${nOf(others, 'коротшому треку', 'коротших треках', 'коротших треках')}.`
+      : 'Окремих рамок не лишилося.';
+    return `Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Найдовший трек тут тягнеться через ${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}. ${aside}`;
   },
   scope: NUMS.pack ? 'інші секунди того самого польоту, яких модель не бачила під час навчання' : 'усі записи, яких модель не бачила під час навчання',
   from: NUMS.pack ? 'Kaggle, цей політ' : 'Kaggle, увесь тест',

@@ -177,6 +177,15 @@ def results_note(tracks: Sequence[Track], results: Sequence[TrackResult]) -> str
     return "; ".join(problems) or None
 
 
+def boxes_from(tracks: Sequence[Track]) -> str:
+    """Who drew the boxes: "yolo" when any has a confidence below 1, else "threshold".
+
+    The oracle detector (stage 1's threshold boxes) writes confidence 1.0 for every box
+    (src/rftrace/detect/oracle.py); YOLO keeps its own score, at least its `conf` cut-off.
+    """
+    return "yolo" if any(d.confidence < 1 for t in tracks for d in t.detections) else "threshold"
+
+
 def build_demo(
     raw: RawMeta,
     frames_meta: FramesMeta,
@@ -269,6 +278,7 @@ def build_demo(
             "step_ms": round((frames_meta.frame_duration - frames_meta.frame_overlap) * 1000, 4),
             "n_frames": frames_meta.n_frames,
             "frame_px": [fw, fh],
+            "boxes_from": boxes_from(tracks),
         },
         "atlas": {"png": atlas, "cols": cols, "width": width, "height": height},
         "env": envelope(iq),

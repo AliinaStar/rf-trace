@@ -81,6 +81,14 @@ def test_results_note_names_what_does_not_line_up():
     assert "no verdict" in ui_demo.results_note(tracks, [])
 
 
+def test_boxes_from_tells_yolo_from_threshold_boxes():
+    _, _, _, _, tracks = load()
+    assert ui_demo.boxes_from(tracks) == "threshold"  # the fixture holds oracle boxes
+    d = tracks[0].detections[0].model_copy(update={"confidence": 0.62})
+    yolo = [tracks[0].model_copy(update={"detections": [d]})]
+    assert ui_demo.boxes_from(yolo) == "yolo"
+
+
 def test_pool_max_keeps_a_one_pixel_burst():
     img = np.zeros((512, 1953), dtype=np.uint8)
     img[100, 977] = 200
