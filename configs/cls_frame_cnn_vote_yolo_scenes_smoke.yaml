@@ -6,11 +6,11 @@
 # classify.weights is set, so `run` skips training; the cnn block must match the weights.
 # Smoke run of cls_frame_cnn_vote_yolo_scenes.yaml on the scenes smoke chain.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_vote_yolo_scenes_smoke.yaml
-run_id: 2026-12-04-mh-5-cnn-vote-yolo-scenes-smoke
+run_id: 2026-12-06-as-5-cnn-vote-yolo-scenes-smoke
 stage: 5
 question: how often is a track of a scene right when the boxes come from YOLO?
 inputs:
-  - rftrace-2026-12-04-mh-4-greedy-yolo-scenes-smoke@k1   # tracks, from whoever runs this chain
+  - rftrace-2026-12-06-as-4-greedy-yolo-scenes-smoke@k1   # tracks, from whoever runs this chain
   - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes-smoke@k1   # frames
   - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes
   - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt

@@ -6,7 +6,7 @@
 # scenes dataset raw/*.json (labels, split, snr_db; read as data/raw, PR #71); evaluate scores
 # the test split.
 #   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_scenes.yaml
-run_id: 2026-12-04-mh-3-yolov8n-tiles-scenes
+run_id: 2026-12-06-as-3-yolov8n-tiles-scenes
 stage: 3
 question: how many bursts of the scenes does the tiled YOLOv8n trained on RFUAV find?
 inputs:
