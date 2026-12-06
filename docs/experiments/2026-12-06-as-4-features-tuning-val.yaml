@@ -1,0 +1,34 @@
+run_id: 2026-12-06-as-4-features-tuning-val
+date: 2026-12-06
+who: as
+stage: 4
+question: can the features weights lift its idf1 above greedy on the val scenes, and if not, why?
+commit: 6cde84eefabbb337116afd96e7819ffcb7bc9818
+config: configs/trk_features_scenes.yaml
+inputs:
+  - alinastarchenko/rftrace-2026-12-06-as-3-oracle-scenes@k1
+  - martahr/rftrace-scenes-v0@v1
+metrics:
+  idf1: 0.33645297145531117
+  idf1_by_snr:
+    '0': 0.315
+    '10': 0.44
+baseline: 2026-12-06-as-4-greedy-scenes
+artifacts: docs/experiments/notebooks/2026-12-06-as-4-features-tuning-val.ipynb
+status: done
+conclusion: >-
+  No. Laptop, CPU only, notebooks/04_track/01_as_features_tuning.py on the 15 val scenes (6 411
+  oracle detections, 26 true transmitters: 11 scenes with 2 drones, 4 with 1); test never used.
+  metrics are the verdict weights of the config on val (302 tracks, up to 81 per transmitter).
+  Why so many tracks: one true transmitter is one drone, while a drone's links differ in bandwidth
+  and hop; of 2 647 rejected joins to the drone's own open track the bandwidth term is the largest
+  in 1 298 (median 1.2, ~3.3x ratio), period in 784, frequency in 357, duration in 208; median total
+  3.4 vs max_cost 1.5. Not a code bug. The small grid (max_cost, w_bw, w_period, then w_freq, w_dur,
+  history, max_gap) lifts val idf1 only by gluing a scene's drones together: greedy 0.566 (76
+  tracks, purity 0.82); features max_cost 2.5 w_bw 0.25 w_period 0 0.584 (30 tracks, purity
+  0.74); grid best max_cost 3.5 w_bw 0 w_period 0 0.736 (15 tracks, purity 0.74), equal to the
+  trivial tracker with one track per scene (0.736, purity 0.74), which also beats greedy. Purity
+  is the share of a track's matched detections that belong to its majority true transmitter. On
+  1-2-drone scenes idf1 alone cannot rank trackers; report purity and tracks per true transmitter
+  next to it. No tuned config: the #17 verdict stays features below greedy
+  (2026-12-06-as-4-features-scenes).
