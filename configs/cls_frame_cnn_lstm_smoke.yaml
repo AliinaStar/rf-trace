@@ -1,7 +1,7 @@
 # Smoke run of configs/cls_frame_cnn_lstm.yaml (same settings): the smoke records of each split,
 # one LSTM epoch. Smoke runs are not logged.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm_smoke.yaml
-run_id: 2026-12-04-mh-5-frame-cnn-lstm-smoke
+run_id: 2026-12-06-as-5-frame-cnn-lstm-smoke
 stage: 5
 question: does the lstm backend read features, train and score end to end on Kaggle?
 inputs:

@@ -4,7 +4,7 @@
 # The scenes dataset gives raw/*.json (its raw/ is read as data/raw, kaggle/README.md "Stages on
 # scenes"); no --raw-config: the oracle reads no IQ.
 #   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_oracle_scenes.yaml
-run_id: 2026-12-04-mh-3-oracle-scenes
+run_id: 2026-12-06-as-3-oracle-scenes
 stage: 3
 question: does the oracle write detections for every scene?
 inputs:

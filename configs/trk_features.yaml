@@ -6,7 +6,7 @@
 # transmitter (gt_track_id 0), so idf1 here rewards gluing everything into one track: report it
 # with tracks_per_true_transmitter, but the verdict of #17 is idf1 on scenes. Weights are a first
 # guess, not tuned.
-run_id: 2026-12-04-mh-4-features
+run_id: 2026-12-06-as-4-features
 stage: 4
 question: does association by bandwidth, duration and period keep a link in fewer tracks than greedy?
 inputs:

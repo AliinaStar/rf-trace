@@ -3,14 +3,14 @@
 # Nothing is trained: both weights come from the oracle LSTM run's kernel output. Set its @k<N>
 # to the version that ran. Compare with 2026-12-02-mh-5-frame-cnn-vote-yolo (CNN retrained there).
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm_yolo.yaml
-run_id: 2026-12-04-mh-5-frame-cnn-lstm-yolo
+run_id: 2026-12-06-as-5-frame-cnn-lstm-yolo
 stage: 5
 question: does the LSTM trained on oracle tracks keep its accuracy on YOLO + greedy tracks?
 inputs:
   - martahr/rftrace-raw@v2
   - martahr/rftrace-2026-12-02-mh-4-greedy-yolo@k1      # its data/tracks
   - martahr/rftrace-2026-12-01-mh-2-stft-512@k1         # the P1-7 frames
-  - rftrace-2026-12-04-mh-5-frame-cnn-lstm@k1           # weights/: track_lstm.pt + frame_cnn.pt
+  - rftrace-2026-12-06-as-5-frame-cnn-lstm@k1           # weights/: track_lstm.pt + frame_cnn.pt
 seed: 0
 smoke: false
 classify:
