@@ -11,10 +11,10 @@ run_id: 2026-12-05-mh-5-cnn-lstm-scenes
 stage: 5
 question: does the LSTM name the drones of scenes with 1-3 drones more often than voting does?
 inputs:
-  - martahr/rftrace-2026-12-04-mh-4-greedy-scenes@k1       # tracks
+  - rftrace-2026-12-04-mh-4-greedy-scenes@k1               # tracks, from whoever runs this chain
   - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1     # frames
   - martahr/rftrace-scenes-v0@v1                           # raw/*.json of the scenes
-  - martahr/rftrace-2026-12-04-mh-5-frame-cnn-lstm@k1      # weights/: track_lstm.pt + frame_cnn.pt
+  - rftrace-2026-12-04-mh-5-frame-cnn-lstm@k1              # weights/: track_lstm.pt + frame_cnn.pt
 seed: 0
 smoke: false
 classify:
