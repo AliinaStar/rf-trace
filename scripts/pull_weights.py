@@ -1,6 +1,6 @@
 """Pull the frozen weights and the demo record of a GitHub Release to the laptop.
 
-    uv run python scripts/pull_weights.py [--tag weights-2026-12-05]
+    uv run python scripts/pull_weights.py [--tag weights-2026-12-06]
 
 Downloads every asset of the release with `gh release download` (the repo is private, so `gh`
 must be logged in) into runs/_release/<tag>/, checks each file against the sha256 in the
@@ -9,6 +9,8 @@ release's WEIGHTS.md and places it:
 - `<name>.pt` -> runs/<run_id>/weights/<name>.pt, run_id from its WEIGHTS.md row;
 - `demo-<record_id>.zip` -> unzipped into data/demo/ (frames/, raw/, detections/, tracks/,
   results/). Files already in data/demo/ stay; the record's own files are overwritten.
+  The zip carries the record's raw IQ too, so the UI pages build from it with no other source:
+  `uv run python scripts/ui_demo.py --data-dir data/demo --record <record_id>`.
 
 WEIGHTS.md is the source of truth for which files a release has and their hashes.
 `TAG` pins the release on purpose, so a commit always pulls the weights it was tested with:
@@ -30,7 +32,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "AliinaStar/rf-trace"
-TAG = "weights-2026-12-05"
+TAG = "weights-2026-12-06"
 INDEX = "WEIGHTS.md"
 DEMO_DIRS = ("frames", "raw", "detections", "tracks", "results")
 
