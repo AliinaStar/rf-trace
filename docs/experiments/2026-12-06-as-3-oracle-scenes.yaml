@@ -1,0 +1,21 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-3-oracle-scenes
+date: 2026-12-06
+who: as
+stage: 3
+question: does the oracle write detections for every scene?
+commit: 46cf133bd202683a1442f4b189677ff648ae1953
+config: configs/det_oracle_scenes.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+metrics:
+  map50: null
+baseline: 2026-12-01-mh-3-oracle
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-3-oracle-scenes@v1
+status: done
+conclusion: >-
+  Yes: 54 122 detections on all 100 scenes of scenes-v0@v1, in 17.3 s, from the stage 2 scenes
+  kernel output (@k1). The oracle copies the labelled boxes, so map50 is 1 by construction and
+  not computed; this run only feeds the trackers and classifiers on scenes (#14, #17, #18).
