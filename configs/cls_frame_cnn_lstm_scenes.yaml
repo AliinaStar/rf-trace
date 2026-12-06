@@ -7,14 +7,14 @@
 # (D10); acc_*_by_snr give the scene levels 0 and 10 dB (nominal, D12). Set the LSTM run's @k<N>
 # to the version that ran. Run from martahr (the inputs are hers); smoke first.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm_scenes.yaml
-run_id: 2026-12-05-mh-5-cnn-lstm-scenes
+run_id: 2026-12-06-as-5-cnn-lstm-scenes
 stage: 5
 question: does the LSTM name the drones of scenes with 1-3 drones more often than voting does?
 inputs:
-  - rftrace-2026-12-04-mh-4-greedy-scenes@k1               # tracks, from whoever runs this chain
+  - rftrace-2026-12-06-as-4-greedy-scenes@k1               # tracks, from whoever runs this chain
   - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1     # frames
   - martahr/rftrace-scenes-v0@v1                           # raw/*.json of the scenes
-  - rftrace-2026-12-04-mh-5-frame-cnn-lstm@k1              # weights/: track_lstm.pt + frame_cnn.pt
+  - rftrace-2026-12-06-as-5-frame-cnn-lstm@k1              # weights/: track_lstm.pt + frame_cnn.pt
 seed: 0
 smoke: false
 classify:

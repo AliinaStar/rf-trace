@@ -1123,18 +1123,21 @@ def test_real_features_tracker_configs_render_on_cpu(tmp_path, config):
 @pytest.mark.parametrize(
     ("config", "weights_from"),
     [
-        ("configs/cls_frame_cnn_lstm_smoke.yaml", "rftrace-2026-12-01-mh-5-frame-cnn-vote"),
-        ("configs/cls_frame_cnn_lstm.yaml", "rftrace-2026-12-01-mh-5-frame-cnn-vote"),
-        ("configs/cls_frame_cnn_lstm_yolo.yaml", "rftrace-2026-12-04-mh-5-frame-cnn-lstm"),
+        ("configs/cls_frame_cnn_lstm_smoke.yaml", "martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote"),
+        ("configs/cls_frame_cnn_lstm.yaml", "martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote"),
+        (
+            "configs/cls_frame_cnn_lstm_yolo.yaml",
+            "alinastarchenko/rftrace-2026-12-06-as-5-frame-cnn-lstm",
+        ),
     ],
 )
 def test_real_lstm_configs_render_on_a_gpu_with_one_weights_source(tmp_path, config, weights_from):
     root = kaggle_run.ROOT
     cfg = kaggle_run.load_config(root / config)
-    kernel_dir = kaggle_run.build(root, config, cfg, "5", "martahr", "c0ffee1", tmp_path)
+    kernel_dir = kaggle_run.build(root, config, cfg, "5", "alinastarchenko", "c0ffee1", tmp_path)
     meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
     assert meta["enable_gpu"] is True
-    assert f"martahr/{weights_from}" in meta["kernel_sources"]
+    assert weights_from in meta["kernel_sources"]
     assert runner_constants(kernel_dir)["IQ_STEPS"] == []
 
 
@@ -1288,7 +1291,7 @@ def test_real_oracle_chain_configs_on_scenes_render(tmp_path, stage, config):
     data/raw, and no stage takes a --raw-config. A smoke config reads only smoke outputs."""
     root = kaggle_run.ROOT
     cfg = kaggle_run.load_config(root / config)
-    assert cfg.run_id.split("-")[3] == "mh" and cfg.smoke == config.endswith("_smoke.yaml")
+    assert cfg.run_id.split("-")[3] in ("mh", "as") and cfg.smoke == config.endswith("_smoke.yaml")
     if cfg.smoke:
         kernels = [i for i in cfg.inputs if "-mh-5-frame-cnn-vote@" not in i and "@k" in i]
         assert kernels and all("-smoke@k" in i for i in kernels)

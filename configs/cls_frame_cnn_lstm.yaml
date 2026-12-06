@@ -11,7 +11,7 @@
 # another on test (data_rfuav_subset.yaml), so the bandwidth is not fed; and there are only about
 # 135 fitting tracks, most of them AVATA2 and FPV, hence a small LSTM, dropout, weight decay,
 # class weights, and the epoch picked by the lowest loss of the select tracks.
-run_id: 2026-12-04-mh-5-frame-cnn-lstm
+run_id: 2026-12-06-as-5-frame-cnn-lstm
 stage: 5
 question: does reading a track's detections in order (LSTM) name the model more often than voting?
 inputs:

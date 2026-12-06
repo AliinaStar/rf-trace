@@ -6,11 +6,11 @@
 #   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_features_scenes.yaml
 # Score both trackers on the pulled tracks: rftrace.evaluate --stage 4 (idf1, idf1_by_snr at the
 # scene levels 0 and 10 dB, nominal, D12). Weights as trk_features.yaml, not tuned.
-run_id: 2026-12-05-mh-4-features-scenes
+run_id: 2026-12-06-as-4-features-scenes
 stage: 4
 question: does the features tracker keep each drone of a scene under one id more often than greedy?
 inputs:
-  - rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections, from whoever runs this chain
+  - rftrace-2026-12-06-as-3-oracle-scenes@k1   # detections, from whoever runs this chain
 seed: 0
 smoke: false
 track:
