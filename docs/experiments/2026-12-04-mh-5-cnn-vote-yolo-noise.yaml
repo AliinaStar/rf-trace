@@ -1,0 +1,54 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-5-cnn-vote-yolo-noise
+date: 2026-12-06
+who: mh
+stage: 5
+question: how does the accuracy of the YOLO chain fall with the SNR of noisy test
+  copies?
+commit: fc9dd71f1b7e231c7ec34d91512fbbb27c189b09
+config: configs/cls_frame_cnn_vote_yolo_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-4-greedy-yolo-noise@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2
+- martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1
+metrics:
+  acc_frame: 0.24024735676024342
+  acc_vote: 0.41595441595441596
+  gain_pp: 17.570705919417254
+  acc_frame_by_snr:
+    -10: 0.0
+    -5: 0.18023389130933273
+    0: 0.18154345102085945
+    5: 0.2615289109613338
+    10: 0.2888454861111111
+  acc_vote_by_snr:
+    -10: 0.0
+    -5: 0.10648148148148148
+    0: 0.24
+    5: 0.6601123595505618
+    10: 0.665
+  gain_pp_by_snr:
+    -10: 0.0
+    -5: -7.375240982785125
+    0: 5.845654897914054
+    5: 39.8583448589228
+    10: 37.61545138888889
+baseline: 2026-12-04-mh-5-frame-cnn-vote-noise
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-5-cnn-vote-yolo-noise@v2
+status: done
+conclusion: >-
+  The whole YOLO chain on noisy copies ends at acc_e2e 0.25 against 0.28 for the oracle chain on
+  the same copies (47 of 185 drones right; 45 found by no track). By level: 0, 0.11, 0.24, 0.46
+  and 0.46 from -10 to +10 dB (oracle 0.08, 0.19, 0.27, 0.41, 0.43). The detector loses most
+  (recall 0.11, idf1 0.11 against 1 and 0.63), but the tracks that survive are easier to name:
+  acc_vote 0.42 over 1 404 tracks (oracle 0.32), 0.66 and 0.67 at +5 and +10 dB (oracle 0.53,
+  0.59), so at those levels the YOLO chain ends slightly above the oracle one. Likely reason, not
+  checked: YOLO keeps the strong bursts the CNN reads well and drops the weak ones. At -10 dB all
+  182 scored tracks are wrong. Voting helps from 0 dB up (gain_pp +6, +40, +38) and hurts at
+  -5 dB (-7). 463 tracks are false (no true box under them) and are not scored. Macro-F1 0.27
+  per detection, 0.27 per track. Same P1-7 CNN as the baseline, predict only, 35 min on a
+  Kaggle GPU. The kernel ran at fc9dd71, before the D10 scoring fix, so its own numbers (acc_vote
+  0.38) score false tracks against the record's model. The metrics above are re-scored on the
+  laptop with `python -m rftrace.evaluate --stage 5` and `--stage e2e --reference-dir` on the
+  oracle chain, at main 5e03e54. Levels are nominal (D12).
