@@ -1,0 +1,28 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-04-mh-3-yolov8n-tiles-noise
+date: 2026-12-04
+who: mh
+stage: 3
+question: how many bursts does the tiled YOLOv8n of the clean frames still find in
+  noisy copies?
+commit: fc9dd71f1b7e231c7ec34d91512fbbb27c189b09
+config: configs/det_yolov8n_tiles_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2
+- martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1
+metrics:
+  map50: 0.09539518273137036
+baseline: 2026-12-04-mh-3-yolov8n-tiles
+artifacts: kaggle:martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles-noise@v1
+status: done
+conclusion: >-
+  Added noise breaks the tiled YOLOv8n trained on clean frames: map50 on the noisy copies 0.10
+  against 0.54 on the clean test records. The written detections (conf 0.25) find 34 435 of
+  306 380 true pieces (5 levels x 61 276), 271 945 missed, 43 507 false boxes: recall 0.11 at
+  precision 0.44 (clean 0.57 at 0.70). Recall by level climbs from 0.03 at -10 dB through 0.04
+  (-5), 0.09 (0), 0.17 (5) to 0.23 at +10 dB, so even the mildest level loses most bursts;
+  precision stays 0.36-0.50. The model never saw noise in training, so this is the floor a
+  noise-augmented run has to beat. Level is nominal (D12). Recall, precision and missed/false
+  boxes scored on the laptop with `python -m rftrace.evaluate --stage 3`; no map50 per level,
+  the yolo run reports one number. 2 h 7 min on a Kaggle GPU (inference only).
