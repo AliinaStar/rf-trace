@@ -10,7 +10,7 @@ run_id: 2026-12-05-mh-4-features-scenes
 stage: 4
 question: does the features tracker keep each drone of a scene under one id more often than greedy?
 inputs:
-  - martahr/rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections
+  - rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections, from whoever runs this chain
 seed: 0
 smoke: false
 track:
