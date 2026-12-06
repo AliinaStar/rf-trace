@@ -28,3 +28,4 @@ fingerprint:
     epochs: 20
     batch_size: 256
     lr: 0.001
+    class_weights: true  # pieces per class differ many times over (MINI4 17-22 boxes a frame; FUTABA, H16 2 train records)
