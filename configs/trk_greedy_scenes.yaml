@@ -5,7 +5,7 @@ run_id: 2026-12-04-mh-4-greedy-scenes
 stage: 4
 question: does the greedy tracker write tracks for every scene?
 inputs:
-  - martahr/rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections
+  - rftrace-2026-12-04-mh-3-oracle-scenes@k1   # detections, from whoever runs this chain
 seed: 0
 smoke: false
 track:
