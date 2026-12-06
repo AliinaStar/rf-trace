@@ -7,6 +7,12 @@
 
 const DEMO = window.RFTRACE_DEMO || null;   // set by data/demo.js when it was built
 const REAL = !!DEMO;
+// the real record carries stage 5's verdicts (results/ of the frozen classifier) for its tracks
+const VERDICT = REAL && DEMO.tracks.some(t => t.votes?.length);
+// who drew the real record's boxes: the frozen YOLO, or the threshold of stage 1 (oracle boxes);
+// a demo.js written before scripts/ui_demo.py exported it is the threshold record of #85
+const BY_YOLO = REAL && DEMO.meta.boxes_from === 'yolo';
+const RAN_ON = BY_YOLO ? 'етапи 1–4 прораховано на Kaggle тими самими вагами' : 'етапи 1–4 прораховано на ноутбуці';
 
 // ---------- constants: one recording, cut like configs/stft_512.yaml ----------
 const N = REAL ? DEMO.meta.n_frames : 124;  // 1.0 s: 10 ms frames, 2 ms overlap -> 8 ms step
@@ -145,6 +151,36 @@ function buildRecording(source) {
   };
 }
 
+// A track's majority over its votes: { model, n, total, share }, or null without votes.
+function verdictOf(t) {
+  if (!t?.votes.length) return null;
+  const [model, n] = tally(t.votes)[0];
+  return { model, n, total: t.votes.length, share: n / t.votes.length };
+}
+
+// The tracks other than track 1 that have votes, and how many of them side with track 1.
+function othersAgree(rec) {
+  const [T1, ...rest] = rec.tracks, w = verdictOf(T1)?.model;
+  const voted = rest.filter(t => t.votes.length);
+  return { agree: voted.filter(t => verdictOf(t).model === w).length, total: voted.length, model: w };
+}
+
+// Every track's verdict as list items: number, frames, model, share of its votes.
+function verdictItems(rec) {
+  return rec.tracks.filter(t => t.votes.length).map((t, k) => {
+    const v = verdictOf(t), win = v.model === verdictOf(rec.tracks[0]).model;
+    return `<li class="verdicts__row${win ? ' verdicts__row--win' : ''}"><span class="verdicts__no">${k + 1}</span><span class="verdicts__len">${nOf(t.n_frames, 'кадр', 'кадри', 'кадрів')}</span><span class="verdicts__model">${v.model}</span><span class="verdicts__n">${pct(v.share)}</span></li>`;
+  }).join('');
+}
+
+// The tracks' verdicts in one line, for a screen with no room for the list:
+// "8 за YUNZHUO H16, по одному за DJI MINI3, SIYI MK15".
+function verdictsLine(rec) {
+  const t = tally(rec.tracks.filter(x => x.votes.length).map(x => ({ type_pred: verdictOf(x).model })));
+  const many = t.filter(([, n]) => n > 1).map(([m, n]) => `${n} за ${m}`), ones = t.filter(([, n]) => n === 1).map(([m]) => m);
+  return [...many, ...(ones.length ? [`${ones.length > 1 ? 'по одному' : 'один'} за ${ones.join(', ')}`] : [])].join('; ');
+}
+
 function tally(votes) {
   const t = {}; for (const v of votes) t[v.type_pred] = (t[v.type_pred] || 0) + 1;
   return Object.entries(t).sort((a, b) => b[1] - a[1]);
@@ -170,7 +206,10 @@ function loadRecording(source) {
   const kindOf = id => id === t1?.track_id ? 't1' : id === t2?.track_id ? 't2' : size.get(id) === 1 ? 'trim' : 'other';
   const dets = DEMO.dets.map(([frame_idx, x, y, w, h, track_id, f_low, f_high]) =>
     ({ frame_idx, x, y, w, h, track_id, f_low, f_high, confidence: 1, kind: kindOf(track_id) }));
-  const tracks = DEMO.tracks.map(t => ({ ...t, detections: dets.filter(d => d.track_id === t.track_id), votes: [] }));
+  const tracks = DEMO.tracks.map(t => ({
+    ...t, detections: dets.filter(d => d.track_id === t.track_id),
+    votes: (t.votes || []).map(([frame_idx, type_pred, type_conf], det_idx) => ({ det_idx, frame_idx, type_pred, type_conf })),
+  }));
   return {
     source, meta: SAMPLE, frames, dets, tracks, trims: dets.filter(d => d.kind === 'trim'),
     lstm: null, real: true, journal: DEMO.journal, env: DEMO.env, iq: DEMO.iq, iq_us: DEMO.iq_us, pins: DEMO.pins,
@@ -230,12 +269,17 @@ function tapePoints(strip, base) {
 
 // Real-mode copy shared by both pages: plain words for a wide audience, no pipeline jargon.
 const COPY = REAL ? {
-  boxes: 'Тут рамки намалював простий поріг: обведено все, що помітно гучніше за шум. Нейромережа YOLO мала б знаходити ці сплески сама, але поки знаходить приблизно половину.',
-  boxMark: 'рамка за порогом',
-  boxesDone: n => `У всіх ${N} кадрах поріг обвів <b>${num(n)}</b> ${plural(n, 'сплеск', 'сплески', 'сплесків')} сигналу, кожен окремо. Зшити їх у передавачі має наступний крок.`,
+  boxes: BY_YOLO
+    ? 'Тут рамки намалювала нейромережа YOLO із замороженими вагами: у кожному кадрі вона обводить усе, що схоже на передавач. Справжніх сплесків вона поки знаходить приблизно половину.'
+    : 'Тут рамки намалював простий поріг: обведено все, що помітно гучніше за шум. Нейромережа YOLO мала б знаходити ці сплески сама, але поки знаходить приблизно половину.',
+  boxMark: BY_YOLO ? 'рамка YOLO' : 'рамка за порогом',
+  boxesDone: n => `У всіх ${N} кадрах ${BY_YOLO ? 'YOLO обвела' : 'поріг обвів'} <b>${num(n)}</b> ${plural(n, 'сплеск', 'сплески', 'сплесків')} сигналу, кожен окремо. Зшити їх у передавачі має наступний крок.`,
   tracks: rec => {
-    const [T1] = rec.tracks, rest = rec.dets.length - T1.detections.length;
-    return `Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Тут майже все зшилося в один трек на ${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, це відеосигнал дрона. Осторонь лишились тільки ${nOf(rest, 'рамка', 'рамки', 'рамок')} біля верхнього краю смуги.`;
+    const [T1] = rec.tracks, rest = rec.dets.length - T1.detections.length, others = rec.tracks.length - 1;
+    const aside = others
+      ? `Решта ${nOf(rest, 'рамка', 'рамки', 'рамок')} ${plural(rest, 'розійшлася', 'розійшлися', 'розійшлися')} по ${nOf(others, 'коротшому треку', 'коротших треках', 'коротших треках')}.`
+      : 'Окремих рамок не лишилося.';
+    return `Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Найдовший трек тут тягнеться через ${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}. ${aside}`;
   },
   scope: NUMS.pack ? 'інші секунди того самого польоту, яких модель не бачила під час навчання' : 'усі записи, яких модель не бачила під час навчання',
   from: NUMS.pack ? 'Kaggle, цей політ' : 'Kaggle, увесь тест',
@@ -243,4 +287,14 @@ const COPY = REAL ? {
   answerTitle: 'Хто в цьому записі насправді',
   doubt: () => `Вище назва дрона з опису запису, а не відповідь, порахована на цій сторінці. Модель на Kaggle правильно називала трек у ${pct(NUMS.vote)} випадків на ${NUMS.pack ? 'інших секундах цього польоту' : 'записах, яких не бачила'}. Коли до записів додали шум, лише в ${pct(NUMS.noise)}.`,
   truth: 'Моделі не бачили цей запис під час навчання, тож перевірка на ньому чесна.',
+  // with stage 5's verdicts for this record (VERDICT)
+  votesIntro: 'Класифікатор дивиться на вирізку кожної рамки треку і називає модель дрона. Окрема рамка часто помиляється, тому відповідає не рамка, а весь трек: перемагає більшість голосів. Голоси тут справжні: їх дала модель із замороженими вагами, саме для цього запису.',
+  votesHint: 'Перші 24 кадри треку 1 і їхні справжні голоси.',
+  voteNote: v => `${v.n} з ${v.total} рамок треку 1 голосують за ${v.model}, це ${pct(v.share)}. Один квадратик означає одну рамку.`,
+  packHead: () => `Для порівняння, прогін на Kaggle: ${COPY.scope}`,
+  verdictDoubt: () => `Цю назву дала модель, а не опис запису. На ${NUMS.pack ? 'інших секундах цього польоту' : 'записах, яких вона не бачила'} модель правильно називала трек у ${pct(NUMS.vote)} випадків${NUMS.noise != null ? `, а коли до записів додали шум, лише в ${pct(NUMS.noise)}` : ''}.`,
+  verdictTruth: model => model === SAMPLE.label
+    ? `В описі запису стоїть <b>${SAMPLE.label}</b>: відповідь збігається. Моделі не бачили цей запис під час навчання, тож перевірка чесна.`
+    : `В описі запису стоїть <b>${SAMPLE.label}</b>, а модель назвала ${model}: відповідь не збігається.`,
+  verdictsHead: n => `Усі ${nOf(n, 'трек', 'треки', 'треків')} цього запису`,
 } : null;

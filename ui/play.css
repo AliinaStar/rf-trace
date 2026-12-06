@@ -163,6 +163,9 @@ body.play {
 .ballot { flex: none; width: min(38cqw, 70cqh); }
 .scene--votes .tally__cells i { height: 1.45rem; }
 .scene--votes .tally__row { grid-template-columns: 9rem minmax(0, 1fr) 3.5rem; }
+/* a real track casts a vote per box, a few hundred: thinner cells keep the tally one block wide */
+.scene--votes .tally--dense .tally__cells { gap: 1px; }
+.scene--votes .tally--dense .tally__cells i { width: 4px; height: .7rem; }
 .ballot__frame.frame { width: 100%; border-width: 4px; }
 .ballot__say { margin: .75rem 0 0; font-size: 1.125rem; color: var(--grease); min-height: 2.9em; }
 .ballot__say b { color: var(--punched); font-weight: 800; }
@@ -298,5 +301,6 @@ body.play {
   .window.pwin { max-height: none; }
   .gate { height: clamp(28rem, 80dvh, 42rem); }
   .stage[data-scene="answer"] .gate { height: 56rem; }
+  .stage[data-scene="answer"]:has(.is-verdict) .gate { height: 61rem; }   /* one fact and line more */
   .prail { position: sticky; bottom: 0; z-index: 3; }
 }

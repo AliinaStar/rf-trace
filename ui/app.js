@@ -207,7 +207,18 @@ function renderChain() {
   // 5 votes
   const vf = $('#vote-frames'); vf.textContent = '';
   if (REAL) {
-    [...new Set(T1.detections.map(d => d.frame_idx))].slice(0, 24).forEach(i => vf.append(frameEl(i, { label: false })));
+    const winner = VERDICT ? verdictOf(T1).model : null;
+    [...new Set(T1.detections.map(d => d.frame_idx))].slice(0, 24).forEach(i => {
+      const f = frameEl(i, { label: false });
+      if (VERDICT) { // the tape shows the frame's majority; a frame holds several boxes of track 1
+        const vs = T1.votes.filter(v => v.frame_idx === i), top = tally(vs)[0]?.[0];
+        f.title = `Кадр ${i + 1}: ${nOf(vs.length, 'голос', 'голоси', 'голосів')}, більшість за ${top}`;
+        f.setAttribute('aria-label', f.title);
+        f.append(el('i', `vote-tape ${top === winner ? 'vote-tape--win' : ''}`));
+      }
+      vf.append(f);
+    });
+    if (VERDICT) setMethod('vote');
     renderPackNumbers();
     renderPins(); renderAnswer();
     requestAnimationFrame(() => { drawAll(); selectFrame(sel); });
@@ -234,9 +245,11 @@ function renderChain() {
 // The first of the 24 frames the reader can pick: twelve before the window of step 4.
 const PICK0 = () => clamp(REC.win - 12, 0, N - 24);
 
+// The journal numbers; with verdicts they go under the record's own tally, as context.
 function renderPackNumbers() {
-  const box = $('#tally'); box.textContent = '';
-  box.append(el('p', 'tally__head', `Прогін на Kaggle: ${COPY.scope}`));
+  const box = $('#tally');
+  if (!VERDICT) box.textContent = '';
+  box.append(el('p', 'tally__head', VERDICT ? COPY.packHead() : `Прогін на Kaggle: ${COPY.scope}`));
   [['Один кадр', NUMS.frame, false], ['Голос треку', NUMS.vote, true]].forEach(([name, p, win]) => {
     if (p == null) return;
     const row = el('div', `tally__row ${win ? 'tally__row--win' : ''}`);
@@ -247,7 +260,7 @@ function renderPackNumbers() {
     box.append(row);
     requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${p * 100}%`; }));
   });
-  box.append(el('p', 'tally__note', COPY.note()));
+  if (!VERDICT) box.append(el('p', 'tally__note', COPY.note()));
 }
 
 function setMethod(method) {
@@ -265,6 +278,7 @@ function setMethod(method) {
       box.append(row);
     });
     const [w, wn] = rows[0];
+    if (REAL) { box.append(el('p', 'tally__note', COPY.voteNote(verdictOf(T1)))); return; }
     box.append(el('p', 'tally__note', `${wn} з ${total} кадрів голосують за ${w}. Це ${pct(wn / total)}: менше половини, але більше, ніж за будь-яку іншу модель. Один квадратик означає один кадр.`));
   } else {
     const rows = Object.entries(REC.lstm).filter(([, p]) => p >= .03);
@@ -329,6 +343,21 @@ function renderPins() {
 
 function renderAnswer() {
   const [T1, T2] = REC.tracks;
+  if (VERDICT) {
+    const v = verdictOf(T1), o = othersAgree(REC);
+    $('#answer-model').textContent = v.model;
+    dl('#facts-answer', [
+      ['Голоси рамок', `${v.n} з ${v.total}, ${pct(v.share)}`],
+      ...(o.total ? [['Інші треки', `${o.agree} з ${o.total} теж за ${o.model}`]] : []),
+      ['Голос треку, Kaggle', `${pct(NUMS.vote)} треків названо правильно`],
+      ['Відбиток, крок 6', 'ще не навчено'],
+    ]);
+    $('#answer-doubt').textContent = COPY.verdictDoubt();
+    $('#answer-other').innerHTML = `<p class="verdicts__head">${COPY.verdictsHead(REC.tracks.length)}</p><ol class="verdicts">${verdictItems(REC)}</ol>`;
+    const truth = $('#answer-truth'); truth.hidden = false;
+    truth.innerHTML = COPY.verdictTruth(v.model);
+    return;
+  }
   if (REAL) {
     $('#h-answer').textContent = COPY.answerTitle;
     $('#answer-model').textContent = SAMPLE.label;
@@ -514,10 +543,10 @@ function realCopy() {
   $('#s-frames .axes').innerHTML = `<span>час: кожен кадр ${num(FRAME_MS)} мс</span><span>частота: ${num(F_MIN / 1e9, 2)}–${num(F_MAX / 1e9, 2)} ГГц</span>`;
   $('#s-boxes .window p').textContent = COPY.boxes;
   $('#s-boxes .loupe__legend').innerHTML = `<span><i class="mark mark--sure"></i>${COPY.boxMark}</span>`;
-  $('#s-votes .window p').textContent = 'Класифікатор дивиться на вирізку кожної рамки треку і називає модель дрона. Один кадр часто помиляється, тому відповідає не кадр, а весь трек: перемагає більшість голосів. Ваг цієї моделі на ноутбуці ще немає, тож тут цифри її прогону на Kaggle.';
+  $('#s-votes .window p').textContent = VERDICT ? COPY.votesIntro : 'Класифікатор дивиться на вирізку кожної рамки треку і називає модель дрона. Один кадр часто помиляється, тому відповідає не кадр, а весь трек: перемагає більшість голосів. Ваг цієї моделі на ноутбуці ще немає, тож тут цифри її прогону на Kaggle.';
   $('#s-votes .seg').hidden = true;
-  $('#s-votes .hint').textContent = 'Перші 24 кадри треку 1, справжні.';
-  $('.bench-foot p').textContent = `Кадри, рамки й треки на цій сторінці справжні: запис ${SAMPLE.record_id} з RFUAV, етапи 1–4 прораховано на ноутбуці. Цифри кроків 5–7 взято з журналу прогонів на Kaggle.`;
+  $('#s-votes .hint').textContent = VERDICT ? COPY.votesHint : 'Перші 24 кадри треку 1, справжні.';
+  $('.bench-foot p').textContent = `Кадри, рамки й треки на цій сторінці справжні: запис ${SAMPLE.record_id} з RFUAV, ${RAN_ON}. ${VERDICT ? 'Голоси й відповідь кроків 5 і 7 дала модель із замороженими вагами, відсотки взято з журналу прогонів на Kaggle.' : 'Цифри кроків 5–7 взято з журналу прогонів на Kaggle.'}`;
 }
 
 // ---------- boot ----------

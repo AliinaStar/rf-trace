@@ -2,7 +2,8 @@
 
     python scripts/ui_demo.py --data-dir data/demo --record <record_id> --out ui/data/demo.js
 
-Reads what stages 1-4 wrote (raw/, frames/, tracks/) and the stage 5 journal entries, and writes
+Reads what stages 1-4 wrote (raw/, frames/, tracks/), stage 5's per-track verdicts (results/,
+when the folder has them) and the stage 5 journal entries, and writes
 `window.RFTRACE_DEMO = {...}`, a classic script the pages load before ui/chain.js. The output is
 derived from RFUAV, so it stays out of git (ui/data/ is ignored); rerun this script to rebuild it.
 
@@ -26,12 +27,14 @@ from rftrace.contracts import (
     FramesMeta,
     RawMeta,
     Track,
+    TrackResult,
     frame_path,
     raw_iq_path,
     read_detections,
     read_frames_meta,
     read_raw_iq,
     read_raw_meta,
+    read_results,
     read_tracks,
 )
 
@@ -155,6 +158,34 @@ def pack_numbers(
     return out
 
 
+def results_note(tracks: Sequence[Track], results: Sequence[TrackResult]) -> str | None:
+    """What does not line up between the tracks and stage 5's verdicts, or None."""
+    by_id = {r.track_id: r for r in results}
+    ids = {t.track_id for t in tracks}
+    problems = []
+    if missing := sorted(ids - by_id.keys()):
+        problems.append(f"no verdict for tracks {missing}")
+    if extra := sorted(by_id.keys() - ids):
+        problems.append(f"verdicts for unknown tracks {extra}")
+    uneven = [
+        t.track_id
+        for t in tracks
+        if t.track_id in by_id and len(by_id[t.track_id].votes) != len(t.detections)
+    ]
+    if uneven:
+        problems.append(f"votes != detections on tracks {uneven}")
+    return "; ".join(problems) or None
+
+
+def boxes_from(tracks: Sequence[Track]) -> str:
+    """Who drew the boxes: "yolo" when any has a confidence below 1, else "threshold".
+
+    The oracle detector (stage 1's threshold boxes) writes confidence 1.0 for every box
+    (src/rftrace/detect/oracle.py); YOLO keeps its own score, at least its `conf` cut-off.
+    """
+    return "yolo" if any(d.confidence < 1 for t in tracks for d in t.detections) else "threshold"
+
+
 def build_demo(
     raw: RawMeta,
     frames_meta: FramesMeta,
@@ -163,10 +194,15 @@ def build_demo(
     tracks: Sequence[Track],
     journal: Mapping[str, object],
     *,
+    results: Sequence[TrackResult] | None = None,
     width: int = 240,
     height: int = 180,
 ) -> dict[str, object]:
-    """The payload of ui/data/demo.js for one record."""
+    """The payload of ui/data/demo.js for one record.
+
+    With `results`, each track row also carries stage 5's verdict (`type_pred`, `type_conf`) and
+    its votes as `[frame_idx, type_pred, type_conf]`, in the order of the track's detections.
+    """
     if len(frames) != frames_meta.n_frames:
         raise ValueError(f"{len(frames)} frames, meta says {frames_meta.n_frames}")
     fh, fw = frames[0].shape
@@ -174,20 +210,27 @@ def build_demo(
     atlas, cols = atlas_png(frames, height, width)
 
     ordered = sorted(tracks, key=lambda t: (-t.n_frames, t.t_start, t.track_id))
+    verdicts = {r.track_id: r for r in results or ()}
     track_rows, dets = [], []
     for t in ordered:
-        track_rows.append(
-            {
-                "track_id": t.track_id,
-                "n_frames": t.n_frames,
-                "gaps": t.gaps,
-                "t_start": round(t.t_start * 1000, 2),
-                "t_end": round(t.t_end * 1000, 2),
-                "frames": sorted({d.frame_idx for d in t.detections}),
-                "f_low": float(np.median([d.f_low for d in t.detections])),
-                "f_high": float(np.median([d.f_high for d in t.detections])),
-            }
-        )
+        row: dict[str, object] = {
+            "track_id": t.track_id,
+            "n_frames": t.n_frames,
+            "gaps": t.gaps,
+            "t_start": round(t.t_start * 1000, 2),
+            "t_end": round(t.t_end * 1000, 2),
+            "frames": sorted({d.frame_idx for d in t.detections}),
+            "f_low": float(np.median([d.f_low for d in t.detections])),
+            "f_high": float(np.median([d.f_high for d in t.detections])),
+        }
+        if (v := verdicts.get(t.track_id)) is not None:
+            row["type_pred"] = v.type_pred
+            row["type_conf"] = round(v.type_conf, 3)
+            row["votes"] = [
+                [b.frame_idx, b.type_pred, round(b.type_conf, 3)]
+                for b in sorted(v.votes, key=lambda b: b.det_idx)
+            ]
+        track_rows.append(row)
         for d in t.detections:
             dets.append(
                 [
@@ -235,6 +278,7 @@ def build_demo(
             "step_ms": round((frames_meta.frame_duration - frames_meta.frame_overlap) * 1000, 4),
             "n_frames": frames_meta.n_frames,
             "frame_px": [fw, fh],
+            "boxes_from": boxes_from(tracks),
         },
         "atlas": {"png": atlas, "cols": cols, "width": width, "height": height},
         "env": envelope(iq),
@@ -278,11 +322,23 @@ def main(argv: list[str] | None = None) -> int:
     in_tracks = sum(len(t.detections) for t in tracks)
     if in_tracks != n_det:
         print(f"note: {n_det} detections, {in_tracks} of them in tracks")
+    results_file = data / "results" / f"{rid}.json"
+    results = read_results(results_file) if results_file.exists() else None
+    if results is not None and (note := results_note(tracks, results)):
+        print(f"note: {note}")
     subset = yaml.safe_load(SUBSET.read_text(encoding="utf-8"))
     journal = pack_numbers(read_entries(), subset, raw)
 
     demo = build_demo(
-        raw, frames_meta, frames, iq, tracks, journal, width=args.width, height=args.height
+        raw,
+        frames_meta,
+        frames,
+        iq,
+        tracks,
+        journal,
+        results=results,
+        width=args.width,
+        height=args.height,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(demo, ensure_ascii=False, separators=(",", ":"))
@@ -294,7 +350,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"{args.out}: {args.out.stat().st_size / 1e6:.1f} MB, {frames_meta.n_frames} frames, "
         f"{len(demo['dets'])} boxes, {len(demo['tracks'])} tracks, "
-        f"pack numbers: {'yes' if 'pack' in journal else 'no'}"
+        f"pack numbers: {'yes' if 'pack' in journal else 'no'}, "
+        f"verdicts: {len(results) if results is not None else 'none'}"
     )
     return 0
 
