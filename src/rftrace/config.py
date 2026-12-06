@@ -251,6 +251,26 @@ class LstmSettings(_Schema):
             " starting) is held out to pick its epoch"
         ),
     )
+    use_bandwidth: bool = Field(
+        default=True,
+        description=(
+            "feed each step's bandwidth / fs; false drops it (RFUAV tests each DJI model at a"
+            " video bandwidth its train and val records never have)"
+        ),
+    )
+    dropout: float = Field(default=0.0, ge=0, lt=1, description="dropout on each step's input")
+    weight_decay: float = Field(default=0.0, ge=0, description="AdamW weight decay; 0: Adam")
+    class_weights: bool = Field(
+        default=False,
+        description="weight the loss by inverse class frequency of the fitting windows",
+    )
+    select_by: Literal["acc", "loss"] = Field(
+        default="acc",
+        description=(
+            "how the select tracks pick the epoch: best track accuracy (earliest on a tie) or"
+            " lowest track loss"
+        ),
+    )
     weights: str | None = Field(
         default=None,
         description=(

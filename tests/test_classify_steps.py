@@ -6,6 +6,7 @@ import pytest
 from rftrace.classify.steps import (
     MAX_TIME,
     N_GEOMETRY,
+    n_geometry,
     split_val_tracks,
     step_geometry,
     windows,
@@ -35,6 +36,14 @@ def test_geometry_is_relative_to_the_previous_detection():
     assert g.shape == (2, N_GEOMETRY) and g.dtype == np.float32
     assert g[0].tolist() == pytest.approx([0.0, 0.1, 0.1, 0.0])  # first step: no Δ
     assert g[1].tolist() == pytest.approx([0.2, 0.1, 0.2, 0.5])  # +20 MHz, 10 MHz, 2 ms, 5 ms
+
+
+def test_geometry_without_bandwidth_drops_only_that_column():
+    t = track([det(0.0, 2.40e9, 2.41e9), det(0.005, 2.42e9, 2.43e9, dur=0.002)])
+    full, short = step_geometry(t, FS), step_geometry(t, FS, use_bandwidth=False)
+    assert short.shape == (2, n_geometry(False)) == (2, N_GEOMETRY - 1)
+    np.testing.assert_array_equal(short, full[:, [0, 2, 3]])
+    assert n_geometry() == N_GEOMETRY
 
 
 def test_absolute_frequency_does_not_change_the_steps():

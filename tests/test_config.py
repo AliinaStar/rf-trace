@@ -333,3 +333,14 @@ def test_lstm_select_share_defaults_to_a_quarter_and_stays_inside_0_1(tmp_path):
     for bad in (0, 1, 1.5):
         (line,) = errors_of(tmp_path, classify(lstm={**LSTM, "select_share": bad}))
         assert "select_share" in line
+
+
+def test_lstm_regularisation_defaults_keep_the_first_runs_meaning(tmp_path):
+    """#18: settings added later default to what the configs written before them did."""
+    s = load_config(write(tmp_path, classify())).classify.lstm
+    assert (s.use_bandwidth, s.dropout, s.weight_decay, s.class_weights, s.select_by) == (
+        True, 0.0, 0.0, False, "acc",
+    )  # fmt: skip
+    for key, bad in (("dropout", 1.0), ("weight_decay", -1), ("select_by", "f1")):
+        (line,) = errors_of(tmp_path, classify(lstm={**LSTM, key: bad}))
+        assert key in line
