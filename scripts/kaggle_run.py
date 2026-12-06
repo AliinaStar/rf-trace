@@ -257,6 +257,11 @@ def raw_plan(
     return steps
 
 
+# kernel-metadata.json `machine_shape` values the Kaggle API accepts for a GPU (kagglesdk
+# ApiSaveKernelRequest.machine_shape; `kaggle kernels push --accelerator` sets the same field).
+ACCELERATORS = ("NvidiaTeslaT4", "NvidiaTeslaP100")
+
+
 def build(
     root: Path,
     config_path: str,
@@ -266,9 +271,12 @@ def build(
     commit: str,
     out: Path,
     raw_config: str | None = None,
+    accelerator: str | None = None,
 ) -> Path:
     """Render the kernel folder `out/<run_id>/` (plus run.json for kaggle_pull) and return it."""
     cli = stage_cli(stage, cfg)
+    if accelerator is not None and not cli.gpu:
+        raise ValueError(f"--accelerator {accelerator}: stage {stage} runs on CPU")
     steps = raw_plan(root, stage, cfg, raw_config, user)
     files = {
         p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
@@ -307,6 +315,7 @@ def build(
         gpu=cli.gpu,
         dataset_sources=dataset_sources(user, kernel_mounts),
         kernel_sources=kernel_sources(kernel_mounts),
+        machine_shape=accelerator,
     )
     run = {
         "run_id": cfg.run_id,
@@ -445,6 +454,11 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="rerun of the same run_id at a new commit: move the run/<run_id> tag to HEAD",
     )
+    p.add_argument(
+        "--accelerator",
+        choices=ACCELERATORS,
+        help="GPU stages only: machine_shape of the kernel; default: Kaggle's default GPU (T4 x2)",
+    )
     args = p.parse_args(argv)
 
     config_path = repo_path(args.config)
@@ -453,7 +467,9 @@ def main(argv: list[str] | None = None) -> None:
     # A dry run pushes nothing, so it renders without Kaggle credentials (placeholder owner).
     user = args.user or kaggle_user(default=DRY_RUN_USER if args.dry_run else None)
     try:
-        kernel_dir = build(ROOT, config_path, cfg, args.stage, user, commit, BUILD, raw_config)
+        kernel_dir = build(
+            ROOT, config_path, cfg, args.stage, user, commit, BUILD, raw_config, args.accelerator
+        )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     print(f"built {kernel_dir} for {user}/{kernel_slug(cfg.run_id)}")

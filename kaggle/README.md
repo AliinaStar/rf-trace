@@ -47,6 +47,9 @@ from that SHA (the wheel in `<user>/rftrace-src`, above). It renders `kaggle/_bu
 kernel `<user>/rftrace-<run_id>`; `--dry-run` renders only. `--user` defaults to the Kaggle API user;
 a dry run without one renders for the placeholder `kaggle-user`, so it needs no `kaggle.json`.
 The run_id must keep the kernel name within 50 characters.
+`--accelerator NvidiaTeslaP100` (or `NvidiaTeslaT4`; GPU stages only) writes `machine_shape` into
+`kernel-metadata.json`; without it Kaggle picks its default GPU (T4 x2). An account runs at most
+2 GPU batch sessions at a time, queued ones included.
 
 Before it uploads anything, a real (not `--dry-run`, not `smoke: true`) run tags HEAD with the
 annotated tag `run/<run_id>` and pushes it to origin. Run configs are not reviewed, so a run is
