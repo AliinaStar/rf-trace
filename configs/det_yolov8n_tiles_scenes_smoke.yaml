@@ -7,7 +7,7 @@
 # the test split.
 # Smoke run of det_yolov8n_tiles_scenes.yaml on the scenes smoke chain.
 #   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_scenes_smoke.yaml
-run_id: 2026-12-04-mh-3-yolov8n-tiles-scenes-smoke
+run_id: 2026-12-06-as-3-yolov8n-tiles-scenes-smoke
 stage: 3
 question: how many bursts of the scenes does the tiled YOLOv8n trained on RFUAV find?
 inputs:
