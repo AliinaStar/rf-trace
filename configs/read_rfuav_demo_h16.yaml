@@ -1,0 +1,21 @@
+# Stage 1 of the release demo record (configs/data_rfuav_demo_h16.yaml, #89) on the laptop, into a
+# folder of its own so the released raw/*.json in data/demo stays as it is:
+#   uv run python -m rftrace.pipeline --data-dir data/demo_h16 --config configs/read_rfuav_demo_h16.yaml
+# Threshold settings as in configs/read_rfuav_subset.yaml.
+run_id: 2026-12-06-as-1-rfuav-demo-h16
+stage: 1
+question: does stage 1 on the laptop rebuild the released demo record's raw output?
+inputs:
+  - kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+seed: 0
+smoke: false
+read:
+  subset: configs/data_rfuav_demo_h16.yaml
+  threshold:
+    nfft: 512
+    pool_rows: 8
+    noise_percentile: 20
+    margin_db: 8.0
+    min_area_cells: 6
+    closing: 3
+    edge_mhz: 3.0
