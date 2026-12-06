@@ -130,10 +130,29 @@ class TileSettings(_Schema):
 
 
 class YoloSettings(_Schema):
-    weights: str = Field(description="starting weights, e.g. yolov8n.pt")
+    weights: str = Field(
+        description=(
+            "starting weights: an ultralytics name (yolov8n.pt), or a path relative to the data"
+            " dir (on Kaggle: `weights/yolo.pt` of a stage 3 kernel output listed in inputs)"
+        )
+    )
     epochs: int = Field(gt=0)
     imgsz: int = Field(gt=0, description="px")
     batch_size: int = Field(gt=0)
+    scale: float | None = Field(
+        default=None, ge=0, lt=1, description="ultralytics scale augmentation; null: its default"
+    )
+    mosaic: float | None = Field(
+        default=None, ge=0, le=1, description="ultralytics mosaic probability; null: its default"
+    )
+    max_hours: float | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "stop training after the epoch past which another would not fit in these hours;"
+            " never adds epochs (unlike ultralytics `time`)"
+        ),
+    )
     conf: float = Field(ge=0, le=1, description="confidence threshold of a kept box")
     iou: float = Field(ge=0, le=1, description="IoU threshold of non-maximum suppression")
     tiles: TileSettings | None = Field(

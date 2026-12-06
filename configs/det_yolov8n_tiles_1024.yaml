@@ -2,24 +2,34 @@
 # size (imgsz 1024 for 512 px tiles), against that run (map50 0.538 at imgsz 512).
 # notebooks/03_detect/01_mh_yolo_misses.py (PR #81): 57 % of its misses are boxes under 8 px high
 # (FUTABA T14SG ~6 px, recall 0.195); a tile keeps all 512 frequency rows, so the tiles alone
-# do not make them bigger. Upscaled 2x, a 6 px burst is 12 px. Everything else as the baseline.
-# The 512 run took 1 h 46 min for 15 epochs; 4x the pixels: expect about 5-7 h of GPU.
+# do not make them bigger. Upscaled 2x, a 6 px burst is 12 px.
+# Fine-tuned from that run's weights (weights/yolo.pt of its kernel output), not from COCO: the
+# 512 run had nearly reached its ceiling by epoch 15 (the 40-epoch run did not beat it), so a few
+# epochs at 1024 cost about a third of a run from scratch (15 epochs at 4x the pixels: 5-7 h).
+# scale 0.2 instead of ultralytics' 0.5: a 0.5 zoom-out shrinks a 12 px burst back to 6 px or
+# less, undoing the upscale. max_hours stops before an epoch that would not fit (Kaggle: 12 h).
+# No mosaic in any epoch: ultralytics closes it once epoch >= epochs - close_mosaic (default 10),
+# so from epoch 0 at 6 epochs (the 512 run had it for 5 of 15). yolo.mosaic changes nothing at
+# <= 10 epochs unless close_mosaic is passed too.
 #   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_1024.yaml
 run_id: 2026-12-04-mh-3-yolov8n-tiles-1024
 stage: 3
-question: does showing the tiles to YOLOv8n at twice their size find more thin bursts?
+question: does fine-tuning the tiled YOLOv8n at twice the tile size find more thin bursts?
 inputs:
-  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the full stage 2 kernel output (frames)
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1       # the full stage 2 kernel output (frames)
   - martahr/rftrace-raw@v2
+  - martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1  # its weights/yolo.pt, the starting point
 seed: 0
 smoke: false
 detect:
   backend: yolo
   yolo:
-    weights: yolov8n.pt
-    epochs: 15
+    weights: weights/yolo.pt  # the 512 tiles run, under the data dir
+    epochs: 6
     imgsz: 1024           # px: a 512 px tile upscaled 2x
     batch_size: 16
+    scale: 0.2
+    max_hours: 6
     conf: 0.25            # kept boxes in detections/
     iou: 0.7              # NMS
     tiles:
