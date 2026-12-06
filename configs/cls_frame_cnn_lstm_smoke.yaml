@@ -23,9 +23,14 @@ classify:
     batch_size: 256
     lr: 0.001
   lstm:
-    hidden: 128
+    hidden: 64
     layers: 1
     max_len: 64      # detections per window
     epochs: 30
     batch_size: 128  # windows
     lr: 0.001
+    use_bandwidth: false
+    dropout: 0.3
+    weight_decay: 0.0001
+    class_weights: true
+    select_by: loss

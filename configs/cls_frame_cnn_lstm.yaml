@@ -6,7 +6,11 @@
 # are hers); smoke first: cls_frame_cnn_lstm_smoke.yaml.
 #   uv run python scripts/kaggle_run.py --stage 5 --config configs/cls_frame_cnn_lstm.yaml
 # The kernel output keeps weights/track_lstm.pt next to a copy of the CNN: the input of
-# cls_frame_cnn_lstm_yolo.yaml. LSTM settings are a first guess, not tuned.
+# cls_frame_cnn_lstm_yolo.yaml. LSTM settings are a first guess, not tuned, but set against two
+# known traps of these val tracks: each DJI model has one video bandwidth (VTSBW) in val and
+# another on test (data_rfuav_subset.yaml), so the bandwidth is not fed; and there are only about
+# 135 fitting tracks, most of them AVATA2 and FPV, hence a small LSTM, dropout, weight decay,
+# class weights, and the epoch picked by the lowest loss of the select tracks.
 run_id: 2026-12-04-mh-5-frame-cnn-lstm
 stage: 5
 question: does reading a track's detections in order (LSTM) name the model more often than voting?
@@ -29,9 +33,14 @@ classify:
     batch_size: 256
     lr: 0.001
   lstm:
-    hidden: 128
+    hidden: 64
     layers: 1
     max_len: 64      # detections per window
     epochs: 30
     batch_size: 128  # windows
     lr: 0.001
+    use_bandwidth: false  # VTSBW differs between val and test for every DJI model
+    dropout: 0.3          # on the 512 CNN features + 3 geometry values of each step
+    weight_decay: 0.0001  # AdamW
+    class_weights: true
+    select_by: loss
