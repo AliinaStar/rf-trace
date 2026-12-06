@@ -1479,3 +1479,41 @@ def test_retag_flag_reaches_the_tag(full_run):
     args = ["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me", "--retag"]
     kaggle_run.main(args)
     assert full_run[0] == ("tag", RUN_ID, True)
+
+
+# --- Accelerator: a GPU kernel can ask for a machine shape (P100 when the T4 queue is stuck) ---
+
+
+def test_a_gpu_kernel_gets_the_machine_shape_asked_for(tmp_path):
+    root = kaggle_run.ROOT
+    config = "configs/cls_frame_cnn_lstm_smoke.yaml"
+    cfg = kaggle_run.load_config(root / config)
+    kernel_dir = kaggle_run.build(
+        root, config, cfg, "5", "alinastarchenko", "c0ffee1", tmp_path, None, "NvidiaTeslaP100"
+    )
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["enable_gpu"] is True and meta["machine_shape"] == "NvidiaTeslaP100"
+
+
+def test_without_an_accelerator_the_metadata_has_no_machine_shape(tmp_path):
+    root = kaggle_run.ROOT
+    config = "configs/cls_frame_cnn_lstm_smoke.yaml"
+    cfg = kaggle_run.load_config(root / config)
+    kernel_dir = kaggle_run.build(root, config, cfg, "5", "alinastarchenko", "c0ffee1", tmp_path)
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert "machine_shape" not in meta
+
+
+def test_an_accelerator_on_a_cpu_stage_is_refused(tmp_path):
+    root = kaggle_run.ROOT
+    config = "configs/trk_greedy_scenes.yaml"
+    cfg = kaggle_run.load_config(root / config)
+    with pytest.raises(ValueError, match="runs on CPU"):
+        kaggle_run.build(
+            root, config, cfg, "4", "alinastarchenko", "c0ffee1", tmp_path, None, "NvidiaTeslaP100"
+        )
+
+
+def test_the_accelerator_flag_accepts_only_known_machine_shapes():
+    with pytest.raises(SystemExit):
+        kaggle_run.main(["--stage", "5", "--config", "x.yaml", "--accelerator", "P100"])

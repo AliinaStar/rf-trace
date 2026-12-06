@@ -139,8 +139,14 @@ def write_kernel(
     gpu: bool = False,
     dataset_sources: list[str] | None = None,
     kernel_sources: list[str] | None = None,
+    machine_shape: str | None = None,
 ) -> Path:
-    """Write `runner.py` and `kernel-metadata.json` (private, internet on) into kernel_dir."""
+    """Write `runner.py` and `kernel-metadata.json` (private, internet on) into kernel_dir.
+
+    `machine_shape` (a GPU kernel only) picks the accelerator; unset, Kaggle's default GPU.
+    """
+    if machine_shape is not None and not gpu:
+        raise ValueError(f"machine_shape {machine_shape} set for a kernel without a GPU")
     kernel_dir.mkdir(parents=True, exist_ok=True)
     (kernel_dir / "runner.py").write_text(script, encoding="utf-8", newline="\n")
     meta = {
@@ -158,6 +164,8 @@ def write_kernel(
         "kernel_sources": kernel_sources or [],
         "model_sources": [],
     }
+    if machine_shape is not None:
+        meta["machine_shape"] = machine_shape
     (kernel_dir / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return kernel_dir
 
