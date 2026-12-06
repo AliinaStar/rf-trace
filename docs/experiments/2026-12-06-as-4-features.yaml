@@ -1,0 +1,38 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-4-features
+date: 2026-12-06
+who: as
+stage: 4
+question: does association by bandwidth, duration and period keep a link in fewer
+  tracks than greedy?
+commit: 46cf133bd202683a1442f4b189677ff648ae1953
+config: configs/trk_features.yaml
+inputs:
+- martahr/rftrace-detections@v2
+metrics:
+  idf1: 0.2129871401527515
+  idf1_by_snr:
+    '1': 0.4885116598079561
+    '6': 0.5227272727272727
+    '15': 0.472
+    '22': 0.29887218045112784
+    '25': 0.03245760355852099
+    '30': 0.5406514490895101
+    '31': 0.21583424807903404
+    '36': 0.13322105263157893
+    '46': 0.04236006051437216
+baseline: 2026-12-01-mh-4-greedy
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-4-features@v1
+status: done
+conclusion: >-
+  No: on the same oracle detections (98 RFUAV records, 28 s) the features tracker splits a link
+  into far more tracks than greedy. On test idf1 0.21 vs 0.63 for greedy, MOTA 0.12 vs 0.52,
+  53 984 vs 29 303 ID switches over 61 276 true pieces (none missed or false); one true
+  transmitter ends in 16 to 254 tracks, 446 tracks of one piece. idf1 by RFUAV snr_db ranges 0.03
+  (25 dB, 46 dB) to 0.54 (30 dB), with no trend in SNR: the loss follows the record's burst
+  pattern, not its noise. On all records idf1 0.23, MOTA 0.10. Scored on the laptop with
+  `python -m rftrace.evaluate --stage 4 --split test` on the pulled tracks; frames/*/meta.json
+  rebuilt from rftrace-raw@v2 with the stage 2 plan of configs/stft_512.yaml (9 checked equal to
+  the stft-512 kernel's). The #17 verdict is on scenes (2026-12-06-as-4-features-scenes), not
+  here.

@@ -1,0 +1,31 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-4-features-scenes
+date: 2026-12-06
+who: as
+stage: 4
+question: does the features tracker keep each drone of a scene under one id more often
+  than greedy?
+commit: 46cf133bd202683a1442f4b189677ff648ae1953
+config: configs/trk_features_scenes.yaml
+inputs:
+- rftrace-2026-12-06-as-3-oracle-scenes@k1
+metrics:
+  idf1: 0.20053196542224755
+  idf1_by_snr:
+    '0': 0.1960090932053549
+    '10': 0.20325822168087698
+baseline: 2026-12-06-as-4-greedy-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-4-features-scenes@v1
+status: done
+conclusion: >-
+  No, features is below greedy on scenes (the #17 criterion): on the same oracle detections, test
+  idf1 0.20 vs 0.58, MOTA 0.11 vs 0.76, 9 317 vs 2 566 ID switches over 10 527 true pieces (none
+  missed or false). It cuts transmitters into many short tracks: up to 85 tracks per true
+  transmitter, 643 test tracks vs 42 for greedy, none longer than 199 pieces. Same at both levels
+  (0.20 at 0 dB, 0.20 at 10 dB) and on all scenes (0.25 vs 0.59). The RFUAV run
+  (2026-12-06-as-4-features) shows the same split, so this is the association, not the scenes.
+  Scored on the laptop with `python -m rftrace.evaluate --stage 4 --split test` on the pulled
+  tracks and the scenes-v0@v1 labels; frames/*/meta.json rebuilt from those labels with the
+  stage 2 plan of configs/stft_512_scenes.yaml (2 checked equal to the stft-512-scenes kernel's).
+  SNR levels are the scenes' nominal 0 and 10 dB (D12).
