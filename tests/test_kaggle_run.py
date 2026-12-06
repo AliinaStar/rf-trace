@@ -1315,14 +1315,19 @@ def _git(root: Path, *args: str) -> str:
 
 
 @pytest.fixture
-def pushed_repo(tmp_path):
-    """A clone of a bare `origin` with two pushed commits; returns (clone, origin, [c1, c2])."""
+def pushed_repo(tmp_path, monkeypatch):
+    """A clone of a bare `origin` with two pushed commits; returns (clone, origin, [c1, c2]).
+
+    The git identity comes from the environment, so every clone a test makes (and the git calls
+    of ensure_run_tag in it) can commit and tag where git has no global identity, as in CI.
+    """
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.com")
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "--bare", "--quiet", str(origin))
     clone = tmp_path / "clone"
     _git(tmp_path, "clone", "--quiet", str(origin), str(clone))
-    _git(clone, "config", "user.name", "t")
-    _git(clone, "config", "user.email", "t@example.com")
     commits = []
     for n in range(2):
         _git(clone, "commit", "--quiet", "--allow-empty", "-m", f"c{n}")
