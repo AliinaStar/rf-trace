@@ -8,6 +8,9 @@
 # epochs at 1024 cost about a third of a run from scratch (15 epochs at 4x the pixels: 5-7 h).
 # scale 0.2 instead of ultralytics' 0.5: a 0.5 zoom-out shrinks a 12 px burst back to 6 px or
 # less, undoing the upscale. max_hours stops before an epoch that would not fit (Kaggle: 12 h).
+# No mosaic in any epoch: ultralytics closes it once epoch >= epochs - close_mosaic (default 10),
+# so from epoch 0 at 6 epochs (the 512 run had it for 5 of 15). yolo.mosaic changes nothing at
+# <= 10 epochs unless close_mosaic is passed too.
 #   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_1024.yaml
 run_id: 2026-12-04-mh-3-yolov8n-tiles-1024
 stage: 3
