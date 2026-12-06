@@ -236,6 +236,11 @@ def train(cfg: RunConfig, data_dir: Path, metas, ids: list[str], weights: Path, 
         data_dir, metas, records_of(metas, ids, "val"), classes, settings.piece_len
     )
     print(f"train pieces {len(x_tr)}, val pieces {len(x_va)}, classes {len(classes)}, {device}")
+    pieces_per_class = {
+        split: dict(zip(classes, np.bincount(y, minlength=len(classes)).tolist(), strict=True))
+        for split, y in (("train", y_tr), ("val", y_va))
+    }
+    print(f"train pieces per class: {pieces_per_class['train']}")
     if len(x_tr) < 2:
         raise StageError("fewer than 2 training pieces; is the train split in the inputs?")
     cnn1d.torch.manual_seed(cfg.seed)
@@ -250,6 +255,7 @@ def train(cfg: RunConfig, data_dir: Path, metas, ids: list[str], weights: Path, 
         lr=settings.lr,
         seed=cfg.seed,
         device=device,
+        class_weights=settings.class_weights,
     )
     weights.parent.mkdir(parents=True, exist_ok=True)
     cnn1d.torch.save(
@@ -269,7 +275,15 @@ def train(cfg: RunConfig, data_dir: Path, metas, ids: list[str], weights: Path, 
     diag = diagnostics_dir()
     if diag is not None:
         (diag / "fingerprint_train_history.json").write_text(
-            json.dumps({"best_epoch": result.best_epoch, "history": result.history}, indent=2),
+            json.dumps(
+                {
+                    "best_epoch": result.best_epoch,
+                    "class_weights": settings.class_weights,
+                    "pieces_per_class": pieces_per_class,
+                    "history": result.history,
+                },
+                indent=2,
+            ),
             encoding="utf-8",
         )
 

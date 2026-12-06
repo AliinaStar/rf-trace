@@ -28,3 +28,4 @@ fingerprint:
     epochs: 20         # a smoke run trains 1 epoch whatever this says
     batch_size: 256
     lr: 0.001
+    class_weights: true

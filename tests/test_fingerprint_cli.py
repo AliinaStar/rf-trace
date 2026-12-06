@@ -312,3 +312,29 @@ def test_smoke_trains_one_epoch_on_a_handful_per_split(tmp_path, run_dir, cpu_tr
         (run_dir / "diagnostics" / "fingerprint_train_history.json").read_text("utf-8")
     )
     assert len(history["history"]) == 1
+
+
+def test_class_weights_are_inverse_piece_frequency():
+    pytest.importorskip("torch")
+    from rftrace.fingerprint.cnn1d import inverse_frequency
+
+    w = inverse_frequency(np.array([0, 0, 0, 1]), n_classes=3)
+    np.testing.assert_allclose(w, [4 / (2 * 3), 4 / (2 * 1), 0.0])
+    np.testing.assert_allclose([3 * w[0], 1 * w[1]], [2.0, 2.0])  # n / k each
+    with pytest.raises(ValueError, match="outside"):
+        inverse_frequency(np.array([0, 3]), n_classes=3)
+
+
+def test_class_weighted_training_records_pieces_per_class(tmp_path, run_dir, cpu_training):
+    """#19: per-class piece counts go into the history, weighted or not."""
+    data = make_data(tmp_path)
+    cnn = {**CONFIG["fingerprint"]["cnn1d"], "class_weights": True}
+    config = make_config(tmp_path, fingerprint={**CONFIG["fingerprint"], "cnn1d": cnn})
+    assert cli.main(args(tmp_path, data, config=config)) == 0
+    history = json.loads(
+        (run_dir / "diagnostics" / "fingerprint_train_history.json").read_text("utf-8")
+    )
+    assert history["class_weights"] is True
+    assert set(history["pieces_per_class"]) == {"train", "val"}
+    assert set(history["pieces_per_class"]["train"]) == {"A", "B"}
+    assert all(n > 0 for n in history["pieces_per_class"]["train"].values())
