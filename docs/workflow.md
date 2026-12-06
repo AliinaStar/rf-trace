@@ -100,7 +100,8 @@ Both laptops have no GPU; Kaggle is the runtime, git is the source of truth.
 1. push the branch — the kernel installs `rftrace` from that exact SHA;
 2. render a kernel from `kaggle/*.j2` for one stage + one config, push it via the Kaggle API.
    A full (non-smoke) run first pushes the tag `run/<run_id>` on that SHA, so the journal's
-   `commit:` survives deleting a run branch that was never merged.
+   `commit:` survives deleting a run branch that was never merged. A rerun of the same run_id at
+   a new commit (after a fix, a new kernel version) passes `--retag` to move the tag.
    A stage that reads raw IQ also names the stage 1 config that rebuilds it (`--raw-config`):
    the kernel runs stage 1 and the stage archive by archive, deleting the IQ in between (§2);
 3. wait, pull `manifest.json` into `runs/<run_id>/`. Working weights stay in the kernel outputs
