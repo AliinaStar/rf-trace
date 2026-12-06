@@ -6,10 +6,10 @@
 #       --raw-config configs/read_rfuav_subset.yaml
 # No rftrace-raw input: the kernel writes raw/ itself. Inputs are the P1-7 full run (#12):
 # rftrace-tracks v2 (greedy on oracle detections, journal 2026-12-01-mh-4-greedy) and
-# rftrace-results v2 (frame CNN + vote, read by 2026-12-01-mh-6-stub). Unowned inputs resolve
-# to the Kaggle user who runs it, so run from martahr, who holds them.
+# rftrace-results v2 (frame CNN + vote, read by 2026-12-01-mh-6-stub), both shared from martahr.
+# Runs from alinastarchenko (run_id "as") while martahr trains the LSTM.
 # Settings are a first guess, not tuned.
-run_id: 2026-12-04-mh-6-fp-cnn1d
+run_id: 2026-12-06-as-6-fp-cnn1d
 stage: 6
 question: "model-level fingerprint baseline: how often does a 1D CNN on IQ pieces name the drone model of a track?"
 inputs:
