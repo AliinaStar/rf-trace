@@ -48,6 +48,52 @@ def is_pushed(commit: str, root: Path = ROOT, remote: str = "origin") -> bool:
     return any(b.startswith(f"{remote}/") for b in branches)
 
 
+def run_tag(run_id: str) -> str:
+    """The tag that keeps a run's commit reachable after its branch is deleted."""
+    return f"run/{run_id}"
+
+
+def tag_commit(tag: str, root: Path = ROOT, remote: str = "origin") -> tuple[str | None, bool]:
+    """(commit the tag points at, whether `remote` has it): local tag first, else the remote's.
+
+    The commit is None when neither has the tag. Asks the remote (`ls-remote`), not the last
+    fetch: the other person may have pushed the tag since.
+    """
+    ref = f"refs/tags/{tag}"
+    local = subprocess.run(
+        ["git", "rev-parse", "--quiet", "--verify", f"{ref}^{{commit}}"],
+        cwd=root, capture_output=True, text=True,
+    ).stdout.strip() or None  # fmt: skip
+    lines = git("ls-remote", "--tags", remote, ref, f"{ref}^{{}}", root=root).splitlines()
+    refs = dict(reversed(line.split("\t", 1)) for line in lines if "\t" in line)
+    # An annotated tag lists the tag object under ref and its commit under ref^{}.
+    on_remote = refs.get(f"{ref}^{{}}") or refs.get(ref)
+    return local or on_remote, on_remote is not None
+
+
+def ensure_run_tag(run_id: str, commit: str, root: Path = ROOT, remote: str = "origin") -> str:
+    """Create the annotated tag `run/<run_id>` on `commit` and push it to `remote`.
+
+    Nothing to do when the tag is already there at this commit (a re-push of the same run).
+    Refuses (SystemExit) when it points at another commit: the run_id was run at other code, and
+    moving the tag would orphan the commit its journal entry names.
+    """
+    tag = run_tag(run_id)
+    tagged, pushed = tag_commit(tag, root=root, remote=remote)
+    if tagged is not None and tagged != commit:
+        raise SystemExit(
+            f"tag {tag} already points at {tagged[:7]}, not HEAD ({commit[:7]}): run_id "
+            f"{run_id} was run at other code. Give this run a new run_id."
+        )
+    if tagged is None:
+        message = f"Commit of run {run_id} (docs/experiments/{run_id}.yaml)"
+        git("tag", "--annotate", "--message", message, tag, commit, root=root)
+    if not pushed:
+        git("push", remote, f"refs/tags/{tag}", root=root)
+        print(f"pushed tag {tag} -> {commit[:7]}")
+    return tag
+
+
 def kaggle_user(default: str | None = None) -> str:
     """The Kaggle API user: KAGGLE_USERNAME, else `username` in kaggle.json (key not read).
 

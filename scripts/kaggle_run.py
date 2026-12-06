@@ -39,7 +39,17 @@ from pathlib import Path
 
 import yaml
 
-from kaggle_common import BUILD, ROOT, dirty, git, is_pushed, kaggle_user, render, write_kernel
+from kaggle_common import (
+    BUILD,
+    ROOT,
+    dirty,
+    ensure_run_tag,
+    git,
+    is_pushed,
+    kaggle_user,
+    render,
+    write_kernel,
+)
 from rftrace.config import ConfigError, RunConfig, load_config
 from rftrace.io.rfuav import list_jobs
 from rftrace.pipeline import STAGES, StageCli, stage_cli  # noqa: F401 (StageCli: test fakes)
@@ -444,6 +454,10 @@ def main(argv: list[str] | None = None) -> None:
     print(f"built {kernel_dir} for {user}/{kernel_slug(cfg.run_id)}")
     if args.dry_run:
         return
+    # Before any upload, so a run_id already tagged at other code stops here. Smoke runs are
+    # not logged (workflow.md §4), so no journal entry needs their commit kept.
+    if not cfg.smoke:
+        ensure_run_tag(cfg.run_id, commit, root=ROOT)
     publish_src(ROOT, commit, user)
     subprocess.run(["kaggle", "kernels", "push", "-p", str(kernel_dir)], check=True)
     print(f"then: uv run python scripts/kaggle_pull.py {cfg.run_id}")
