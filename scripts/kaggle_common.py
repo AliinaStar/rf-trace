@@ -53,11 +53,13 @@ def run_tag(run_id: str) -> str:
     return f"run/{run_id}"
 
 
-def tag_commit(tag: str, root: Path = ROOT, remote: str = "origin") -> tuple[str | None, bool]:
-    """(commit the tag points at, whether `remote` has it): local tag first, else the remote's.
+def tag_commits(
+    tag: str, root: Path = ROOT, remote: str = "origin"
+) -> tuple[str | None, str | None]:
+    """(commit of the local tag, commit of the tag on `remote`); None where it is missing.
 
-    The commit is None when neither has the tag. Asks the remote (`ls-remote`), not the last
-    fetch: the other person may have pushed the tag since.
+    Asks the remote (`ls-remote`), not the last fetch: the other person may have pushed the tag
+    since.
     """
     ref = f"refs/tags/{tag}"
     local = subprocess.run(
@@ -67,29 +69,37 @@ def tag_commit(tag: str, root: Path = ROOT, remote: str = "origin") -> tuple[str
     lines = git("ls-remote", "--tags", remote, ref, f"{ref}^{{}}", root=root).splitlines()
     refs = dict(reversed(line.split("\t", 1)) for line in lines if "\t" in line)
     # An annotated tag lists the tag object under ref and its commit under ref^{}.
-    on_remote = refs.get(f"{ref}^{{}}") or refs.get(ref)
-    return local or on_remote, on_remote is not None
+    return local, refs.get(f"{ref}^{{}}") or refs.get(ref)
 
 
-def ensure_run_tag(run_id: str, commit: str, root: Path = ROOT, remote: str = "origin") -> str:
-    """Create the annotated tag `run/<run_id>` on `commit` and push it to `remote`.
+def ensure_run_tag(
+    run_id: str, commit: str, root: Path = ROOT, remote: str = "origin", *, retag: bool = False
+) -> str:
+    """Point the annotated tag `run/<run_id>` at `commit`, locally and on `remote`.
 
-    Nothing to do when the tag is already there at this commit (a re-push of the same run).
-    Refuses (SystemExit) when it points at another commit: the run_id was run at other code, and
-    moving the tag would orphan the commit its journal entry names.
+    Nothing to do where the tag is already at this commit (a re-push of the same run). When the
+    local or the remote tag points at another commit, refuses (SystemExit) unless `retag`: a rerun
+    of the same run_id after a fix (a new kernel version) moves the tag, and the journal entry,
+    written by kaggle_pull.py from the last version's manifest, names the new commit too.
     """
     tag = run_tag(run_id)
-    tagged, pushed = tag_commit(tag, root=root, remote=remote)
-    if tagged is not None and tagged != commit:
+    local, on_remote = tag_commits(tag, root=root, remote=remote)
+    old = sorted({c for c in (local, on_remote) if c is not None and c != commit})
+    if old and not retag:
         raise SystemExit(
-            f"tag {tag} already points at {tagged[:7]}, not HEAD ({commit[:7]}): run_id "
-            f"{run_id} was run at other code. Give this run a new run_id."
+            f"tag {tag} points at {', '.join(c[:7] for c in old)}, not HEAD ({commit[:7]}): "
+            f"run_id {run_id} was run at other code. If this is a rerun of the same run, pass "
+            "--retag to move the tag; otherwise give this run a new run_id."
         )
-    if tagged is None:
+    if local != commit:
         message = f"Commit of run {run_id} (docs/experiments/{run_id}.yaml)"
-        git("tag", "--annotate", "--message", message, tag, commit, root=root)
-    if not pushed:
-        git("push", remote, f"refs/tags/{tag}", root=root)
+        git("tag", "--force", "--annotate", "--message", message, tag, commit, root=root)
+    if on_remote != commit:
+        force = ["--force"] if on_remote is not None else []
+        git("push", *force, remote, f"refs/tags/{tag}", root=root)
+    if old:
+        print(f"moved tag {tag}: {', '.join(c[:7] for c in old)} -> {commit[:7]}")
+    elif on_remote != commit:
         print(f"pushed tag {tag} -> {commit[:7]}")
     return tag
 

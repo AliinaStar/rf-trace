@@ -1347,7 +1347,7 @@ def test_run_tag_is_created_annotated_and_pushed(pushed_repo):
     assert message == f"Commit of run {TAG_RUN_ID} (docs/experiments/{TAG_RUN_ID}.yaml)"
 
 
-def test_run_tag_at_the_same_commit_is_left_alone(pushed_repo, monkeypatch):
+def test_run_tag_at_the_same_commit_is_left_alone(pushed_repo):
     import kaggle_common
 
     clone, origin, (c1, _) = pushed_repo
@@ -1357,21 +1357,24 @@ def test_run_tag_at_the_same_commit_is_left_alone(pushed_repo, monkeypatch):
     assert _git(origin, "rev-parse", f"refs/tags/run/{TAG_RUN_ID}") == before
 
 
-def test_run_tag_only_local_is_pushed_and_only_remote_is_not_recreated(pushed_repo, tmp_path):
+def test_run_tag_only_local_is_pushed_and_only_remote_is_not_pushed_again(pushed_repo, tmp_path):
     import kaggle_common
 
     clone, origin, (c1, _) = pushed_repo
-    _git(clone, "tag", "-a", "-m", "local", f"run/{TAG_RUN_ID}", c1)  # tagged, never pushed
+    tag = f"run/{TAG_RUN_ID}"
+    _git(clone, "tag", "-a", "-m", "local", tag, c1)  # tagged, never pushed
     kaggle_common.ensure_run_tag(TAG_RUN_ID, c1, root=clone)
-    assert _remote_tag(origin, f"run/{TAG_RUN_ID}") == c1
+    assert _remote_tag(origin, tag) == c1
+    before = _git(origin, "rev-parse", f"refs/tags/{tag}")
     other = tmp_path / "other"  # the other person's clone: the tag is on origin only
     _git(tmp_path, "clone", "--quiet", "--no-tags", str(origin), str(other))
     kaggle_common.ensure_run_tag(TAG_RUN_ID, c1, root=other)
-    assert _git(other, "tag", "-l") == ""
+    assert _git(origin, "rev-parse", f"refs/tags/{tag}") == before  # origin's tag untouched
+    assert _git(other, "rev-parse", f"refs/tags/{tag}^{{commit}}") == c1
 
 
 @pytest.mark.parametrize("where", ["local", "remote"])
-def test_run_tag_at_another_commit_is_refused_not_moved(pushed_repo, tmp_path, where):
+def test_run_tag_at_another_commit_stops_without_retag(pushed_repo, tmp_path, where):
     import kaggle_common
 
     clone, origin, (c1, c2) = pushed_repo
@@ -1380,8 +1383,40 @@ def test_run_tag_at_another_commit_is_refused_not_moved(pushed_repo, tmp_path, w
     if where == "remote":
         root = tmp_path / "other"
         _git(tmp_path, "clone", "--quiet", "--no-tags", str(origin), str(root))
-    with pytest.raises(SystemExit, match=rf"already points at {c1[:7]}, not HEAD \({c2[:7]}\)"):
+    with pytest.raises(SystemExit, match=rf"points at {c1[:7]}, not HEAD \({c2[:7]}\).*--retag"):
         kaggle_common.ensure_run_tag(TAG_RUN_ID, c2, root=root)
+    assert _remote_tag(origin, f"run/{TAG_RUN_ID}") == c1
+
+
+@pytest.mark.parametrize("where", ["local", "remote"])
+def test_retag_moves_the_tag_to_head_locally_and_on_origin(pushed_repo, tmp_path, where, capsys):
+    import kaggle_common
+
+    clone, origin, (c1, c2) = pushed_repo
+    kaggle_common.ensure_run_tag(TAG_RUN_ID, c1, root=clone)
+    root = clone
+    if where == "remote":
+        root = tmp_path / "other"
+        _git(tmp_path, "clone", "--quiet", "--no-tags", str(origin), str(root))
+    capsys.readouterr()
+    kaggle_common.ensure_run_tag(TAG_RUN_ID, c2, root=root, retag=True)
+    tag = f"run/{TAG_RUN_ID}"
+    assert _remote_tag(origin, tag) == c2
+    assert _git(root, "rev-parse", f"refs/tags/{tag}^{{commit}}") == c2
+    assert _git(origin, "cat-file", "-t", f"refs/tags/{tag}") == "tag"  # still annotated
+    assert f"{c1[:7]} -> {c2[:7]}" in capsys.readouterr().out
+
+
+def test_a_local_tag_at_head_does_not_hide_a_remote_tag_elsewhere(pushed_repo, tmp_path):
+    import kaggle_common
+
+    clone, origin, (c1, c2) = pushed_repo
+    kaggle_common.ensure_run_tag(TAG_RUN_ID, c1, root=clone)  # origin: c1
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "--quiet", "--no-tags", str(origin), str(other))
+    _git(other, "tag", "-a", "-m", "local", f"run/{TAG_RUN_ID}", c2)  # local: c2 = HEAD
+    with pytest.raises(SystemExit, match=rf"points at {c1[:7]}, not HEAD"):
+        kaggle_common.ensure_run_tag(TAG_RUN_ID, c2, root=other)
     assert _remote_tag(origin, f"run/{TAG_RUN_ID}") == c1
 
 
@@ -1394,9 +1429,11 @@ def full_run(repo_state, monkeypatch, tmp_path):
     monkeypatch.setattr(kaggle_run, "ROOT", repo)
     monkeypatch.setattr(kaggle_run, "BUILD", tmp_path / "build")
     order = []
-    monkeypatch.setattr(
-        kaggle_run, "ensure_run_tag", lambda run_id, commit, root: order.append(("tag", run_id))
-    )
+
+    def tag(run_id, commit, root, retag):
+        order.append(("tag", run_id, retag))
+
+    monkeypatch.setattr(kaggle_run, "ensure_run_tag", tag)
     monkeypatch.setattr(kaggle_run, "publish_src", lambda root, commit, user: order.append("src"))
     monkeypatch.setattr(kaggle_run.subprocess, "run", lambda *a, **k: order.append(a[0][:3]))
     return order
@@ -1404,7 +1441,7 @@ def full_run(repo_state, monkeypatch, tmp_path):
 
 def test_a_full_run_is_tagged_before_anything_is_uploaded(full_run):
     kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me"])
-    assert full_run == [("tag", RUN_ID), "src", ["kaggle", "kernels", "push"]]
+    assert full_run == [("tag", RUN_ID, False), "src", ["kaggle", "kernels", "push"]]
 
 
 def test_a_dry_run_is_not_tagged(full_run):
@@ -1421,10 +1458,16 @@ def test_a_smoke_run_is_not_tagged(full_run, repo_state):
 
 
 def test_a_refused_tag_stops_the_run_before_the_upload(full_run, monkeypatch):
-    def refuse(run_id, commit, root):
+    def refuse(run_id, commit, root, retag):
         raise SystemExit("tag run/x already points at 1234567")
 
     monkeypatch.setattr(kaggle_run, "ensure_run_tag", refuse)
     with pytest.raises(SystemExit, match="already points at"):
         kaggle_run.main(["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me"])
     assert full_run == []
+
+
+def test_retag_flag_reaches_the_tag(full_run):
+    args = ["--stage", "4", "--config", "configs/trk_test.yaml", "--user", "me", "--retag"]
+    kaggle_run.main(args)
+    assert full_run[0] == ("tag", RUN_ID, True)

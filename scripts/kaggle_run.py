@@ -440,6 +440,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--user", help="Kaggle user that owns the kernel; default: your Kaggle API user")
     p.add_argument("--dry-run", action="store_true", help="render only, do not push")
+    p.add_argument(
+        "--retag",
+        action="store_true",
+        help="rerun of the same run_id at a new commit: move the run/<run_id> tag to HEAD",
+    )
     args = p.parse_args(argv)
 
     config_path = repo_path(args.config)
@@ -457,7 +462,7 @@ def main(argv: list[str] | None = None) -> None:
     # Before any upload, so a run_id already tagged at other code stops here. Smoke runs are
     # not logged (workflow.md §4), so no journal entry needs their commit kept.
     if not cfg.smoke:
-        ensure_run_tag(cfg.run_id, commit, root=ROOT)
+        ensure_run_tag(cfg.run_id, commit, root=ROOT, retag=args.retag)
     publish_src(ROOT, commit, user)
     subprocess.run(["kaggle", "kernels", "push", "-p", str(kernel_dir)], check=True)
     print(f"then: uv run python scripts/kaggle_pull.py {cfg.run_id}")
