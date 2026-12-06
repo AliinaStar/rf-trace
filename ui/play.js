@@ -23,10 +23,14 @@ const SCENES = [
     text: () => REAL ? COPY.tracks(REC) : 'Трекер зшиває рамки на тій самій частоті з кадру в кадр. Так виходить трек: один передавач, простежений крізь час. Решта рамок іде в обрізки.',
     facts: () => { const [T1, T2] = REC.tracks; return [['Треків', String(REC.tracks.length)], ['Трек 1', `${nOf(T1.n_frames, 'кадр', 'кадри', 'кадрів')}, ${REC.gap.length ? nOf(REC.gap.length, 'пропуск', 'пропуски', 'пропусків') : 'без пропусків'}`], ['Трек 2', nOf(T2.n_frames, 'кадр', 'кадри', 'кадрів')], ['Обрізки', nOf(REC.trims.length, 'рамка', 'рамки', 'рамок')]]; } },
   { key: 'votes', name: 'Голоси', dur: 10500,
-    text: () => REAL
+    text: () => VERDICT
+      ? 'Класифікатор називає модель дрона для кожної рамки треку, а трек вирішує більшістю голосів. Голоси справжні: їх дала модель із замороженими вагами, саме для цього запису.'
+      : REAL
       ? 'Класифікатор називає модель дрона для кожної рамки треку, а трек вирішує більшістю голосів. Ваг цієї моделі на ноутбуці ще немає, тому тут цифри прогону на Kaggle.'
       : 'Класифікатор називає модель дрона для кожного кадру треку. Окремий кадр часто помиляється, тому вирішує більшість голосів.',
-    facts: () => { if (REAL) return [['Окремий кадр', pct(NUMS.frame)], ['Голос треку', pct(NUMS.vote)], ['Звідки', COPY.from]]; const T1 = REC.tracks[0], [w, n] = tally(T1.votes)[0]; return [['Голосів', String(T1.votes.length)], ['За переможця', `${n} голоси, ${pct(n / T1.votes.length)}`], ['LSTM', pct(REC.lstm[w])]]; } },
+    facts: () => {
+      if (VERDICT) { const v = verdictOf(REC.tracks[0]); return [['Голосів', num(v.total)], ['За переможця', `${num(v.n)}, ${pct(v.share)}`], ['Kaggle, голос треку', pct(NUMS.vote)]]; }
+      if (REAL) return [['Окремий кадр', pct(NUMS.frame)], ['Голос треку', pct(NUMS.vote)], ['Звідки', COPY.from]]; const T1 = REC.tracks[0], [w, n] = tally(T1.votes)[0]; return [['Голосів', String(T1.votes.length)], ['За переможця', `${n} голоси, ${pct(n / T1.votes.length)}`], ['LSTM', pct(REC.lstm[w])]]; } },
   { key: 'print', name: 'Відбиток', dur: 8000,
     text: 'Друга думка з сирих чисел, без картинок. Якщо обидві відповіді збігаються, їм можна вірити більше. Ця модель ще не навчена.',
     facts: () => [['Шматків сигналу', `${REAL ? REC.pins.length : 8} з ${num(REC.tracks[0].detections.length)}`], ['Стан моделі', 'не навчена']] },
@@ -380,7 +384,7 @@ function buildScene(k) {
     }
     return s;
   }
-  if (key === 'votes' && REAL) {
+  if (key === 'votes' && REAL && !VERDICT) {
     const row = (name, p, win) => `<div class="tally__row ${win ? 'tally__row--win' : ''}"><span class="tally__name">${name}</span><div aria-hidden="true"><div class="tally__bar" data-bar="${p}" style="width:0%"></div></div><span class="tally__n">${pct(p)}</span></div>`;
     const s = scene('votes', `
       <div class="ballot">
@@ -405,7 +409,7 @@ function buildScene(k) {
         <p class="ballot__say" data-say>Кадри треку голосують по черзі.</p>
       </div>
       <div class="pvotes">
-        <div class="tally" data-tally aria-live="off"></div>
+        <div class="tally${REAL ? ' tally--dense' : ''}" data-tally aria-live="off"></div>
         <p class="tally__note" data-note></p>
         <div class="plstm" data-lstm hidden></div>
       </div>`);
@@ -459,7 +463,37 @@ function buildScene(k) {
   return s;
 }
 
+function answerVerdict() {
+  const v = verdictOf(REC.tracks[0]);
+  const s = scene('answer', `
+    <div class="answer__sheet psheet">
+      <h2 class="answer__label">Відповідь для треку 1</h2>
+      <p class="answer__model" data-model>${v.model}</p>
+      <div class="answer__grid">
+        <dl class="facts facts--answer">
+          <dt>Голоси рамок</dt><dd>${num(v.n)} з ${num(v.total)}, ${pct(v.share)}</dd>
+          <dt>Голос треку, Kaggle</dt><dd>${pct(NUMS.vote)} треків названо правильно</dd>
+          <dt>Відбиток, крок 6</dt><dd>ще не навчено</dd>
+        </dl>
+        <div class="answer__doubt">
+          <p class="answer__doubt-title">Наскільки цьому вірити</p>
+          <p>${COPY.verdictDoubt()}</p>
+        </div>
+      </div>
+      <p class="answer__other">${COPY.verdictsHead(REC.tracks.length)}: ${verdictsLine(REC)}.</p>
+      <p class="answer__truth">${COPY.verdictTruth(v.model)}</p>
+      <div class="answer__actions">
+        <button class="btn btn--primary" type="button" data-again>Переглянути ще раз</button>
+        <a class="btn btn--ink" href="index.html">Покроково, у своєму темпі</a>
+      </div>
+    </div>`);
+  s.querySelector('[data-again]').addEventListener('click', () => { setPaused(false); go(1); });
+  s.classList.add('is-verdict');
+  return s;
+}
+
 function answerReal() {
+  if (VERDICT) return answerVerdict();
   const [T1, T2] = REC.tracks;
   const s = scene('answer', `
     <div class="answer__sheet psheet">
@@ -745,7 +779,7 @@ const PLAY = {
   },
 
   async votes(panel, ctx) {
-    if (REAL) return votesReal(panel, ctx);
+    if (REAL && !VERDICT) return votesReal(panel, ctx);
     const { tween, wait, instant } = ctx;
     const T1 = REC.tracks[0], total = T1.votes.length, [w, wn] = tally(T1.votes)[0];
     const rows = Object.fromEntries([...panel.querySelectorAll('.tally__row')].map(r => [r.dataset.name, r]));
@@ -763,7 +797,7 @@ const PLAY = {
     const show = v => {
       ballot.drawImage(REC.frames[v.frame_idx], 0, 0);
       bno.textContent = String(v.frame_idx + 1).padStart(3, '0');
-      say.innerHTML = `Кадр ${v.frame_idx + 1} голосує за <b>${v.type_pred}</b>`;
+      say.innerHTML = REAL ? `Рамка з кадру ${v.frame_idx + 1} голосує за <b>${v.type_pred}</b>` : `Кадр ${v.frame_idx + 1} голосує за <b>${v.type_pred}</b>`;
       railAt(v.frame_idx); flag(frameLabel('Голоси', v.frame_idx));
     };
     // the first few slowly, then the rest of the track pours in
@@ -779,8 +813,9 @@ const PLAY = {
     await wait(350);
     rows[w].classList.add('tally__row--win');
     panel.querySelector('[data-tally]').classList.add('is-decided');
-    say.innerHTML = `Усі ${total} кадрів проголосували`;
-    panel.querySelector('[data-note]').textContent = `${wn} з ${total} кадрів голосують за ${w}. Це ${pct(wn / total)}: менше половини, але більше, ніж за будь-яку іншу модель.`;
+    say.innerHTML = REAL ? `Усі ${num(total)} рамок треку проголосували` : `Усі ${total} кадрів проголосували`;
+    panel.querySelector('[data-note]').textContent = REAL ? COPY.voteNote(verdictOf(T1)) : `${wn} з ${total} кадрів голосують за ${w}. Це ${pct(wn / total)}: менше половини, але більше, ніж за будь-яку іншу модель.`;
+    if (!REC.lstm) return;
     await wait(900);
     const lstm = panel.querySelector('[data-lstm]');
     lstm.hidden = false;
@@ -827,7 +862,7 @@ const PLAY = {
 };
 
 // ---------- boot ----------
-if (REAL) $('.pfoot p').innerHTML = `Кадри, рамки й треки справжні: запис ${SAMPLE.record_id} з RFUAV, етапи 1–4 прораховано на ноутбуці. Цифри кроків 5–7 з журналу прогонів на Kaggle. <a href="index.html">Покроковий перегляд</a> показує те саме з поясненнями.`;
+if (REAL) $('.pfoot p').innerHTML = `Кадри, рамки й треки справжні: запис ${SAMPLE.record_id} з RFUAV, етапи 1–4 прораховано на ноутбуці. ${VERDICT ? 'Голоси й відповідь дала модель із замороженими вагами, відсотки з журналу прогонів на Kaggle.' : 'Цифри кроків 5–7 з журналу прогонів на Kaggle.'} <a href="index.html">Покроковий перегляд</a> показує те саме з поясненнями.`;
 buildTapes();
 buildRail();
 go(0);
