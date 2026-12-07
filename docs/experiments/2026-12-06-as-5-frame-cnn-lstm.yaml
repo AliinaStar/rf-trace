@@ -1,0 +1,79 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-5-frame-cnn-lstm
+date: 2026-12-07
+who: as
+stage: 5
+question: does reading a track's detections in order (LSTM) name the model more often
+  than voting?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/cls_frame_cnn_lstm.yaml
+inputs:
+- martahr/rftrace-tracks@v2
+- martahr/rftrace-raw@v2
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1
+metrics:
+  acc_frame: 0.7088582805666166
+  acc_vote: 0.8287841191066998
+  acc_lstm: 0.8635235732009926
+  gain_pp: 15.4665292634376
+  acc_frame_by_snr:
+    1: 0.8443072702331962
+    6: 0.6595744680851063
+    15: 0.9746666666666667
+    22: 0.7763157894736842
+    25: 0.733458437586878
+    30: 0.39446011797896896
+    31: 0.6888721185510428
+    36: 0.6421052631578947
+    46: 0.9234114977307111
+  acc_vote_by_snr:
+    1: 0.8690476190476191
+    6: 0.9401709401709402
+    15: 0.875
+    22: 0.75
+    25: 0.9375
+    30: 0.7875
+    31: 0.8285714285714286
+    36: 0.42857142857142855
+    46: 1.0
+  acc_lstm_by_snr:
+    1: 0.9523809523809523
+    6: 0.905982905982906
+    15: 1.0
+    22: 0.75
+    25: 1.0
+    30: 0.9
+    31: 0.7142857142857143
+    36: 0.5
+    46: 1.0
+  gain_pp_by_snr:
+    1: 10.807368214775614
+    6: 28.05964720858338
+    15: 2.533333333333332
+    22: -2.631578947368418
+    25: 26.6541562413122
+    30: 50.553988202103106
+    31: 13.969931002038582
+    36: -14.210526315789473
+    46: 7.658850226928893
+baseline: 2026-12-01-mh-5-frame-cnn-vote
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-frame-cnn-lstm@v1
+status: done
+conclusion: >-
+  Reading a track's detections in order names the model more often than voting: acc_lstm 0.864
+  against acc_vote 0.829 on the same 403 test oracle tracks (+3.5 pp; gain_pp 15.5 over
+  acc_frame 0.709, against 12.0 for voting). Macro-F1 per track is 0.85 against 0.74, mostly
+  from the classes voting gets wrong: DJI FPV COMBO 0.90 vs 0.79, DJI AVATA2 0.95 vs 0.87. The
+  LSTM loses on DJI MINI4 PRO (0.71 vs 0.83) and DJI MAVIC3 PRO (0.91 vs 0.94), and both stay
+  weak on DJI MINI3 (0.50 / 0.43). acc_frame and acc_vote equal the baseline's to the last digit,
+  because the CNN is the same P1-7 one, not retrained, on the same tracks. The gain is not
+  uniform over RFUAV's SNR levels: higher at 1 (0.95 vs 0.87) and 30 (0.90 vs 0.79), lower at
+  6 (0.91 vs 0.94) and 31 (0.71 vs 0.83); 15, 22 and 46 have 1-8 tracks each. Fitting
+  (lstm_history.json): features_from val, i.e. the CNN's features of val tracks it never
+  trained on. 139 fit tracks, mostly AVATA2 (55) and FPV (48), only 1-5 for six classes; 51
+  select tracks; best epoch 30 of 30 by select loss (val track acc 0.94), so the epoch budget
+  may be short. Not tuned: the settings of the config, first guess. Smoke before it
+  (2026-12-06-as-5-frame-cnn-lstm-smoke, not logged): passed in 147 s, acc_lstm 0.71, acc_vote
+  0.80 on the smoke records. Run by Alina on Marta's Kaggle account (martahr) on a P100, 18 min.
