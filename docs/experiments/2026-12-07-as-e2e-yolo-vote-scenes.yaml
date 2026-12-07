@@ -1,0 +1,27 @@
+run_id: 2026-12-07-as-e2e-yolo-vote-scenes
+date: 2026-12-07
+who: as
+stage: e2e
+question: how many drones of the test scenes does the YOLO chain with voting name right?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/cls_frame_cnn_vote_yolo_scenes.yaml
+inputs:
+  - martahr/rftrace-2026-12-06-as-4-greedy-yolo-scenes@k1              # tracks
+  - martahr/rftrace-2026-12-06-as-5-cnn-vote-yolo-scenes@k1            # results
+  - martahr/rftrace-scenes-v0@v1                           # raw/*.json: the truth
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1     # frames/*/meta.json: frame geometry
+metrics:
+  acc_e2e: 0.20689655172413793
+  acc_e2e_by_snr:
+    0: 0.36363636363636365
+    10: 0.1111111111111111
+baseline: 2026-12-07-as-e2e-oracle-vote-scenes
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-cnn-vote-yolo-scenes@v1
+status: done
+conclusion: >-
+  The number first given in the conclusion of 2026-12-06-as-5-cnn-vote-yolo-scenes, journalled
+  here as an e2e entry: 6 of 29 true drones right, 7 found by no track; 0.36 at 0 dB (4 of 11),
+  0.11 at 10 dB (2 of 18). Above the oracle chain (0.138): see 2026-12-07-as-e2e-oracle-vote-scenes
+  for the stage-by-stage loss. Scored on the laptop with
+  `python -m rftrace.evaluate --stage e2e --split test`; config is the stage 5 config of the
+  chain. Levels are nominal (D12).

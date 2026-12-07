@@ -1,0 +1,27 @@
+run_id: 2026-12-07-as-e2e-oracle-lstm-scenes
+date: 2026-12-07
+who: as
+stage: e2e
+question: does the LSTM name more drones of the test scenes right than voting on the oracle chain?
+commit: 92cf03a392cdad188c61dae6fd749faba886965f
+config: configs/cls_frame_cnn_lstm_scenes.yaml
+inputs:
+  - alinastarchenko/rftrace-2026-12-06-as-4-greedy-scenes@k1           # tracks
+  - martahr/rftrace-2026-12-06-as-5-cnn-lstm-scenes@k2                 # results
+  - martahr/rftrace-scenes-v0@v1                           # raw/*.json: the truth
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1     # frames/*/meta.json: frame geometry
+metrics:
+  acc_e2e: 0.13793103448275862
+  acc_e2e_by_snr:
+    0: 0.2727272727272727
+    10: 0.05555555555555555
+baseline: 2026-12-07-as-e2e-oracle-vote-scenes
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-cnn-lstm-scenes@v2
+status: done
+conclusion: >-
+  The same 4 of 29 drones as voting (acc_e2e 0.138; 0.27 at 0 dB, 0.06 at 10 dB). Not a copy of
+  the vote results: 95 of 101 result files differ in type_conf. Per track the LSTM is below voting
+  on these tracks too (acc_lstm 0.310 vs acc_vote 0.333, 2026-12-06-as-5-cnn-lstm-scenes), and the
+  merged tracks of the oracle chain cap both. Scored on the laptop with
+  `python -m rftrace.evaluate --stage e2e --split test` (lstm results); config is the stage 5
+  config of the chain. Levels are nominal (D12).

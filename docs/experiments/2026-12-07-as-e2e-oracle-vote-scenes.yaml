@@ -1,0 +1,33 @@
+run_id: 2026-12-07-as-e2e-oracle-vote-scenes
+date: 2026-12-07
+who: as
+stage: e2e
+question: how many drones of the test scenes does the oracle chain with voting name right?
+commit: 92cf03a392cdad188c61dae6fd749faba886965f
+config: configs/cls_frame_cnn_vote_scenes.yaml
+inputs:
+  - alinastarchenko/rftrace-2026-12-06-as-4-greedy-scenes@k1           # tracks
+  - alinastarchenko/rftrace-2026-12-06-as-5-cnn-vote-scenes@k1         # results
+  - martahr/rftrace-scenes-v0@v1                           # raw/*.json: the truth
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1     # frames/*/meta.json: frame geometry
+metrics:
+  acc_e2e: 0.13793103448275862
+  acc_e2e_by_snr:
+    0: 0.2727272727272727
+    10: 0.05555555555555555
+baseline: null
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-5-cnn-vote-scenes@v1
+status: done
+conclusion: >-
+  4 of 29 true drones on the 15 test scenes are named right (3 found by no track): acc_e2e 0.138,
+  0.27 at 0 dB (3 of 11) and 0.06 at 10 dB (1 of 18). Below the YOLO chain on the same scenes
+  (0.207, 2026-12-07-as-e2e-yolo-vote-scenes), although every true box reaches the tracker here.
+  Stage by stage, oracle vs YOLO (`--stage e2e --reference-dir`): detection recall 1.0 vs 0.105,
+  precision 1.0 vs 0.340, idf1 0.577 vs 0.115, acc_vote 0.333 vs 0.295, acc_e2e 0.138 vs 0.207.
+  The loss is the tracker's: on oracle boxes greedy merges the drones of a scene (purity 0.62, 29
+  of 42 tracks mix two transmitters, 2026-12-06-as-4-greedy-scenes), and a merged track carries
+  one name, so the other drone counts as wrong; on YOLO boxes the tracks are purer (0.87). One
+  drone is about 3.4 pp, so this is weak evidence. No run config of its own (no e2e config
+  exists): scored on the laptop with `python -m rftrace.evaluate --stage e2e --split test` on
+  the kernels' tracks/ and results/; config is the stage 5 config of the chain. Levels are
+  nominal (D12).
