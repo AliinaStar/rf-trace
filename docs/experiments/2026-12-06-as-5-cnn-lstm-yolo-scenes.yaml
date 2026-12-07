@@ -1,0 +1,47 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-5-cnn-lstm-yolo-scenes
+date: 2026-12-07
+who: as
+stage: 5
+question: does the LSTM name the drones of scenes more often than voting when the
+  boxes come from YOLO?
+commit: 1db0e1fb14d5e190ef312e9a0bfe558bd4867aca
+config: configs/cls_frame_cnn_lstm_yolo_scenes.yaml
+inputs:
+- rftrace-2026-12-06-as-4-greedy-yolo-scenes@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- rftrace-2026-12-06-as-5-frame-cnn-lstm@k1
+metrics:
+  acc_frame: 0.14399744572158366
+  acc_vote: 0.29545454545454547
+  acc_lstm: 0.4090909090909091
+  gain_pp: 26.50934633693255
+  acc_frame_by_snr:
+    0: 0.3096774193548387
+    10: 0.10310509554140128
+  acc_vote_by_snr:
+    0: 0.4166666666666667
+    10: 0.25
+  acc_lstm_by_snr:
+    0: 0.5833333333333334
+    10: 0.34375
+  gain_pp_by_snr:
+    0: 27.365591397849464
+    10: 24.06449044585987
+baseline: 2026-12-06-as-5-cnn-vote-yolo-scenes
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-cnn-lstm-yolo-scenes@v1
+status: done
+conclusion: >-
+  Yes, on few tracks. On YOLO + greedy tracks of the 15 test scenes (44 scored tracks, 3 132
+  detections, 21 false tracks not scored) acc_lstm is 0.409 against acc_vote 0.295 (+11 pp,
+  5 tracks), macro-F1 0.44 vs 0.30; acc_frame 0.144, gain_pp 26.5. By nominal level (D12): 0 dB
+  lstm 0.58 vs vote 0.42, 10 dB 0.34 vs 0.25. Same direction as RFUAV YOLO tracks (0.811 vs
+  0.780, 2026-12-06-as-5-frame-cnn-lstm-yolo), but on 44 tracks one track is 2.3 pp, and on the
+  oracle tracks of the same scenes the LSTM was not ahead (2026-12-06-as-5-cnn-lstm-scenes), so
+  this is weak evidence. Everything is bounded by the detector (YOLO map50 0.066 on scenes,
+  2026-12-06-as-3-yolov8n-tiles-scenes) and the CNN collapse (acc_frame 0.14). Predict only with
+  the LSTM and CNN of 2026-12-06-as-5-frame-cnn-lstm (martahr, 1111d66); tracks of
+  2026-12-06-as-4-greedy-yolo-scenes. Run by Alina on Marta's Kaggle account (martahr) on CPU
+  (kaggle_run.py --cpu, #114), 3.7 min. acc_e2e not computed (the vote chain's is 0.207).

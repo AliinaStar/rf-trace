@@ -1,0 +1,48 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-5-cnn-lstm-scenes
+date: 2026-12-07
+who: as
+stage: 5
+question: does the LSTM name the drones of scenes with 1-3 drones more often than
+  voting does?
+commit: 1db0e1fb14d5e190ef312e9a0bfe558bd4867aca
+config: configs/cls_frame_cnn_lstm_scenes.yaml
+inputs:
+- rftrace-2026-12-06-as-4-greedy-scenes@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- rftrace-2026-12-06-as-5-frame-cnn-lstm@k1
+metrics:
+  acc_frame: 0.1569297995630284
+  acc_vote: 0.3333333333333333
+  acc_lstm: 0.30952380952380953
+  gain_pp: 17.64035337703049
+  acc_frame_by_snr:
+    0: 0.34680474867390754
+    10: 0.042478684531059685
+  acc_vote_by_snr:
+    0: 0.42857142857142855
+    10: 0.2857142857142857
+  acc_lstm_by_snr:
+    0: 0.42857142857142855
+    10: 0.25
+  gain_pp_by_snr:
+    0: 8.1766679897521
+    10: 24.3235601183226
+baseline: 2026-12-06-as-5-cnn-vote-scenes
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-cnn-lstm-scenes@v2
+status: done
+conclusion: >-
+  No. On oracle tracks of the 15 test scenes (14 with tracks, 42 scored tracks, 10 527
+  detections) the LSTM is not ahead of voting: acc_lstm 0.310 against acc_vote 0.333 (one track
+  fewer right), macro-F1 0.20 vs 0.23; acc_frame 0.157, gain_pp 17.6 (best track accuracy, here
+  the vote). By nominal level (D12): 0 dB lstm 0.43 = vote 0.43; 10 dB lstm 0.25 vs vote 0.29.
+  Both sit far below RFUAV (acc_lstm 0.864, 2026-12-06-as-5-frame-cnn-lstm) because the frame
+  CNN under both collapses on scenes (acc_frame 0.16; it names most crops FUTABA, see
+  2026-12-06-as-5-cnn-vote-scenes), and greedy tracks on scenes mix drones (purity 0.62,
+  2026-12-06-as-4-greedy-scenes). 42 tracks: one track is 2.4 pp, so the vote/LSTM gap is within
+  noise. Predict only with the LSTM and CNN of 2026-12-06-as-5-frame-cnn-lstm (martahr, 1111d66);
+  tracks from greedy-scenes re-run on martahr at 46cf133 (same code as the alinastarchenko
+  entry). Run by Alina on Marta's Kaggle account (martahr) on CPU (kaggle_run.py --cpu, #114),
+  5.1 min; v1 of the kernel waited 9 h for a P100 and was superseded. acc_e2e not computed.
