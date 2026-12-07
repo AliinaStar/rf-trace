@@ -5,7 +5,7 @@ generator without time, frequency or power shifts (`rftrace.scenes.core.render_s
 gets the same noise and the same labels: `source: synthetic`, `labels.sources` = the record,
 `labels.mix` with `snr_db`, `ref_power` and `noise_power`, and `snr_db` = the level. The level
 is white noise relative to the record's mean power, its own noise floor included: a nominal
-level, the same assumption as for scenes (D12). It is not on the scale of RFUAV's own
+level, the same decision as for scenes (D12, decided). It is not on the scale of RFUAV's own
 `ReferenceSNRLevel`, so copies and original records are scored in separate folders.
 """
 

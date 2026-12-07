@@ -83,7 +83,7 @@ writes the e2e diagnostic "accuracy lost at each stage" (detection recall and pr
 difference). Where a dataset has no SNR level
 (or too few), stage 2 with `stft.noise` writes noisy copies of its records at known levels
 (configs/README.md); the chain then runs on those copies and the same script splits them per
-level. A copy's level is nominal **(D12)**, not on RFUAV's own scale, so copies are scored apart
+level. A copy's level is nominal (D12, decided), not on RFUAV's own scale, so copies are scored apart
 from the original records.
 
 | name | stage | the question it answers | how it is computed | good is |

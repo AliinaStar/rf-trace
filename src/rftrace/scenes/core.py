@@ -41,13 +41,13 @@ What one source goes through (docs/contracts.md "Scene generator"):
   mean power is `r_k` dB below source 0's.
 - **noise**: complex white Gaussian noise added to the sum, at `snr_db` below the reference.
 
-Assumption (D12): power is the mean |x|^2 over a whole source recording, its own noise floor
+Decision (D12, #14): power is the mean |x|^2 over a whole source recording, its own noise floor
 included, and a scene's `snr_db` is the added noise relative to that power of source 0. It is
 a nominal level: the sources' own noise adds to it, and since the sources' own SNRs differ, the
 reference need not hold the strongest *drone signal*. An empty scene takes the reference power,
 sample rate, band and length of a *template* recording of its split, so its noise floor matches
 the non-empty scenes. Power ratios use a source's power before its wrapped strip is zeroed
-(D12).
+(D12, decided).
 
 Known artefacts (mixing whole recordings): a frequency shift moves the receiver's band-edge
 roll-off of the source with it, into the scene band; the wrapped strip, zeroed since #50 (v0

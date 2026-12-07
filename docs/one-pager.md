@@ -186,13 +186,16 @@ or aggregates over frames. Where each number comes from, and what was read:
 | SMNet, Yu et al. (IEEE TCCN 2025) | multi-drone detection and classification | not reported (abstract only) | abstract: "similar precision and recall", no values |
 
 No classifier above reaches 90% at −20 dB (15.58%, about 20% at ≤ −10 dB, near chance), so the
-SNR threshold X in R1 matters **(D8)**. The one detection number at −20 dB (Glüge 2026, from a
-README, not a paper table) suggests finding the signal holds up better than naming it.
+SNR threshold X in R1 mattered; our own curve has no level above 90 % (D8, decided in §6). The
+one detection number at −20 dB (Glüge 2026, from a README, not a paper table) suggests finding
+the signal holds up better than naming it.
 
 ## 6. Requirements
 
-- **R1.** Track-level accuracy of the drone model > 90% on the RFUAV subset, at SNR ≥ X dB.
-  We fix X after the first oracle run (task P2-2), from the curve **(D8)**.
+- **R1.** Track-level accuracy of the drone model > 90% on the clean records of the RFUAV subset;
+  on added noise the aim is a usable level, shown as accuracy against SNR. Not met (D8, decided
+  in P2-2): acc_vote 0.83 and acc_lstm 0.86 on the clean test records, no noise level above 0.9.
+  The paper reports the curve and names training on noisy copies as the next step.
 - **R2.** Gain of track over frame ≥ 2 p.p., stable across repeated runs. If it is lower or
   unstable, the hypothesis is rejected, and we still report it.
 - **R3.** All numbers are given on mixed scenes and at least at two SNR levels.
