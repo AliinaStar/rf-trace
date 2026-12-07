@@ -35,6 +35,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -262,6 +263,15 @@ def raw_plan(
 ACCELERATORS = ("NvidiaTeslaT4", "NvidiaTeslaP100")
 
 
+def predicts_only(stage: str, cfg: RunConfig) -> bool:
+    """Stage 5 with every model given as weights: inference only, which runs on a CPU
+    (`classify.cnn.inference_device`), so the kernel need not wait in the GPU queue."""
+    c = cfg.classify
+    if stage != "5" or c is None or c.weights is None:
+        return False
+    return c.backend != "lstm" or (c.lstm is not None and c.lstm.weights is not None)
+
+
 def build(
     root: Path,
     config_path: str,
@@ -272,9 +282,22 @@ def build(
     out: Path,
     raw_config: str | None = None,
     accelerator: str | None = None,
+    cpu: bool = False,
 ) -> Path:
-    """Render the kernel folder `out/<run_id>/` (plus run.json for kaggle_pull) and return it."""
+    """Render the kernel folder `out/<run_id>/` (plus run.json for kaggle_pull) and return it.
+
+    `cpu` drops the GPU of a stage 5 run that only predicts (see `predicts_only`).
+    """
     cli = stage_cli(stage, cfg)
+    if cpu:
+        if accelerator is not None:
+            raise ValueError("--cpu and --accelerator exclude each other")
+        if not predicts_only(stage, cfg):
+            raise ValueError(
+                f"--cpu: only a stage 5 run with all its weights given predicts on a CPU;"
+                f" stage {stage} with this config does not"
+            )
+        cli = replace(cli, gpu=False)
     if accelerator is not None and not cli.gpu:
         raise ValueError(f"--accelerator {accelerator}: stage {stage} runs on CPU")
     steps = raw_plan(root, stage, cfg, raw_config, user)
@@ -459,6 +482,11 @@ def main(argv: list[str] | None = None) -> None:
         choices=ACCELERATORS,
         help="GPU stages only: machine_shape of the kernel; default: Kaggle's default GPU (T4 x2)",
     )
+    p.add_argument(
+        "--cpu",
+        action="store_true",
+        help="stage 5 that only predicts (all weights given): run the kernel without a GPU",
+    )
     args = p.parse_args(argv)
 
     config_path = repo_path(args.config)
@@ -468,7 +496,16 @@ def main(argv: list[str] | None = None) -> None:
     user = args.user or kaggle_user(default=DRY_RUN_USER if args.dry_run else None)
     try:
         kernel_dir = build(
-            ROOT, config_path, cfg, args.stage, user, commit, BUILD, raw_config, args.accelerator
+            ROOT,
+            config_path,
+            cfg,
+            args.stage,
+            user,
+            commit,
+            BUILD,
+            raw_config,
+            args.accelerator,
+            args.cpu,
         )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc

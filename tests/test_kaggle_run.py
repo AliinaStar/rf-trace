@@ -1518,3 +1518,53 @@ def test_an_accelerator_on_a_cpu_stage_is_refused(tmp_path):
 def test_the_accelerator_flag_accepts_only_known_machine_shapes():
     with pytest.raises(SystemExit):
         kaggle_run.main(["--stage", "5", "--config", "x.yaml", "--accelerator", "P100"])
+
+
+# --- --cpu: a stage 5 run that only predicts skips the GPU queue ---
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "configs/cls_frame_cnn_lstm_scenes.yaml",
+        "configs/cls_frame_cnn_lstm_yolo_scenes.yaml",
+        "configs/cls_frame_cnn_vote_scenes.yaml",
+    ],
+)
+def test_cpu_drops_the_gpu_of_a_predict_only_stage_5(tmp_path, config):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    kernel_dir = kaggle_run.build(
+        root, config, cfg, "5", "martahr", "c0ffee1", tmp_path, None, None, True
+    )
+    meta = json.loads((kernel_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["enable_gpu"] is False and "machine_shape" not in meta
+
+
+@pytest.mark.parametrize(
+    "config",
+    ["configs/cls_frame_cnn_lstm.yaml", "configs/cls_frame_cnn_lstm_smoke.yaml"],
+)
+def test_cpu_is_refused_for_a_stage_5_that_trains(tmp_path, config):
+    root = kaggle_run.ROOT
+    cfg = kaggle_run.load_config(root / config)
+    with pytest.raises(ValueError, match="only a stage 5 run"):
+        kaggle_run.build(root, config, cfg, "5", "martahr", "c0ffee1", tmp_path, None, None, True)
+
+
+def test_cpu_is_refused_outside_stage_5(tmp_path):
+    root = kaggle_run.ROOT
+    config = "configs/det_yolov8n_tiles_scenes.yaml"
+    cfg = kaggle_run.load_config(root / config)
+    with pytest.raises(ValueError, match="only a stage 5 run"):
+        kaggle_run.build(root, config, cfg, "3", "martahr", "c0ffee1", tmp_path, None, None, True)
+
+
+def test_cpu_and_accelerator_exclude_each_other(tmp_path):
+    root = kaggle_run.ROOT
+    config = "configs/cls_frame_cnn_lstm_scenes.yaml"
+    cfg = kaggle_run.load_config(root / config)
+    with pytest.raises(ValueError, match="exclude each other"):
+        kaggle_run.build(
+            root, config, cfg, "5", "martahr", "c0ffee1", tmp_path, None, "NvidiaTeslaP100", True
+        )
