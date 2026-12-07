@@ -1,0 +1,52 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-5-cnn-vote-yolo-scenes
+date: 2026-12-07
+who: as
+stage: 5
+question: how often is a track of a scene right when the boxes come from YOLO?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/cls_frame_cnn_vote_yolo_scenes.yaml
+inputs:
+- martahr/rftrace-2026-12-06-as-4-greedy-yolo-scenes@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1
+metrics:
+  acc_frame: 0.14399744572158366
+  acc_vote: 0.29545454545454547
+  gain_pp: 15.145709973296182
+  acc_frame_by_snr:
+    0: 0.3096774193548387
+    10: 0.10310509554140128
+  acc_vote_by_snr:
+    0: 0.4166666666666667
+    10: 0.25
+  gain_pp_by_snr:
+    0: 10.698924731182796
+    10: 14.689490445859871
+baseline: 2026-12-06-as-5-cnn-vote-scenes
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-cnn-vote-yolo-scenes@v1
+status: done
+conclusion: >-
+  The whole YOLO chain on the 15 test scenes ends at acc_e2e 0.207 (a stage 5 entry takes no
+  acc_e2e metric, so it is given here, as in 2026-12-04-mh-5-cnn-vote-yolo-noise): 6 of 29 true drones right, 7
+  found by no track. By scene level, 0.36 at 0 dB (4 of 11) and 0.11 at 10 dB (2 of 18). Per
+  track, acc_vote is 0.30 over the 44 tracks that have a true box under them (0.42 at 0 dB, 0.25
+  at 10 dB); 21 of the 65 tracks are false and are not scored. Per detection, acc_frame is 0.14
+  (0.31 at 0 dB, 0.10 at 10 dB), so voting adds 15 pp (11 at 0 dB, 15 at 10 dB). Macro-F1 is
+  0.24 per detection and 0.30 per track. FUTABA T14SG (1.00 per track) and DJI MAVIC3 PRO (0.83)
+  survive; DJI FPV COMBO, DJI MINI3, DJI MINI4 PRO and SIYI MK15 get no track right. The 10 dB
+  scenes come out worse than the 0 dB ones; not checked why. They hold more drones per scene
+  (18 of the 29) and more of YOLO's false boxes (1 715 of 2 149), so overlap and false tracks are
+  a likely cause, not the level itself. The detector sets the ceiling here (recall 0.105,
+  2026-12-06-as-3-yolov8n-tiles-scenes; idf1 0.115, 2026-12-06-as-4-greedy-yolo-scenes). The
+  baseline is the same CNN on the oracle chain of the same scenes; the stage-by-stage loss
+  against it (`--stage e2e --reference-dir`) is not computed here, because that chain ran on the
+  other account. Same P1-7 CNN (2026-12-01-mh-5-frame-cnn-vote), predict only; tracks scored by
+  their matched boxes (D10). acc_frame, acc_vote and gain_pp come from the kernel's own
+  diagnostics/classify_test.json; acc_e2e was scored on the laptop with
+  `python -m rftrace.evaluate --stage e2e --split test` on the kernel's results/ and the YOLO
+  tracks. Levels are nominal (D12). Run by Alina on Marta's Kaggle account (martahr) on a P100,
+  3.2 min; the kernel waited 4.5 h in the queue. Its inputs (stages 3 and 4) are the martahr
+  kernels at the same commit.
