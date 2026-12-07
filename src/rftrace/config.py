@@ -64,7 +64,8 @@ class NoiseSettings(_Schema):
     """Stage 2: noisy copies at known SNR levels, for a dataset without them (P2-4).
 
     Each record of `splits` becomes one copy per level, `<record_id>-snr<level>`, with white noise
-    added as in the scene generator: a one-source scene without shifts (D12).
+    added as in the scene generator: a one-source scene without shifts,
+    nominal level (D12, decided).
     """
 
     snr_db: list[float] = Field(min_length=1, description="dB; noise vs the record's mean power")
@@ -384,7 +385,8 @@ class ScenesSettings(_Schema):
     edge_margin_hz: float = Field(ge=0, description="Hz kept free at each band edge after a shift")
     power_ratio_db: Span = Field(description="dB below the reference source, for sources 2 and 3")
     snr_db: list[float] = Field(
-        min_length=1, description="dB; one level drawn per scene, noise vs the reference (D12)"
+        min_length=1,
+        description="dB; one level drawn per scene, noise vs the reference, nominal (D12, decided)",
     )
     smoke_records: list[str] | None = Field(
         default=None,

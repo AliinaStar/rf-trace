@@ -224,8 +224,8 @@ def raw_plan(
             raise ValueError(f"{scenes[0]} already holds the IQ of the scenes; drop --raw-config")
         if cfg.stft and cfg.stft.noise:
             raise ValueError(
-                "stft.noise on scenes: they carry their own noise level (D12), and the noisy "
-                "copies would write into the read-only scenes input"
+                "stft.noise on scenes: they carry their own noise level (nominal, D12), and "
+                "the noisy copies would write into the read-only scenes input"
             )
         return []
     if not raw_config:

@@ -1,9 +1,9 @@
 """P2-4 (#16), P2-2 (#14): how do the chain's numbers fall with SNR, and what is X for R1?
 
-R1 (docs/one-pager.md §6): track-level accuracy of the drone model > 90 % at SNR >= X dB. X is
-fixed from this curve **(D8)**: here it is the lowest level from which `acc_vote` stays above
-0.9 at every higher level of the run. The number this notebook prints is a candidate for X,
-not X: both of us decide it in the P2-2 meeting.
+R1 (docs/one-pager.md §6): track-level accuracy of the drone model > 90 % at SNR >= X dB. D8 is
+decided (#14): no level reaches 0.9, so there is no X and R1 is reported as not met, with this
+curve. The notebook still prints the lowest level from which `acc_vote` stays above 0.9 (none
+so far), for a later run trained on noisy copies.
 
 Reads only what `python -m rftrace.evaluate` wrote for a chain (stages 3, 4, 5 and e2e, one
 split), so it needs no data and no Kaggle:
@@ -22,7 +22,7 @@ chain is printed per level: what the cascade loses at each SNR (P2-8):
     uv run python notebooks/05_classify/01_mh_snr_curves.py runs/evaluate/noise \\
         runs/evaluate/yolo-noise
 
-The SNR of a noisy copy is nominal (D12): the level of the added noise against the recording,
+The SNR of a noisy copy is nominal (D12, decided): the level of the added noise against the recording,
 which already has noise of its own. On the oracle chain stages 3 and 4 see only the true boxes,
 so their lines are flat; only stage 5 reads the noisy pictures. One folder: writes
 `snr_curves_<split>.png` and `.json` next to its evaluate files; several: writes
@@ -100,7 +100,7 @@ for chain, curves in chains.items():
         print(f"{snr:6g}  " + "  ".join(f"{fmt(curves[label].get(snr)):>16}" for label in curves))
 
 # %% [markdown]
-# Candidate X for R1 (D8): the lowest level from which `acc_vote` stays above 0.9. With oracle
+# Lowest level above 0.9 for R1 (D8 decided: none so far): the lowest level from which `acc_vote` stays above 0.9. With oracle
 # detections this is the classifier's own limit; on the YOLO chain `acc_e2e` is the number R1
 # would be checked against.
 

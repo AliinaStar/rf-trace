@@ -16,4 +16,4 @@ scenes:
   freq_shift_hz: [-20000000, 20000000]  # Hz; narrowed per source to keep its boxes in band
   edge_margin_hz: 3000000         # Hz free at each band edge, as the threshold boxes skip
   power_ratio_db: [0, 10]         # dB below the reference source, for sources 2 and 3
-  snr_db: [0, 10]                 # dB, added noise vs the reference source (D12)
+  snr_db: [0, 10]                 # dB, added noise vs the reference source, nominal (D12, decided)
