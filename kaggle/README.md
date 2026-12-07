@@ -50,6 +50,9 @@ The run_id must keep the kernel name within 50 characters.
 `--accelerator NvidiaTeslaP100` (or `NvidiaTeslaT4`; GPU stages only) writes `machine_shape` into
 `kernel-metadata.json`; without it Kaggle picks its default GPU (T4 x2). An account runs at most
 2 GPU batch sessions at a time, queued ones included.
+`--cpu` (stage 5 only, when every model is given as weights, i.e. the run only predicts) drops
+the GPU, so the kernel skips the GPU queue; inference picks CPU itself. A config that trains is
+refused.
 
 Before it uploads anything, a real (not `--dry-run`, not `smoke: true`) run tags HEAD with the
 annotated tag `run/<run_id>` and pushes it to origin. Run configs are not reviewed, so a run is
