@@ -27,6 +27,7 @@ Gate before every commit: `ruff check`, `ruff format --check`, `pytest`.
 | seam formats | `src/rftrace/contracts.py` + `docs/contracts.md` + `tests/fixtures/` | yes, both people |
 | run configs | `configs/<stage>_<what>.yaml` | no |
 | run records | `docs/experiments/<run_id>.yaml` (append-only) | no |
+| paper's main table | `docs/results.md`, numbers copied from the journal only | yes, both people |
 | Kaggle kernels | `kaggle/*.j2` -> `kaggle/_build/` (ignored) | — |
 | data, weights | `data/`, `runs/` — git-ignored, live in Kaggle Datasets | — |
 | frozen weights, demo record | GitHub Release `weights-<date>`; `scripts/pull_weights.py` | — |
