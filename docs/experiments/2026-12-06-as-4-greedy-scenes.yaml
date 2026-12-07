@@ -1,0 +1,35 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-4-greedy-scenes
+date: 2026-12-06
+who: as
+stage: 4
+question: does the greedy tracker write tracks for every scene?
+commit: 46cf133bd202683a1442f4b189677ff648ae1953
+config: configs/trk_greedy_scenes.yaml
+inputs:
+- rftrace-2026-12-06-as-3-oracle-scenes@k1
+metrics:
+  idf1: 0.5769924954877933
+  idf1_by_snr:
+    '0': 0.630967416014145
+    '10': 0.5444579780755177
+baseline: 2026-12-01-mh-4-greedy
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-4-greedy-scenes@v1
+status: done
+conclusion: >-
+  Yes: tracks for all 100 scenes from the oracle-scenes detections. On test idf1 0.58, MOTA 0.76,
+  2 566 ID switches over 10 527 true pieces (none missed or false), up to 7 tracks per true
+  transmitter, most tracks 20-499 pieces long. idf1 0.63 at 0 dB and 0.54 at 10 dB: an oracle
+  chain does not see the noise, so the gap is the scenes' content, not SNR. On all scenes idf1
+  0.59, MOTA 0.70. Close to greedy on RFUAV test (0.63, baseline): mixing
+  transmitters in one scene costs little idf1 with this gating. Baseline for #17 on scenes.
+  Next to idf1 (open metric question, 2026-12-06-as-4-features-tuning-val): 42 test tracks for 29
+  true transmitters, tracks per true transmitter 1 (4 tx), 2 (12), 3 (8), 4 (4), 7 (1); purity
+  0.62 (share of a track's matched detections from its majority transmitter), 29 of 42 tracks
+  mix two transmitters. The trivial one track per scene scores idf1 0.59 on the same test
+  scenes (purity 0.59), so this idf1 does not show greedy separating the drones of a scene.
+  Scored on the laptop with `python -m rftrace.evaluate --stage 4 --split test` on the pulled
+  tracks and the scenes-v0@v1 labels; frames/*/meta.json rebuilt from those labels with the
+  stage 2 plan of configs/stft_512_scenes.yaml (2 checked equal to the stft-512-scenes kernel's).
+  SNR levels are the scenes' nominal 0 and 10 dB (D12).

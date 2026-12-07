@@ -1282,6 +1282,7 @@ SCENES_CHAIN = [
     ("5", "configs/cls_frame_cnn_vote_scenes_smoke.yaml"),
     ("5", "configs/cls_frame_cnn_lstm_scenes.yaml"),  # #18: acc_lstm on the same tracks
     ("5", "configs/cls_frame_cnn_lstm_scenes_smoke.yaml"),
+    ("5", "configs/cls_frame_cnn_lstm_yolo_scenes.yaml"),  # #18 x #20: LSTM on YOLO tracks
 ]
 
 

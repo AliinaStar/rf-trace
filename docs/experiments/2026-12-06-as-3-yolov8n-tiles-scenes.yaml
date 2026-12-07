@@ -1,0 +1,32 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-3-yolov8n-tiles-scenes
+date: 2026-12-06
+who: as
+stage: 3
+question: how many bursts of the scenes does the tiled YOLOv8n trained on RFUAV find?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/det_yolov8n_tiles_scenes.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1
+metrics:
+  map50: 0.06606916735204386
+baseline: 2026-12-04-mh-3-yolov8n-tiles
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-3-yolov8n-tiles-scenes@v1
+status: done
+conclusion: >-
+  The tiled YOLOv8n trained on clean RFUAV records barely sees the bursts of scenes v0: map50
+  0.066 on the 15 test scenes against 0.538 on the RFUAV test records (same weights, not
+  retrained). The kept boxes (conf 0.25) find 1 108 of 10 527 true pieces, 9 419 missed, 2 149
+  false: recall 0.105 at precision 0.34. By scene level, recall is 0.064 at 0 dB (254 found, 434
+  false) and 0.130 at 10 dB (854 found, 1 715 false), with precision 0.37 and 0.33. On the val
+  tiles: map50 0.081, mAP@0.5:0.95 0.032 (one class, signal), precision 0.35, recall 0.12. Why:
+  a domain gap. The weights were trained on clean frames of one drone per record; a scene mixes
+  1-3 drones at 0 or 10 dB with their own noise floor, so bursts are fainter and overlap, as on
+  the noisy copies (2026-12-04-mh-3-yolov8n-tiles-noise, map50 0.095, recall 0.09 at 0 dB and
+  0.23 at +10 dB). Nothing was tuned here; this is the floor that fine-tuning on RFUAV + scenes
+  has to beat. Levels are nominal (D12). All numbers come from the kernel's
+  diagnostics/detect_test.json. Run by Alina on Marta's Kaggle account (martahr) on a P100,
+  6.3 min (inference only).
