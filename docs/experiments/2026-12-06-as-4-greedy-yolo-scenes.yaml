@@ -1,0 +1,35 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-4-greedy-yolo-scenes
+date: 2026-12-06
+who: as
+stage: 4
+question: how does the greedy tracker do on YOLO detections of scenes with 1-3 drones?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/trk_greedy_yolo_scenes.yaml
+inputs:
+- martahr/rftrace-2026-12-06-as-3-yolov8n-tiles-scenes@k1
+metrics:
+  idf1: 0.1154962275101567
+  idf1_by_snr:
+    '0': 0.08736819453410803
+    '10': 0.129801904344971
+baseline: 2026-12-06-as-4-greedy-scenes
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-4-greedy-yolo-scenes@v1
+status: done
+conclusion: >-
+  On YOLO boxes, the greedy tracker scores idf1 0.115 on the 15 test scenes (0.087 at 0 dB, 0.130
+  at 10 dB) against 0.577 on the oracle boxes of the same scenes
+  (2026-12-06-as-4-greedy-scenes). The loss is the detector's: only 1 108 of 10 527 true pieces
+  reach the tracker (9 419 missed, 2 149 false, as in 2026-12-06-as-3-yolov8n-tiles-scenes), so
+  MOTA is -0.13 and 368 id switches. idf1 on 1-2-drone scenes rewards merging, so it is read next
+  to purity and tracks per true transmitter: 65 tracks for 29 true transmitters, purity 0.87 (the
+  share of a track's matched detections from its majority transmitter; 23 tracks mixed), tracks
+  per true transmitter 0-6 (10 transmitters have one, 2 none). The trivial one-track-per-scene
+  tracker on the same boxes gets idf1 0.127 at purity 0.79 (greedy on oracle scenes: 0.59 and
+  0.62), so here, unlike on oracle boxes, greedy keeps drones apart better than merging and loses
+  little idf1 to it. Track lengths: 37 of 65 tracks are under 20 detections. Scored on the laptop
+  with `python -m rftrace.evaluate --stage 4 --split test` on the kernel's tracks/ and the scenes'
+  raw/*.json and frames/*/meta.json; purity and one-track-per-scene with the functions of
+  notebooks/04_track/01_as_features_tuning.py. Levels are nominal (D12). Run by Alina on Marta's
+  Kaggle account (martahr), CPU, 4 s; its input is the martahr stage 3 kernel.
