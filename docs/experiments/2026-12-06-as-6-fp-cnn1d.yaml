@@ -1,0 +1,42 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-6-fp-cnn1d
+date: 2026-12-07
+who: as
+stage: 6
+question: 'model-level fingerprint baseline: how often does a 1D CNN on IQ pieces
+  name the drone model of a track?'
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/fp_cnn1d.yaml
+raw_config: configs/read_rfuav_subset.yaml
+inputs:
+- kitofrank/RFUAV@d91868143eb148bb5d87aa078e15ed3f8e1e7ed3
+- martahr/rftrace-tracks@v2
+- martahr/rftrace-results@v2
+metrics:
+  acc_fp: 0.6947890818858561
+  acc_fp_by_snr:
+    1: 0.7023809523809523
+    6: 0.8290598290598291
+    15: 0.25
+    22: 0.5
+    25: 0.75
+    30: 0.625
+    31: 0.37142857142857144
+    36: 0.7619047619047619
+    46: 1.0
+baseline: 2026-12-01-mh-5-frame-cnn-vote
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-6-fp-cnn1d@v2
+status: done
+conclusion: >-
+  Model-level fingerprint baseline: the IQ alone names the drone model of 69.5% of RFUAV test
+  tracks (403 tracks, 61 276 pieces, 37 records), below the stage 5 picture vote on the same
+  tracks (acc_vote 0.83, baseline). One piece is weak (piece accuracy 0.41, macro-F1 0.38); the
+  vote over a track lifts it by 29 pp. Track macro-F1 0.52: per class SIYI MK15 1.00 (1 track),
+  DJI MAVIC3 PRO 0.83, DJI MINI3 0.76, FUTABA T14SG 0.75, DJI AVATA2 0.70, DJI FPV COMBO 0.62,
+  YUNZHUO H16 0.50, DJI MINI4 PRO 0.37, Herelink Hx4 0.25; the main confusions are MINI4 PRO ->
+  MINI3/SIYI and FPV COMBO -> MINI3. Per SNR level acc_fp ranges 0.25-1.00 with 1-117 tracks per
+  level; the small levels (15, 22, 46 dB: 8, 4, 1 tracks) carry no signal. Training: 20 epochs,
+  best epoch 13 (val accuracy 0.52 on pieces), class-weighted loss; per class counts and history
+  in diagnostics/fingerprint_train_history.json of the kernel. Ran on P100 (version 2; version 1
+  on T4 never left the queue and was cancelled). device level stays a slot (D2).
