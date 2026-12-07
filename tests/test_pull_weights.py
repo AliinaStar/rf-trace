@@ -39,6 +39,26 @@ def test_parse_weights_md_without_a_table_fails():
         pull_weights.parse_weights_md("# nothing here\n")
 
 
+def test_parse_weights_md_reads_an_optional_name_column(tmp_path: Path):
+    text = """| file | name | run_id | sha256 |
+|---|---|---|---|
+| `frame_cnn.pt` | — | 2026-12-02-mh-5-frame-cnn-vote-yolo | aa |
+| `frame_cnn-lstm.pt` | `frame_cnn.pt` | 2026-12-06-as-5-frame-cnn-lstm | bb |
+"""
+    a, b = pull_weights.parse_weights_md(text)
+    assert a == Asset("frame_cnn.pt", "2026-12-02-mh-5-frame-cnn-vote-yolo", "aa")
+    assert b == Asset("frame_cnn-lstm.pt", "2026-12-06-as-5-frame-cnn-lstm", "bb", "frame_cnn.pt")
+    assert pull_weights.destination(b, tmp_path) == (
+        tmp_path / "runs" / "2026-12-06-as-5-frame-cnn-lstm" / "weights" / "frame_cnn.pt"
+    )
+
+
+def test_a_name_that_is_not_a_plain_pt_file_is_refused(tmp_path: Path):
+    for name in ("../x.pt", "w/frame_cnn.pt", "frame_cnn.txt"):
+        with pytest.raises(SystemExit, match="not a plain .pt file name"):
+            pull_weights.destination(Asset("a.pt", "r", "x", name), tmp_path)
+
+
 def test_check_hash(tmp_path: Path):
     path = tmp_path / "w.pt"
     path.write_bytes(b"weights")
