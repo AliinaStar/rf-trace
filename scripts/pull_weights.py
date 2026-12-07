@@ -1,12 +1,14 @@
 """Pull the frozen weights and the demo record of a GitHub Release to the laptop.
 
-    uv run python scripts/pull_weights.py [--tag weights-2026-12-06]
+    uv run python scripts/pull_weights.py [--tag weights-2026-12-07]
 
 Downloads every asset of the release with `gh release download` (the repo is private, so `gh`
 must be logged in) into runs/_release/<tag>/, checks each file against the sha256 in the
 release's WEIGHTS.md and places it:
 
-- `<name>.pt` -> runs/<run_id>/weights/<name>.pt, run_id from its WEIGHTS.md row;
+- `<file>.pt` -> runs/<run_id>/weights/<name>, run_id from its WEIGHTS.md row and <name> from
+  its optional `name` column (default: the file itself). Two runs' weights may share a name on
+  disk (each run's `frame_cnn.pt`), but not in one release, so the asset gets another name;
 - `demo-<record_id>.zip` -> unzipped into data/demo/ (frames/, raw/, detections/, tracks/,
   results/). Files already in data/demo/ stay; the record's own files are overwritten.
   The zip carries the record's raw IQ too, so the UI pages build from it with no other source:
@@ -32,7 +34,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "AliinaStar/rf-trace"
-TAG = "weights-2026-12-06"
+TAG = "weights-2026-12-07"
 INDEX = "WEIGHTS.md"
 DEMO_DIRS = ("frames", "raw", "detections", "tracks", "results")
 
@@ -42,6 +44,11 @@ class Asset:
     file: str
     run_id: str
     sha256: str
+    name: str = ""  # file name on disk; empty: the asset's own name
+
+    @property
+    def disk_name(self) -> str:
+        return self.name or self.file
 
 
 def parse_weights_md(text: str) -> list[Asset]:
@@ -62,7 +69,10 @@ def parse_weights_md(text: str) -> list[Asset]:
         if set("".join(cells)) <= set("-: "):
             continue  # the |---|---| row
         row = dict(zip(header, cells, strict=False))
-        assets.append(Asset(row["file"], row["run_id"], row["sha256"].lower()))
+        name = row.get("name", "")
+        assets.append(
+            Asset(row["file"], row["run_id"], row["sha256"].lower(), "" if name == "—" else name)
+        )
     if not assets:
         raise SystemExit(f"no file | run_id | sha256 table in {INDEX}")
     return assets
@@ -85,7 +95,9 @@ def check_hash(path: Path, expected: str) -> None:
 def destination(asset: Asset, root: Path) -> Path:
     """Where an asset goes: a .pt file to runs/<run_id>/weights/, a demo zip to data/demo/."""
     if asset.file.endswith(".pt"):
-        return root / "runs" / asset.run_id / "weights" / asset.file
+        if not asset.disk_name.endswith(".pt") or "/" in asset.disk_name or "\\" in asset.disk_name:
+            raise SystemExit(f"{asset.file}: name {asset.disk_name!r} is not a plain .pt file name")
+        return root / "runs" / asset.run_id / "weights" / asset.disk_name
     if asset.file.startswith("demo-") and asset.file.endswith(".zip"):
         return root / "data" / "demo"
     raise SystemExit(f"{asset.file}: neither a .pt nor a demo-*.zip; no place for it")
