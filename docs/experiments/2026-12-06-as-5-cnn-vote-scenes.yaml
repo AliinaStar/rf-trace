@@ -1,0 +1,44 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-5-cnn-vote-scenes
+date: 2026-12-07
+who: as
+stage: 5
+question: does voting over a track beat one box on scenes with 1-3 drones, at 0 and
+  10 dB?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/cls_frame_cnn_vote_scenes.yaml
+inputs:
+- rftrace-2026-12-06-as-4-greedy-scenes@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1
+metrics:
+  acc_frame: 0.1569297995630284
+  acc_vote: 0.3333333333333333
+  gain_pp: 17.64035337703049
+  acc_frame_by_snr:
+    0: 0.34680474867390754
+    10: 0.042478684531059685
+  acc_vote_by_snr:
+    0: 0.42857142857142855
+    10: 0.2857142857142857
+  gain_pp_by_snr:
+    0: 8.1766679897521
+    10: 24.3235601183226
+baseline: 2026-12-01-mh-5-frame-cnn-vote
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-06-as-5-cnn-vote-scenes@v1
+status: done
+conclusion: >-
+  Voting still helps (+17.6 pp) but the frame CNN trained on RFUAV does not transfer to the
+  scenes: acc_frame 0.16 and acc_vote 0.33 on test (42 greedy tracks, 10 527 detections,
+  14 scenes), against 0.71 and 0.83 on RFUAV test (baseline). The model collapses onto one class:
+  FUTABA T14SG takes 8 695 of the 10 527 frame answers, so DJI MINI3, DJI MINI4 PRO and SIYI MK15
+  frames score 0.00-0.01 and FUTABA scores 0.81. Vote macro-F1 0.23, frame macro-F1 0.16 (per
+  class in diagnostics/classify_test.json of the kernel). By SNR: acc_vote 0.43 at 0 dB (14
+  tracks) and 0.29 at 10 dB (28 tracks); acc_frame 0.35 vs 0.04, because the 10 dB scenes hold
+  most of the MINI3/MINI4/SIYI frames and all FUTABA frames are at 0 dB, so the SNR split mirrors the class mix, not noise (D12).
+  Tracks are the greedy-scenes ones (2026-12-06-as-4-greedy-scenes): purity 0.62, 42 tracks for
+  29 true transmitters, tracks per true transmitter 1 (4 tx), 2 (12), 3 (8), 4 (4), 7 (1), so
+  some votes pool frames of two drones. No false tracks (oracle detections). Next: the
+  classifier, not voting, is the bottleneck on scenes (domain shift RFUAV -> scenes).
