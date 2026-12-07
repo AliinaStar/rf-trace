@@ -1,0 +1,76 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-06-as-5-frame-cnn-lstm-yolo
+date: 2026-12-07
+who: as
+stage: 5
+question: does the LSTM trained on oracle tracks keep its accuracy on YOLO + greedy
+  tracks?
+commit: 1111d66cfa515e1a77f5ced13287c4e87742ea42
+config: configs/cls_frame_cnn_lstm_yolo.yaml
+inputs:
+- martahr/rftrace-raw@v2
+- martahr/rftrace-2026-12-02-mh-4-greedy-yolo@k1
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- martahr/rftrace-2026-12-06-as-5-frame-cnn-lstm@k1
+metrics:
+  acc_frame: 0.7682120808618811
+  acc_vote: 0.7797356828193832
+  acc_lstm: 0.8105726872246696
+  gain_pp: 4.236060636278848
+  acc_frame_by_snr:
+    1: 0.9804060017652251
+    6: 0.7345445369669442
+    15: 0.9917355371900827
+    22: 0.7251461988304093
+    25: 0.8850415512465374
+    30: 0.3834496030791436
+    31: 0.7726731198808637
+    36: 0.705654724753464
+    46: 0.9690685413005272
+  acc_vote_by_snr:
+    1: 1.0
+    6: 0.9572649572649573
+    15: 1.0
+    22: 0.6666666666666666
+    25: 0.9523809523809523
+    30: 0.8591549295774648
+    31: 0.9090909090909091
+    36: 0.16666666666666666
+    46: 1.0
+  acc_lstm_by_snr:
+    1: 1.0
+    6: 0.9743589743589743
+    15: 1.0
+    22: 0.8888888888888888
+    25: 0.9880952380952381
+    30: 0.9577464788732394
+    31: 0.8787878787878788
+    36: 0.17777777777777778
+    46: 1.0
+  gain_pp_by_snr:
+    1: 1.9593998234774923
+    6: 23.981443739203012
+    15: 0.8264462809917328
+    22: 16.374269005847953
+    25: 10.305368684870075
+    30: 57.42968757940958
+    31: 13.641778921004533
+    36: -52.78769469756862
+    46: 3.093145869947278
+baseline: 2026-12-02-mh-5-frame-cnn-vote-yolo
+artifacts: kaggle:martahr/rftrace-2026-12-06-as-5-frame-cnn-lstm-yolo@v1
+status: done
+conclusion: >-
+  The LSTM trained on oracle tracks keeps its lead on YOLO + greedy tracks of the RFUAV test
+  records: acc_lstm 0.811 against acc_vote 0.780 on the same 454 scored tracks (+3.1 pp; oracle
+  tracks 0.864 vs 0.829, 2026-12-06-as-5-frame-cnn-lstm). acc_frame is 0.768 and gain_pp 4.2. 31
+  more tracks are false (no true box under them) and are not scored. Macro-F1 per track 0.78
+  (LSTM) vs 0.69 (vote). Per class the LSTM wins on DJI FPV COMBO (0.96 vs 0.86) and YUNZHUO H16
+  (0.89 vs 0.67); both fail on DJI MINI3 (0.18 / 0.17). Per RFUAV SNR level the LSTM is ahead
+  at 22, 25 and 30 (0.96 vs 0.86 at 30) and slightly behind at 31 (0.88 vs 0.91). Level 36 is
+  near 0.18 for both (90 tracks), the same DJI MINI3 failure. The baseline retrained its CNN on
+  YOLO crops (acc_vote 0.786). Here the P1-7 CNN is not retrained, and the LSTM on top of it
+  beats that baseline by 2.5 pp without seeing a YOLO track. Predict only: both weights come from
+  the oracle LSTM run's output (martahr, same commit); the tracks are those of
+  2026-12-02-mh-4-greedy-yolo. Run by Alina on Marta's Kaggle account (martahr) on a P100, 19 min.
