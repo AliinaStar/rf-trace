@@ -23,6 +23,8 @@ Next to it:
 - **Stage 6, fingerprint on RFUAV:** `acc_fp` 0.695, against `acc_vote` 0.829 on the same tracks.
 - **Tracker v2 (`features`):** below `greedy` everywhere (idf1 0.213 on RFUAV, 0.201 on scenes):
   a negative result (#17).
+- **Greedy tuning (#122):** no `max_df` x `max_gap` point beats 15 MHz / 3 frames on val
+  without merging more: on scenes idf1 rises only as purity falls, so the test rows keep it.
 
 ¹ CNN retrained on YOLO crops, not the P1-7 CNN.
 ² P1-7 CNN and LSTM trained on oracle tracks, predicting on the YOLO tracks of 2026-12-02.
@@ -41,6 +43,7 @@ Next to it:
 | scenes, YOLO | `2026-12-06-as-3-yolov8n-tiles-scenes`, `2026-12-06-as-4-greedy-yolo-scenes`, `2026-12-06-as-5-cnn-vote-yolo-scenes`, `2026-12-06-as-5-cnn-lstm-yolo-scenes`, `2026-12-07-as-e2e-yolo-vote-scenes`, `2026-12-07-as-e2e-yolo-lstm-scenes` |
 | fingerprint | `2026-12-06-as-6-fp-cnn1d` |
 | tracker v2 | `2026-12-06-as-4-features`, `2026-12-06-as-4-features-scenes` |
+| greedy tuning | `2026-12-13-as-4-greedy-grid-val` |
 
 ## What it says
 
