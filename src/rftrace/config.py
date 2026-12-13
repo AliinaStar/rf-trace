@@ -222,14 +222,45 @@ class TrackSettings(_Schema):
         return self
 
 
+class NoiseAugSettings(_Schema):
+    """White noise added to a train crop in the dB domain (#120), at a random level."""
+
+    low_db: float = Field(description="lowest level, dB below the crop's mean power")
+    high_db: float = Field(description="highest level, dB below the crop's mean power")
+    p: float = Field(default=0.5, gt=0, le=1, description="share of train crops that get noise")
+
+    @model_validator(mode="after")
+    def _range_is_ordered(self) -> Self:
+        if self.low_db > self.high_db:
+            raise ValueError(f"low_db {self.low_db} is above high_db {self.high_db}")
+        return self
+
+
 class CnnSettings(_Schema):
-    """Frame CNN, trained on detection crops; both stage 5 backends need it."""
+    """Frame CNN, trained on detection crops; both stage 5 backends need it. The switches after
+    `lr` (#120) default to the first CNN's training."""
 
     arch: Literal["resnet18"]
     pretrained: bool
     epochs: int = Field(gt=0)
     batch_size: int = Field(gt=0)
     lr: float = Field(gt=0)
+    schedule: Literal["constant", "cosine"] = Field(
+        default="constant", description="lr per epoch: constant, or cosine from lr to 0"
+    )
+    class_weights: bool = Field(
+        default=False, description="weight the loss by inverse class frequency of the train crops"
+    )
+    per_crop_norm: bool = Field(
+        default=False,
+        description=(
+            "feed each crop as (crop - its median) / its std instead of the global dB scale;"
+            " saved in the weights, so predicting follows the trained CNN"
+        ),
+    )
+    noise_aug: NoiseAugSettings | None = Field(
+        default=None, description="noise on train crops in the dB domain; null: none"
+    )
 
 
 class LstmSettings(_Schema):

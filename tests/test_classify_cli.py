@@ -72,10 +72,16 @@ LSTM_BLOCK = """  lstm:
 
 
 def make_config(
-    tmp_path: Path, backend="vote", smoke=False, weights=None, lstm_weights=None, lstm_extra=""
+    tmp_path: Path,
+    backend="vote",
+    smoke=False,
+    weights=None,
+    lstm_weights=None,
+    lstm_extra="",
+    cnn_extra="",
 ) -> Path:
     path = tmp_path / "cls.yaml"
-    text = CONFIG.format(backend=backend, smoke=str(smoke).lower())
+    text = CONFIG.format(backend=backend, smoke=str(smoke).lower()) + cnn_extra
     if weights is not None:
         text += f"  weights: {weights}\n"
     if backend == "lstm":
@@ -327,6 +333,79 @@ def test_run_trains_predicts_and_evaluates(tmp_path, monkeypatch):
     assert cli.main(args(tmp_path, data, "predict")) == 0
     after = {p.name: p.read_bytes() for p in (data / "results").iterdir()}
     assert after == before
+
+
+# The v2 switches (#120), each under classify.cnn.
+V2_CNN = """    schedule: cosine
+    class_weights: true
+    per_crop_norm: true
+    noise_aug:
+      low_db: -10
+      high_db: 10
+      p: 1.0
+"""
+
+
+def test_v2_switches_train_and_the_checkpoint_keeps_them(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    run = tmp_path / "run"
+    monkeypatch.setenv("RFTRACE_RUN_DIR", str(run))
+    data = make_data(tmp_path / "data")
+    argv = args(tmp_path, data)
+    argv[argv.index("--config") + 1] = str(make_config(tmp_path, cnn_extra=V2_CNN))
+    assert cli.main(argv) == 0
+
+    ckpt = torch.load(tmp_path / "w" / "cnn.pt", weights_only=True)
+    assert ckpt["per_crop_norm"] is True and ckpt["schedule"] == "cosine"
+    assert ckpt["class_weights"] is True
+    assert ckpt["noise_aug"] == {"low_db": -10.0, "high_db": 10.0, "p": 1.0}
+    history = json.loads((run / "diagnostics" / "train_history.json").read_text("utf-8"))
+    lrs = [row["lr"] for row in history["history"]]
+    assert lrs == pytest.approx([1e-3, 5e-4])  # cosine over 2 epochs, stepped per epoch
+    info = json.loads((run / "diagnostics" / "weights.json").read_text("utf-8"))
+    assert info["per_crop_norm"] is True
+    assert set(json.loads((run / "metrics.json").read_text("utf-8"))) >= {"acc_frame", "acc_vote"}
+
+
+def test_predicting_follows_the_checkpoints_normalisation(tmp_path, monkeypatch):
+    """The predicting config has no per_crop_norm; the trained CNN's checkpoint decides."""
+    pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    from rftrace.classify import cnn
+
+    monkeypatch.setenv("RFTRACE_ALLOW_CPU_TRAINING", "1")
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    data = make_data(tmp_path / "data", n_frames=2)
+    argv = args(tmp_path, data, "train")
+    argv[argv.index("--config") + 1] = str(make_config(tmp_path, cnn_extra=V2_CNN))
+    assert cli.main(argv) == 0
+
+    seen = []
+    real = cnn.predict_probs
+
+    def spy(model, crops, batch_size, device, per_crop_norm=False):
+        seen.append(per_crop_norm)
+        return real(model, crops, batch_size, device, per_crop_norm)
+
+    monkeypatch.setattr(cnn, "predict_probs", spy)
+    assert cli.main(args(tmp_path, data, "predict")) == 0  # plain config, v2 weights
+    assert seen and all(seen)
+
+
+def test_a_checkpoint_older_than_per_crop_norm_used_the_global_scale():
+    assert cli.per_crop_norm_of({}) is False
+    assert cli.per_crop_norm_of({"per_crop_norm": True}) is True
+
+
+def test_noise_augmentation_reads_one_db_scale(tmp_path):
+    data = make_data(tmp_path / "data", n_frames=1)
+    assert cli.frames_db_range(data, ["a-train", "b-train"]) == (-100.0, -40.0)
+    meta = data / "frames" / "b-train" / "meta.json"
+    meta.write_text(meta.read_text("utf-8").replace("-40.0", "-30.0"), encoding="utf-8")
+    with pytest.raises(cli.StageError, match="2 dB scales"):
+        cli.frames_db_range(data, ["a-train", "b-train"])
 
 
 def test_predict_refuses_another_crop_size(tmp_path, monkeypatch, capsys):

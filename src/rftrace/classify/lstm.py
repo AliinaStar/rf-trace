@@ -15,7 +15,7 @@ import torch
 from torch import nn
 from torch.nn.utils.rnn import pack_padded_sequence, pad_sequence
 
-from rftrace.classify.cnn import TrainResult
+from rftrace.classify.cnn import TrainResult, inverse_frequency
 from rftrace.classify.steps import windows
 
 CELLS = {"lstm": nn.LSTM, "gru": nn.GRU}
@@ -85,18 +85,6 @@ def predict_tracks(
         np.add.at(sums, owner[start : start + batch_size], probs * lengths.numpy()[:, None])
     steps = np.bincount(owner, weights=[len(w) for w in wins], minlength=len(seqs))
     return (sums / steps[:, None]).astype(np.float32)
-
-
-def inverse_frequency(labels: np.ndarray, n_classes: int) -> np.ndarray:
-    """float32 (n_classes,): n / (k * count) per present class (sklearn's "balanced"), so each of
-    the k present classes weighs n / k in total; 0 for a class without samples (never a target)."""
-    counts = np.bincount(np.asarray(labels, dtype=np.int64), minlength=n_classes)
-    if len(counts) > n_classes:
-        raise ValueError(f"a label is outside 0..{n_classes - 1}")
-    present = counts > 0
-    out = np.zeros(n_classes, dtype=np.float64)
-    out[present] = counts.sum() / (present.sum() * counts[present])
-    return out.astype(np.float32)
 
 
 def track_loss(probs: np.ndarray, y: np.ndarray) -> float:

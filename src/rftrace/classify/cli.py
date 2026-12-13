@@ -176,6 +176,20 @@ def split_crops(
     return np.concatenate(xs), np.concatenate(ys)
 
 
+def frames_db_range(data_dir: Path, ids: list[str]) -> tuple[float, float]:
+    """The (vmin, vmax) dB scale of the frames of `ids`: one scale, or StageError."""
+    scales = set()
+    for rid in ids:
+        path = data_dir / "frames" / rid / "meta.json"
+        if not path.exists():
+            raise StageError(f"{path} not found: noise augmentation needs the frames' dB scale")
+        meta = read_frames_meta(path)
+        scales.add((meta.vmin, meta.vmax))
+    if len(scales) != 1:
+        raise StageError(f"the train frames have {len(scales)} dB scales {sorted(scales)}, need 1")
+    return scales.pop()
+
+
 # --- commands ------------------------------------------------------------------------------
 
 
@@ -188,12 +202,19 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path, subset: Path) -> Path:
     metas = record_metas(data_dir)
     ids = select_records(metas, cfg.smoke)
     size = cfg.classify.crop_size
-    x_tr, y_tr = split_crops(data_dir, metas, records_of(metas, ids, "train"), classes, size)
+    train_ids = records_of(metas, ids, "train")
+    x_tr, y_tr = split_crops(data_dir, metas, train_ids, classes, size)
     x_va, y_va = split_crops(data_dir, metas, records_of(metas, ids, "val"), classes, size)
     print(f"train crops {len(x_tr)}, val crops {len(x_va)}, classes {len(classes)}, {device}")
     if len(x_tr) < 2:
         raise StageError("fewer than 2 training crops; is the train split in the inputs?")
     settings = cfg.classify.cnn
+    noise_aug = None
+    if settings.noise_aug is not None:
+        aug = settings.noise_aug
+        noise_aug = cnn.NoiseAug(
+            aug.low_db, aug.high_db, aug.p, frames_db_range(data_dir, train_ids)
+        )
     cnn.torch.manual_seed(cfg.seed)  # the initial weights (fc, or all without pretrained) too
     result = cnn.train_cnn(
         cnn.build_model(len(classes), settings.pretrained),
@@ -206,6 +227,10 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path, subset: Path) -> Path:
         lr=settings.lr,
         seed=cfg.seed,
         device=device,
+        schedule=settings.schedule,
+        class_weights=settings.class_weights,
+        per_crop_norm=settings.per_crop_norm,
+        noise_aug=noise_aug,
     )
     weights.parent.mkdir(parents=True, exist_ok=True)
     cnn.torch.save(
@@ -216,6 +241,7 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path, subset: Path) -> Path:
             "arch": settings.arch,
             "best_epoch": result.best_epoch,
             "run_id": cfg.run_id,
+            **training_switches(settings),
         },
         weights,
     )
@@ -230,14 +256,39 @@ def train(cfg: RunConfig, data_dir: Path, weights: Path, subset: Path) -> Path:
     return weights
 
 
+def training_switches(settings) -> dict:
+    """The v2 switches (#120) a CNN was trained with, kept in its checkpoint: `per_crop_norm`
+    decides how predicting feeds it; the rest is for the record."""
+    aug = settings.noise_aug
+    return {
+        "lr": settings.lr,
+        "schedule": settings.schedule,
+        "class_weights": settings.class_weights,
+        "per_crop_norm": settings.per_crop_norm,
+        "noise_aug": None if aug is None else aug.model_dump(),
+    }
+
+
+def per_crop_norm_of(ckpt: dict) -> bool:
+    """How the CNN wants its crops: the checkpoint says, not the predicting config, so a run
+    reusing the weights feeds them as trained. Checkpoints older than the key had no norm."""
+    return bool(ckpt.get("per_crop_norm", False))
+
+
 def predict_record(
-    model, classes: list[str], tracks: list[Track], crops: list[np.ndarray], batch_size: int, device
+    model,
+    classes: list[str],
+    tracks: list[Track],
+    crops: list[np.ndarray],
+    batch_size: int,
+    device,
+    per_crop_norm: bool = False,
 ) -> list[TrackResult]:
     from rftrace.classify import cnn
 
     if not tracks:
         return []
-    probs = cnn.predict_probs(model, np.concatenate(crops), batch_size, device)
+    probs = cnn.predict_probs(model, np.concatenate(crops), batch_size, device, per_crop_norm)
     results, start = [], 0
     for track, c in zip(tracks, crops, strict=True):
         part = probs[start : start + len(c)]
@@ -247,7 +298,8 @@ def predict_record(
 
 
 def load_cnn(cfg: RunConfig, weights: Path, diag_name: str = "weights.json"):
-    """The trained frame CNN of `weights` (CPU) and its classes; StageError if it does not fit."""
+    """The trained frame CNN of `weights` (CPU), its classes and whether it reads crops over
+    their own median and std (`per_crop_norm_of`); StageError if it does not fit."""
     from rftrace.classify import cnn
 
     assert cfg.classify is not None
@@ -264,10 +316,11 @@ def load_cnn(cfg: RunConfig, weights: Path, diag_name: str = "weights.json"):
     diag = diagnostics_dir()
     if diag is not None:  # which trained CNN made these results, for a run that did not train it
         info = {k: ckpt.get(k) for k in ("run_id", "best_epoch", "arch", "crop_size", "classes")}
+        info["per_crop_norm"] = per_crop_norm_of(ckpt)
         (diag / diag_name).write_text(json.dumps(info, indent=2), encoding="utf-8")
     model = cnn.build_model(len(classes), pretrained=False)
     model.load_state_dict(ckpt["state_dict"])
-    return model, classes
+    return model, classes, per_crop_norm_of(ckpt)
 
 
 def write_record_results(out_dir: Path, rid: str, results: list[TrackResult]) -> Path:
@@ -285,7 +338,7 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
     from rftrace.classify import cnn
 
     assert cfg.classify is not None
-    model, classes = load_cnn(cfg, weights)
+    model, classes, per_crop_norm = load_cnn(cfg, weights)
     device = cnn.inference_device()
     metas = record_metas(data_dir)
     out_dir = data_dir / "results"
@@ -294,7 +347,9 @@ def predict(cfg: RunConfig, data_dir: Path, weights: Path) -> list[Path]:
     for rid in select_records(metas, cfg.smoke):
         tracks = read_tracks(data_dir / "tracks" / f"{rid}.json")
         crops = track_crops(data_dir, rid, tracks, cfg.classify.crop_size)
-        results = predict_record(model, classes, tracks, crops, cfg.classify.cnn.batch_size, device)
+        results = predict_record(
+            model, classes, tracks, crops, cfg.classify.cnn.batch_size, device, per_crop_norm
+        )
         written.append(write_record_results(out_dir, rid, results))
     print(f"results for {len(written)} records -> {out_dir}")
     return written
@@ -312,6 +367,7 @@ def record_steps(
     batch_size: int,
     device,
     use_bandwidth: bool = True,
+    per_crop_norm: bool = False,
 ) -> list[tuple[Track, np.ndarray, np.ndarray]]:
     """Per track of the record: the track, its steps (CNN feature + geometry, (n, 516), or
     (n, 515) without the bandwidth) and the CNN's class probabilities per detection
@@ -322,7 +378,9 @@ def record_steps(
     if not tracks:
         return []
     crops = track_crops(data_dir, rid, tracks, size)
-    feats, probs = cnn.features_and_probs(cnn_model, np.concatenate(crops), batch_size, device)
+    feats, probs = cnn.features_and_probs(
+        cnn_model, np.concatenate(crops), batch_size, device, per_crop_norm
+    )
     out, start = [], 0
     for track, c in zip(tracks, crops, strict=True):
         end = start + len(c)
@@ -344,6 +402,7 @@ def labelled_steps(
     device,
     share: float,
     use_bandwidth: bool = True,
+    per_crop_norm: bool = False,
 ) -> tuple[list[np.ndarray], np.ndarray, list[np.ndarray], np.ndarray]:
     """The steps of every track of the (val) records `ids`, labelled by the recording's model
     and split per record by `steps.split_val_tracks`: (fit, y_fit, select, y_select)."""
@@ -357,7 +416,15 @@ def labelled_steps(
         if model not in index:
             raise StageError(f"{rid}: labels.model {model!r} is not in the CNN's classes")
         per_track = record_steps(
-            cnn_model, data_dir, rid, metas[rid], size, batch_size, device, use_bandwidth
+            cnn_model,
+            data_dir,
+            rid,
+            metas[rid],
+            size,
+            batch_size,
+            device,
+            use_bandwidth,
+            per_crop_norm,
         )
         starts = [track.detections[0].t_start for track, _, _ in per_track]
         fit_idx, select_idx = split_val_tracks(starts, share)
@@ -375,7 +442,7 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
     assert cfg.classify is not None and cfg.classify.lstm is not None
     settings = cfg.classify.lstm
     device = cnn.training_device()  # refuse before reading any data
-    cnn_model, classes = load_cnn(cfg, weights, diag_name="cnn_weights.json")
+    cnn_model, classes, per_crop_norm = load_cnn(cfg, weights, diag_name="cnn_weights.json")
     metas = record_metas(data_dir)
     ids = select_records(metas, cfg.smoke)
     size, cnn_batch = cfg.classify.crop_size, cfg.classify.cnn.batch_size
@@ -391,6 +458,7 @@ def train_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Path
         device,
         settings.select_share,
         settings.use_bandwidth,
+        per_crop_norm,
     )
     print(
         f"lstm on val tracks: fit {len(tr)}, select {len(va)}, cell {cfg.classify.cell}, {device}"
@@ -506,7 +574,7 @@ def predict_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Pa
     from rftrace.classify import cnn, lstm
 
     assert cfg.classify is not None and cfg.classify.lstm is not None
-    cnn_model, classes = load_cnn(cfg, weights)
+    cnn_model, classes, per_crop_norm = load_cnn(cfg, weights)
     model, max_len, use_bandwidth = load_lstm(lstm_weights, classes)
     device = cnn.inference_device()
     metas = record_metas(data_dir)
@@ -516,7 +584,15 @@ def predict_lstm(cfg: RunConfig, data_dir: Path, weights: Path, lstm_weights: Pa
     written = []
     for rid in select_records(metas, cfg.smoke):
         per_track = record_steps(
-            cnn_model, data_dir, rid, metas[rid], size, cnn_batch, device, use_bandwidth
+            cnn_model,
+            data_dir,
+            rid,
+            metas[rid],
+            size,
+            cnn_batch,
+            device,
+            use_bandwidth,
+            per_crop_norm,
         )
         results = []
         if per_track:

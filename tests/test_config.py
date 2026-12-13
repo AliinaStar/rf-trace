@@ -124,6 +124,20 @@ def classify(**over):
     return data
 
 
+def test_cnn_v2_switches_default_to_the_first_cnn(tmp_path):
+    cnn = load_config(write(tmp_path, classify())).classify.cnn
+    assert cnn.schedule == "constant" and cnn.class_weights is False
+    assert cnn.per_crop_norm is False and cnn.noise_aug is None
+
+
+def test_cnn_noise_aug_range_is_ordered(tmp_path):
+    cnn = {"arch": "resnet18", "pretrained": True, "epochs": 1, "batch_size": 8, "lr": 1e-4}
+    ok = classify(cnn={**cnn, "noise_aug": {"low_db": -10, "high_db": 10}})
+    assert load_config(write(tmp_path, ok)).classify.cnn.noise_aug.p == 0.5
+    (line,) = errors_of(tmp_path, classify(cnn={**cnn, "noise_aug": {"low_db": 5, "high_db": 0}}))
+    assert "low_db 5.0 is above high_db 0.0" in line
+
+
 def test_lstm_cell_defaults_to_lstm(tmp_path):
     assert load_config(write(tmp_path, classify())).classify.cell == "lstm"
     assert load_config(write(tmp_path, classify(cell="gru"))).classify.cell == "gru"
