@@ -1,0 +1,53 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-07-as-5-cnn-lstm-yolo-noise
+date: 2026-12-11
+who: as
+stage: 5
+question: does the LSTM lift the YOLO chain on noisy copies above voting, at each
+  SNR level?
+commit: b7f5449ac6b32e62ded5e658fd69beb102b8d887
+config: configs/cls_frame_cnn_lstm_yolo_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-4-greedy-yolo-noise@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2
+- rftrace-2026-12-06-as-5-frame-cnn-lstm@k1
+metrics:
+  acc_frame: 0.24024735676024342
+  acc_vote: 0.41595441595441596
+  acc_lstm: 0.43447293447293445
+  gain_pp: 19.4225577712691
+  acc_frame_by_snr:
+    -10: 0.0
+    -5: 0.18023389130933273
+    0: 0.18154345102085945
+    5: 0.2615289109613338
+    10: 0.2888454861111111
+  acc_vote_by_snr:
+    -10: 0.0
+    -5: 0.10648148148148148
+    0: 0.24
+    5: 0.6601123595505618
+    10: 0.665
+  acc_lstm_by_snr:
+    -10: 0.0
+    -5: 0.11574074074074074
+    0: 0.256
+    5: 0.6601123595505618
+    10: 0.715
+  gain_pp_by_snr:
+    -10: 0.0
+    -5: -6.4493150568591995
+    0: 7.445654897914055
+    5: 39.8583448589228
+    10: 42.615451388888886
+baseline: 2026-12-04-mh-5-cnn-vote-yolo-noise
+artifacts: kaggle:martahr/rftrace-2026-12-07-as-5-cnn-lstm-yolo-noise@v1
+conclusion: >-
+  The LSTM lifts the YOLO chain on noisy copies only slightly above voting: acc_lstm 0.434
+  against acc_vote 0.416 (+1.9 pp) on the tracks YOLO finds. Never below voting, ahead only at
+  10 dB (+5.0 pp); equal at -10 dB (0.0, no tracks) and 5 dB. Both numbers cover only the
+  tracks YOLO finds; acc_e2e is in 2026-12-14-mh-e2e-yolo-lstm-noise. Predict only: weights of
+  2026-12-06-as-5-frame-cnn-lstm, tracks of 2026-12-04-mh-4-greedy-yolo-noise. Levels are
+  nominal (D12). Run from martahr on CPU (--cpu), 32 min.
+status: done

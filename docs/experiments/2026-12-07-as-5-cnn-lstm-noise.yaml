@@ -1,0 +1,52 @@
+# Pre-filled by scripts/kaggle_pull.py from manifest.json. Fill baseline and conclusion;
+# add the kernel version to artifacts (kaggle:<user>/<kernel>@v<N>).
+run_id: 2026-12-07-as-5-cnn-lstm-noise
+date: 2026-12-11
+who: as
+stage: 5
+question: does the LSTM name noisy copies more often than voting, at each SNR level?
+commit: b7f5449ac6b32e62ded5e658fd69beb102b8d887
+config: configs/cls_frame_cnn_lstm_noise.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2
+- rftrace-2026-12-06-as-5-frame-cnn-lstm@k1
+metrics:
+  acc_frame: 0.2940955675957961
+  acc_vote: 0.31712158808933
+  acc_lstm: 0.36923076923076925
+  gain_pp: 7.513520163497317
+  acc_frame_by_snr:
+    -10: 0.14702330439323716
+    -5: 0.2776780468699001
+    0: 0.3140544421959658
+    5: 0.35677916313075264
+    10: 0.3749428813891246
+  acc_vote_by_snr:
+    -10: 0.017369727047146403
+    -5: 0.19106699751861042
+    0: 0.2630272952853598
+    5: 0.5260545905707196
+    10: 0.5880893300248139
+  acc_lstm_by_snr:
+    -10: 0.08436724565756824
+    -5: 0.22084367245657568
+    0: 0.315136476426799
+    5: 0.575682382133995
+    10: 0.6501240694789082
+  gain_pp_by_snr:
+    -10: -6.265605873566892
+    -5: -5.683437441332442
+    0: 0.10820342308331954
+    5: 21.89032190032424
+    10: 27.518118808978357
+baseline: 2026-12-04-mh-5-frame-cnn-vote-noise
+artifacts: kaggle:martahr/rftrace-2026-12-07-as-5-cnn-lstm-noise@v1
+conclusion: >-
+  The LSTM names the noisy copies more often than voting on the same oracle tracks: acc_lstm
+  0.369 against acc_vote 0.317 (+5.2 pp), acc_frame 0.294. Ahead at every SNR level (+6.7 pp at
+  -10 dB, +3.0 at -5, +5.2 at 0, +5.0 at 5, +6.2 at 10), but both fall to 0.02-0.08 at -10 dB.
+  acc_frame and acc_vote equal the baseline's. Predict only: the CNN and LSTM of
+  2026-12-06-as-5-frame-cnn-lstm, not retrained, on the tracks of 2026-12-04-mh-4-greedy-noise.
+  Levels are nominal (D12). Run from martahr on CPU (--cpu), 42 min.
+status: done
