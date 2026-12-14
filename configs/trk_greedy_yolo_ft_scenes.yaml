@@ -1,0 +1,16 @@
+# Stage 4 of the fine-tuned YOLO chain on scenes v0 (#121): the greedy tracker with the settings
+# of trk_greedy_yolo_scenes.yaml on the detections (conf 0.25) of the tiled YOLOv8n fine-tuned
+# on the train scenes (det_yolov8n_tiles_scenes_ft.yaml), so against the old YOLO chain only the
+# detector's weights differ.
+#   uv run python scripts/kaggle_run.py --stage 4 --config configs/trk_greedy_yolo_ft_scenes.yaml
+run_id: 2026-12-13-as-4-greedy-yolo-ft-scenes
+stage: 4
+question: how does the greedy tracker do on the detections of the scenes fine-tuned YOLO?
+inputs:
+  - alinastarchenko/rftrace-2026-12-13-as-3-yolo-tiles-scenes-ft@k1   # detections, conf 0.25
+seed: 0
+smoke: false
+track:
+  method: greedy
+  max_df: 15000000   # Hz
+  max_gap: 3         # frames
