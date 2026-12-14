@@ -6,13 +6,13 @@
 # the RFUAV run's, so only the training data differ. Writes detections at conf 0.25 for every
 # split; det_yolov8n_tiles_scenes_ft_c*.yaml predict again at lower conf with these weights.
 # 30 epochs, max_hours caps the run (Kaggle: 12 h).
-# Smoke run of det_yolov8n_tiles_scenes_ft.yaml on the scenes smoke chain (1 epoch).
+# Smoke run of det_yolov8n_tiles_scenes_ft.yaml on a few scenes per split (1 epoch).
 #   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_scenes_ft_smoke.yaml
 run_id: 2026-12-13-as-3-yolo-tiles-scenes-ft-smoke
 stage: 3
 question: does fine-tuning the tiled YOLOv8n on the train scenes let it find the bursts of the test scenes?
 inputs:
-  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes-smoke@k1   # frames
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames (the smoke frames kernel has test scenes only)
   - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes (labels, split, snr_db)
   - martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1   # weights/yolo.pt: the starting weights
 seed: 0
