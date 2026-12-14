@@ -2,6 +2,7 @@
 
     python -m rftrace.evaluate --stage 4 --data-dir data [--split test] [--out <dir>]
     python -m rftrace.evaluate --stage 5 --backend lstm --data-dir data  # acc_lstm too
+    python -m rftrace.evaluate --stage e2e --answer vote --data-dir data  # the votes' majority
 
 Reads `<data-dir>/raw/<id>.json` (truth: boxes with model and transmitter, split, snr_db),
 `<data-dir>/frames/<id>/meta.json` (the frame geometry the boxes are cut with) and the stage's
@@ -24,7 +25,9 @@ from pathlib import Path
 import yaml
 
 from rftrace.classify.data import model_classes
+from rftrace.classify.vote import majority
 from rftrace.contracts import (
+    TrackResult,
     read_detections,
     read_frames_meta,
     read_raw_meta,
@@ -90,9 +93,10 @@ def evaluate(
     subset: Path,
     reference: Path | None = None,
     backend: str = "vote",
+    answer: str = "type_pred",
 ) -> tuple[dict, dict]:
     if stage == "e2e":
-        return evaluate_chain(data_dir, split, subset, reference, backend)
+        return evaluate_chain(data_dir, split, subset, reference, backend, answer)
     records = load_truth(data_dir, split)
     if stage == "3":
         dets = _read_each(data_dir / "detections", ".csv", records, read_detections)
@@ -106,14 +110,14 @@ def evaluate(
 
 
 def chain_numbers(
-    data_dir: Path, split: str, subset: Path, backend: str = "vote"
+    data_dir: Path, split: str, subset: Path, backend: str = "vote", answer: str = "type_pred"
 ) -> dict[str, float | None]:
     """One number per stage of a chain's outputs: recall and precision of the detections,
     `idf1`, `acc_vote` (and `acc_lstm` for an `lstm` chain), and `acc_e2e`."""
     _, det = evaluate("3", data_dir, split, subset)
     trk, _ = evaluate("4", data_dir, split, subset)
     cls, _ = evaluate("5", data_dir, split, subset, backend=backend)
-    e2e, _ = evaluate_e2e_only(data_dir, split)
+    e2e, _ = evaluate_e2e_only(data_dir, split, answer)
     out = {
         "stage3_recall": det["recall"],
         "stage3_precision": det["precision"],
@@ -125,25 +129,43 @@ def chain_numbers(
     return {**out, "acc_e2e": e2e["acc_e2e"]}
 
 
-def evaluate_e2e_only(data_dir: Path, split: str) -> tuple[dict, dict]:
+def vote_answers(results: list[TrackResult]) -> list[TrackResult]:
+    """`results` with each track's `type_pred` replaced by the majority of its `votes`: the
+    answer of the `vote` backend, from the same frame CNN, for an `lstm` run's results."""
+    return [r.model_copy(update={"type_pred": majority(r.votes)[0]}) for r in results]
+
+
+def evaluate_e2e_only(data_dir: Path, split: str, answer: str = "type_pred") -> tuple[dict, dict]:
+    """`acc_e2e` with each track's answer `type_pred` (the run's backend) or, with
+    `answer="vote"`, the majority of its votes (`vote_answers`)."""
+    if answer not in ("type_pred", "vote"):
+        raise EvalError(f"answer must be type_pred or vote, got {answer!r}")
     records = load_truth(data_dir, split)
     tracks = _read_each(data_dir / "tracks", ".json", records, read_tracks)
     results = _read_each(data_dir / "results", ".json", records, read_results)
+    if answer == "vote":
+        results = {rid: vote_answers(rs) for rid, rs in results.items()}
     return evaluate_e2e(tracks, results, records)
 
 
 def evaluate_chain(
-    data_dir: Path, split: str, subset: Path, reference: Path | None, backend: str = "vote"
+    data_dir: Path,
+    split: str,
+    subset: Path,
+    reference: Path | None,
+    backend: str = "vote",
+    answer: str = "type_pred",
 ) -> tuple[dict, dict]:
     """`acc_e2e` of the chain in `data_dir`; with `reference` (the oracle chain on the same
     records) also the accuracy lost at each stage, reference minus this chain. Both chains are
     scored with `backend`; a `vote` run's `type_pred` is its majority vote, so a vote reference
     scored as `lstm` gives `acc_lstm` = its `acc_vote`."""
-    metrics, report = evaluate_e2e_only(data_dir, split)
+    metrics, report = evaluate_e2e_only(data_dir, split, answer)
+    report["answer"] = answer
     if reference is not None:
         report["stage_losses"] = stage_losses(
-            chain_numbers(data_dir, split, subset, backend),
-            chain_numbers(reference, split, subset, backend),
+            chain_numbers(data_dir, split, subset, backend, answer),
+            chain_numbers(reference, split, subset, backend, answer),
         )
     return metrics, report
 
@@ -208,11 +230,23 @@ def main(argv: list[str] | None = None) -> int:
         default="vote",
         help="stage 5 and e2e: the run's classify.backend; lstm also scores acc_lstm (type_pred)",
     )
+    p.add_argument(
+        "--answer",
+        choices=["type_pred", "vote"],
+        default="type_pred",
+        help="e2e: a track's answer; vote: the majority of its votes (an lstm run as a vote chain)",
+    )
     args = p.parse_args(argv)
 
     try:
         metrics, report = evaluate(
-            args.stage, args.data_dir, args.split, args.subset, args.reference_dir, args.backend
+            args.stage,
+            args.data_dir,
+            args.split,
+            args.subset,
+            args.reference_dir,
+            args.backend,
+            args.answer,
         )
     except (EvalError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

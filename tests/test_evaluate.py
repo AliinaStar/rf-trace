@@ -381,6 +381,24 @@ def test_cli_e2e_of_an_lstm_chain_takes_acc_lstm_as_the_stage_5_number(tmp_path,
     assert losses["stage5_acc_lstm"] == {"model": 1.0, "reference": 1.0, "lost": 0.0}
 
 
+def test_vote_answers_take_the_majority_of_the_votes_not_type_pred():
+    from rftrace.contracts import TrackResult, Vote
+    from rftrace.evaluate.__main__ import vote_answers
+
+    votes = [Vote(det_idx=i, frame_idx=i, type_pred=m, type_conf=0.9) for i, m in enumerate("AAB")]
+    lstm = TrackResult(track_id=0, type_pred="B", type_conf=0.8, votes=votes)
+    (out,) = vote_answers([lstm])
+    assert out.type_pred == "A" and out.votes == votes and lstm.type_pred == "B"
+
+
+def test_cli_e2e_scored_by_votes(tmp_path, monkeypatch):
+    monkeypatch.delenv("RFTRACE_RUN_DIR", raising=False)
+    args = ["--stage", "e2e", "--data-dir", str(FIXTURES), "--split", "all", "--answer", "vote"]
+    assert main([*args, "--out", str(tmp_path)]) == 0
+    report = json.loads((tmp_path / "evaluate_e2e_all.json").read_text("utf-8"))
+    assert report["answer"] == "vote" and report["acc_e2e"] == 1.0
+
+
 def test_curves_leave_out_a_snr_level_with_no_value():
     from rftrace.evaluate.__main__ import curves
 

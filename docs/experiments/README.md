@@ -80,7 +80,8 @@ track the IDF1 assignment pairs it with, and counts as right when that track's s
 its model (a drone no track found counts as wrong); with `--reference-dir <oracle chain>` it also
 writes the e2e diagnostic "accuracy lost at each stage" (detection recall and precision, `idf1`,
 `acc_vote`, with `--backend lstm` also `acc_lstm`, `acc_e2e`: reference, model, and the
-difference). Where a dataset has no SNR level
+difference). `--answer vote` scores an `lstm` run's results as its vote chain: each track's
+answer is the majority of its `votes` (the same frame CNN), not the LSTM's `type_pred`. Where a dataset has no SNR level
 (or too few), stage 2 with `stft.noise` writes noisy copies of its records at known levels
 (configs/README.md); the chain then runs on those copies and the same script splits them per
 level. A copy's level is nominal (D12, decided), not on RFUAV's own scale, so copies are scored apart
