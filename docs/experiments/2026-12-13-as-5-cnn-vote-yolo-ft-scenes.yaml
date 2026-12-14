@@ -1,0 +1,42 @@
+run_id: 2026-12-13-as-5-cnn-vote-yolo-ft-scenes
+date: 2026-12-14
+who: as
+stage: 5
+question: how often is a track of a scene right when the boxes come from the scenes
+  fine-tuned YOLO?
+commit: 75ca5eb541886caee68a064fef76b2bb5cad9af9
+config: configs/cls_frame_cnn_vote_yolo_ft_scenes.yaml
+inputs:
+- alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-scenes@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1
+metrics:
+  acc_frame: 0.12502304997234004
+  acc_vote: 0.3220338983050847
+  gain_pp: 19.701084833274468
+  acc_frame_by_snr:
+    0: 0.2271273192578375
+    10: 0.08367875647668394
+  acc_vote_by_snr:
+    0: 0.4583333333333333
+    10: 0.22857142857142856
+  gain_pp_by_snr:
+    0: 23.120601407549582
+    10: 14.489267209474463
+baseline: 2026-12-06-as-5-cnn-vote-yolo-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-5-cnn-vote-yolo-ft-scenes@v1
+status: done
+conclusion: >-
+  Per track a little better, per drone the same. The P1-7 CNN (2026-12-01-mh-5-frame-cnn-vote)
+  votes on the greedy tracks of the scenes fine-tuned YOLO (conf 0.25, 2026-12-13-as-4-greedy-
+  yolo-ft-scenes): acc_vote 0.322 over 59 scored tracks (2 false tracks not scored) against
+  0.295 over 44 before fine-tuning; 0.46 at 0 dB (24 tracks), 0.23 at 10 dB (35). acc_frame
+  0.125 over 5 423 detections (0.144 before), macro-F1 0.19 per detection, 0.21 per track.
+  acc_e2e is unchanged at 0.207 (stage 5 takes no acc_e2e metric, see 2026-12-14-as-e2e-yolo-ft-
+  vote-scenes): 6 of 29 drones right, now 1 found by no track (7 before); the drones the better
+  detector adds land in mixed tracks or get the wrong name (the CNN still calls most scene
+  tracks FUTABA T14SG). Predict only; tracks scored by their matched boxes (D10); numbers from
+  the kernel's diagnostics/classify_test.json, acc_e2e scored on the laptop with `python -m
+  rftrace.evaluate --stage e2e --split test` on the kernel's results/ and the tracks. Levels are
+  nominal (D12). Run on Alina's Kaggle account (alinastarchenko), CPU (--cpu), 5 min.

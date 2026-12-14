@@ -1,0 +1,32 @@
+run_id: 2026-12-13-as-4-greedy-yolo-ft-scenes
+date: 2026-12-14
+who: as
+stage: 4
+question: how does the greedy tracker do on the detections of the scenes fine-tuned
+  YOLO?
+commit: 75ca5eb541886caee68a064fef76b2bb5cad9af9
+config: configs/trk_greedy_yolo_ft_scenes.yaml
+inputs:
+- alinastarchenko/rftrace-2026-12-13-as-3-yolo-tiles-scenes-ft@k1
+metrics:
+  idf1: 0.20160481444332998
+  idf1_by_snr:
+    '0': 0.15930485155684287
+    '10': 0.22401227464518603
+baseline: 2026-12-06-as-4-greedy-yolo-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-scenes@v1
+status: done
+conclusion: >-
+  More of the drones, mixed more. On the detections of the scenes fine-tuned YOLO (conf 0.25,
+  2026-12-13-as-3-yolo-tiles-scenes-ft) greedy scores idf1 0.202 on the 15 test scenes (0.159 at
+  0 dB, 0.224 at 10 dB) against 0.115 on the boxes of the YOLO before fine-tuning. 5 425
+  detections in tracks, 8 072 true pieces missed, 2 970 false; MOTA -0.13, 866 id switches (368
+  before). 61 tracks for 29 true transmitters, each true transmitter has at least one track on
+  it (2 had none before), 1-9 tracks per transmitter. Purity falls to 0.755 (0.87 before), 32
+  tracks mixed (23): with twice the true boxes, drones of one scene that overlap in frequency
+  now end in one track more often. The trivial one-track-per-scene tracker on the same boxes:
+  idf1 0.194 at purity 0.63, so greedy is above merging here. Scored on the laptop with `python
+  -m rftrace.evaluate --stage 4 --split test` on the kernel's tracks/, the detections, the
+  scenes' raw/*.json and frames/*/meta.json; purity and the one-track-per-scene tracker with the
+  functions of notebooks/04_track/01_as_features_tuning.py. Levels are nominal (D12). Run on
+  Alina's Kaggle account (alinastarchenko), CPU, 8 s.

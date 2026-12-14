@@ -1,0 +1,29 @@
+run_id: 2026-12-14-as-e2e-yolo-ft-lstm-scenes
+date: 2026-12-14
+who: as
+stage: e2e
+question: does the LSTM name more drones of the test scenes right than voting with the scenes fine-tuned YOLO?
+commit: 75ca5eb541886caee68a064fef76b2bb5cad9af9
+config: configs/cls_frame_cnn_lstm_yolo_ft_scenes.yaml
+inputs:
+  - alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-scenes@k1
+  - alinastarchenko/rftrace-2026-12-13-as-5-cnn-lstm-yolo-ft-scenes@k1
+  - martahr/rftrace-scenes-v0@v1
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+metrics:
+  acc_e2e: 0.2413793103448276
+  acc_e2e_by_snr:
+    0: 0.45454545454545453
+    10: 0.1111111111111111
+baseline: 2026-12-07-as-e2e-yolo-lstm-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-5-cnn-lstm-yolo-ft-scenes@v1
+status: done
+conclusion: >-
+  7 of 29 true drones right, acc_e2e 0.241, one more than voting on the same tracks (0.207,
+  2026-12-14-as-e2e-yolo-ft-vote-scenes) but two fewer than the LSTM on the tracks of the YOLO
+  before fine-tuning (0.310, 2026-12-07-as-e2e-yolo-lstm-scenes); 5 of 11 at 0 dB, 2 of 18 at 10
+  dB; 1 drone found by no track (7 before). The fine-tuned detector finds more drones, but its
+  tracks mix drones more (purity 0.755 vs 0.87), and a mixed track carries one name. Scored on
+  the laptop with `python -m rftrace.evaluate --stage e2e --split test` on the stage 5 kernel's
+  results/, the tracks, the scenes' raw/*.json and frames/*/meta.json; config is the stage 5
+  config of the chain. One drone is 3.4 pp. Levels are nominal (D12).

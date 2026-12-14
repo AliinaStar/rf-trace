@@ -1,0 +1,36 @@
+run_id: 2026-12-13-as-3-yolo-tiles-scenes-ft
+date: 2026-12-14
+who: as
+stage: 3
+question: does fine-tuning the tiled YOLOv8n on the train scenes let it find the bursts
+  of the test scenes?
+commit: 75ca5eb541886caee68a064fef76b2bb5cad9af9
+config: configs/det_yolov8n_tiles_scenes_ft.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1
+metrics:
+  map50: 0.09835726393939923
+baseline: 2026-12-06-as-3-yolov8n-tiles-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-3-yolo-tiles-scenes-ft@v1
+status: done
+conclusion: >-
+  Fine-tuning helps, but the detector stays the bottleneck. The tiled YOLOv8n of
+  2026-12-04-mh-3-yolov8n-tiles, fine-tuned 30 epochs on the 70 train scenes (best.pt at epoch
+  25 of 30 by ultralytics fitness on the 15 val scenes), scores map50 0.098 on the whole frames
+  of the 15 test scenes against 0.066 for the same weights before fine-tuning. The kept boxes
+  (conf 0.25) find 2 455 of 10 527 true pieces (was 1 108), 8 072 missed, 2 970 false: recall
+  0.233 (0.105) at precision 0.45 (0.34). By scene level, recall 0.173 at 0 dB (was 0.064) and
+  0.270 at 10 dB (0.130), precision 0.44 and 0.46. mAP@0.5:0.95 on the test tiles 0.092 (one
+  class, signal), map50 on test tiles 0.183, precision 0.49, recall 0.25 (ultralytics val, its
+  own low conf). Val tile map50 is 0.326 after the first epoch (0.081 before fine-tuning) and
+  creeps to 0.36 by epoch 30: almost all of the gain comes in epoch 1, so more epochs would not
+  help much. Weak boxes hurt the frame score: with only boxes at or above conf 0.25 joined
+  across tiles, frame AP50 is 0.165 (frame_ap50_join_above_conf), so a weak box of a
+  neighbouring tile often widens a true box past IoU 0.5. Test stays far below val (map50 on
+  tiles 0.18 vs 0.36): 70 scenes are few. Tile and NMS settings unchanged; detections at conf
+  0.25 for every split (the input of the conf 0.25 chain, 2026-12-13-as-4-greedy-yolo-ft-
+  scenes). Forgetting on RFUAV: 2026-12-13-as-3-yolo-scenes-ft-rfuav. Numbers from the kernel's
+  diagnostics/detect_test.json and detect_train_history.csv. Levels are nominal (D12). Run on
+  Alina's Kaggle account (alinastarchenko) on a P100, 39 min (training and scoring).
