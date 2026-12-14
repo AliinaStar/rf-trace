@@ -1,0 +1,27 @@
+# Stage 5, #120: smoke run of cls_frame_cnn_vote_v2.yaml (1 epoch, SMOKE_RECORDS records per
+# split). Run on Kaggle only: uv run python scripts/kaggle_run.py --stage 5 --config <this file>.
+run_id: 2026-12-13-as-5-cnn-v2-smoke
+stage: 5
+question: does the v2 CNN train, predict and evaluate end to end on Kaggle?
+inputs:
+  - martahr/rftrace-tracks@v2
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1   # the P1-7 frames
+  - martahr/rftrace-raw@v2
+seed: 0
+smoke: true
+classify:
+  backend: vote
+  crop_size: 64      # px
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 15
+    batch_size: 256
+    lr: 0.0001
+    schedule: cosine
+    class_weights: true   # train boxes are 7.8x imbalanced
+    per_crop_norm: true   # crops lose the global -100..-40 dB scale
+    noise_aug:            # white noise in the dB domain on half the train crops
+      low_db: -10
+      high_db: 10
+      p: 0.5
