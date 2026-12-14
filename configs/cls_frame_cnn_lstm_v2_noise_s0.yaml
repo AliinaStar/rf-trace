@@ -1,0 +1,44 @@
+# Stage 5, #120: predict only, the v2 CNN + LSTM of seed 0 on the noise chain's tracks.
+# Run on Kaggle: uv run python scripts/kaggle_run.py --stage 5 --cpu --config <this file>.
+# Both models are given as weights, so the run trains nothing; results carry the CNN's votes
+# (acc_frame, acc_vote) and the LSTM's type_pred (acc_lstm).
+run_id: 2026-12-14-as-5-cnn-v2-noise-s0
+stage: 5
+question: how does the v2 chain (CNN + LSTM, seed 0) fall with the SNR of noisy test copies?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1      # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2    # frames + raw/*.json
+  - rftrace-2026-12-14-as-5-cnn-v2-lstm-s0@k1   # weights/: track_lstm.pt + frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: lstm
+  cell: lstm
+  crop_size: 64
+  weights: weights/frame_cnn.pt
+  cnn:               # the v2 CNN's settings; batch_size is used for the feature pass
+    arch: resnet18
+    pretrained: true
+    epochs: 15
+    batch_size: 256
+    lr: 0.0001
+    schedule: cosine
+    class_weights: true
+    per_crop_norm: true   # read from the weights anyway (the checkpoint decides)
+    noise_aug:
+      low_db: -10
+      high_db: 10
+      p: 0.5
+  lstm:              # the settings of 2026-12-06-as-5-frame-cnn-lstm, unchanged
+    hidden: 64
+    layers: 1
+    max_len: 64      # detections per window
+    epochs: 30
+    batch_size: 128  # windows
+    lr: 0.001
+    use_bandwidth: false  # VTSBW differs between val and test for every DJI model
+    dropout: 0.3
+    weight_decay: 0.0001  # AdamW
+    class_weights: true
+    select_by: loss
+    weights: weights/track_lstm.pt

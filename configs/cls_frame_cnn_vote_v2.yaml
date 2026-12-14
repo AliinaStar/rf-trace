@@ -3,7 +3,7 @@
 # Smoke first: cls_frame_cnn_vote_v2_smoke.yaml. Same data as 2026-12-01-mh-5-frame-cnn-vote;
 # what changed is the training: lr 1e-4 with a cosine schedule, class weights, per-crop
 # normalisation, noise on train crops. 15 epochs, not 10: the lower lr needs them. Not tuned.
-run_id: 2026-12-13-as-5-cnn-v2-s0
+run_id: 2026-12-14-as-5-cnn-v2-s0
 stage: 5
 question: does the v2 CNN training (stable lr, class weights, per-crop norm, noise) hold its accuracy across seeds?
 inputs:
