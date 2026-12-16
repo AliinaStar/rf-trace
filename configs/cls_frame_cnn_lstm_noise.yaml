@@ -1,0 +1,33 @@
+# Stage 5 of the oracle chain on noisy copies with the lstm backend (#119): the CNN and LSTM of
+# 2026-12-06-as-5-frame-cnn-lstm (not retrained) predict on the tracks of
+# cls_frame_cnn_vote_noise.yaml, so acc_lstm by snr_db sits next to its acc_vote on the same
+# tracks. Predict only (both weights set), so it runs without a GPU. Levels are nominal (D12).
+#   uv run python scripts/kaggle_run.py --stage 5 --cpu --config configs/cls_frame_cnn_lstm_noise.yaml
+run_id: 2026-12-07-as-5-cnn-lstm-noise
+stage: 5
+question: does the LSTM name noisy copies more often than voting, at each SNR level?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2   # frames + raw/*.json
+  - rftrace-2026-12-06-as-5-frame-cnn-lstm@k1           # weights/: track_lstm.pt + frame_cnn.pt, from whoever runs this chain
+seed: 0
+smoke: false
+classify:
+  backend: lstm
+  cell: lstm
+  crop_size: 64      # px, as the CNN was trained
+  weights: weights/frame_cnn.pt
+  cnn:               # the vote run's settings; batch_size is used for the feature pass
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
+  lstm:              # must match the trained LSTM
+    hidden: 128
+    layers: 1
+    max_len: 64
+    epochs: 30
+    batch_size: 128
+    lr: 0.001
+    weights: weights/track_lstm.pt

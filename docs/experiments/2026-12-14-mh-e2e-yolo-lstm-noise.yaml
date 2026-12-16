@@ -1,0 +1,31 @@
+run_id: 2026-12-14-mh-e2e-yolo-lstm-noise
+date: 2026-12-14
+who: mh
+stage: e2e
+question: how many drones of the noisy test copies does the YOLO chain with the LSTM name right, at each SNR level?
+commit: <git rev-parse HEAD>
+config: configs/cls_frame_cnn_lstm_yolo_noise.yaml
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles-noise@k1   # detections
+  - martahr/rftrace-2026-12-04-mh-4-greedy-yolo-noise@k1     # tracks
+  - martahr/rftrace-2026-12-07-as-5-cnn-lstm-yolo-noise@k1   # results
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2        # raw/*.json: the truth; frames/*/meta.json
+metrics:
+  acc_e2e: 0.2756756756756757
+  acc_e2e_by_snr:
+    -10: 0.0
+    -5: 0.10810810810810811
+    0: 0.2702702702702703
+    5: 0.43243243243243246
+    10: 0.5675675675675675
+baseline: 2026-12-04-mh-5-cnn-vote-yolo-noise
+artifacts: kaggle:martahr/rftrace-2026-12-07-as-5-cnn-lstm-yolo-noise@v1
+status: done
+conclusion: >-
+  51 of 185 true drones of the noisy test copies are named right: acc_e2e 0.276 (0.0 at -10 dB,
+  0.57 at 10 dB; 37 drones per level, one drone is 2.7 pp); 45 drones have no track (23 of them
+  at -10 dB). Below the oracle chain with the LSTM (0.341, 2026-12-14-mh-e2e-oracle-lstm-noise).
+  Stage by stage, model vs oracle (`--reference-dir`): detection recall 0.11 vs 1, precision 0.44
+  vs 1, idf1 0.114 vs 0.629, acc_vote 0.416 vs 0.317, acc_lstm 0.434 vs 0.369, acc_e2e 0.276 vs
+  0.341. The two stage 5 numbers are higher only because just the tracks YOLO finds are scored;
+  acc_e2e is the fair one. Levels are nominal (D12).
