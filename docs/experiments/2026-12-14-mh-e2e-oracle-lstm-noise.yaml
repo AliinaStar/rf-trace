@@ -1,0 +1,29 @@
+run_id: 2026-12-14-mh-e2e-oracle-lstm-noise
+date: 2026-12-14
+who: mh
+stage: e2e
+question: how many drones of the noisy test copies does the oracle chain with the LSTM name right, at each SNR level?
+commit: <git rev-parse HEAD>
+config: configs/cls_frame_cnn_lstm_noise.yaml
+inputs:
+  - martahr/rftrace-2026-12-04-mh-3-oracle-noise@k1      # detections
+  - martahr/rftrace-2026-12-04-mh-4-greedy-noise@k1      # tracks
+  - martahr/rftrace-2026-12-07-as-5-cnn-lstm-noise@k1    # results
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise@k2    # raw/*.json: the truth; frames/*/meta.json
+metrics:
+  acc_e2e: 0.34054054054054056
+  acc_e2e_by_snr:
+    -10: 0.13513513513513514
+    -5: 0.32432432432432434
+    0: 0.32432432432432434
+    5: 0.40540540540540543
+    10: 0.5135135135135135
+baseline: 2026-12-04-mh-5-frame-cnn-vote-noise
+artifacts: kaggle:martahr/rftrace-2026-12-07-as-5-cnn-lstm-noise@v1
+status: done
+conclusion: >-
+  63 of 185 true drones of the noisy test copies are named right: acc_e2e 0.341 (0.14 at -10 dB,
+  0.51 at 10 dB; 37 drones per level, one drone is 2.7 pp). Per track the LSTM is above voting
+  (acc_lstm 0.369 vs acc_vote 0.317, 2026-12-07-as-5-cnn-lstm-noise); docs/results.md has 0.28 for
+  the vote chain. Scored on the laptop with `python -m rftrace.evaluate --stage e2e --backend lstm
+  --split test`. Levels are nominal (D12).
