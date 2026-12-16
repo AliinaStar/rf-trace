@@ -1,0 +1,30 @@
+# Smoke run of configs/cls_frame_cnn_lstm_yolo_noise.yaml (same settings, the smoke records).
+#   uv run python scripts/kaggle_run.py --stage 5 --cpu --config configs/cls_frame_cnn_lstm_yolo_noise_smoke.yaml
+run_id: 2026-12-07-as-5-cnn-lstm-yolo-noise-smoke
+stage: 5
+question: does the LSTM lift the YOLO chain on noisy copies above voting, at each SNR level?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-4-greedy-yolo-noise-smoke@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-noise-smoke@k1   # frames + raw/*.json
+  - rftrace-2026-12-06-as-5-frame-cnn-lstm@k1           # weights/: track_lstm.pt + frame_cnn.pt, from whoever runs this chain
+seed: 0
+smoke: true
+classify:
+  backend: lstm
+  cell: lstm
+  crop_size: 64      # px, as the CNN was trained
+  weights: weights/frame_cnn.pt
+  cnn:               # the vote run's settings; batch_size is used for the feature pass
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
+  lstm:              # must match the trained LSTM
+    hidden: 128
+    layers: 1
+    max_len: 64
+    epochs: 30
+    batch_size: 128
+    lr: 0.001
+    weights: weights/track_lstm.pt
