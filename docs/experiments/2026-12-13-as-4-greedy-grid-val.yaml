@@ -1,0 +1,43 @@
+run_id: 2026-12-13-as-4-greedy-grid-val
+date: 2026-12-13
+who: as
+stage: 4
+question: does a tuned max_df x max_gap make greedy beat the #41 setting (15 MHz, 3) on val?
+commit: fb6c7237407ec455aa995c154557d65069ebc805
+config: configs/trk_greedy_scenes.yaml
+inputs:
+  - alinastarchenko/rftrace-2026-12-06-as-3-oracle-scenes@k1
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+  - martahr/rftrace-scenes-v0@v1
+  - martahr/rftrace-2026-12-01-mh-3-oracle@k1
+  - martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+metrics:
+  idf1: 0.566058337232881
+baseline: 2026-12-06-as-4-greedy-scenes
+artifacts: docs/experiments/notebooks/2026-12-13-as-4-greedy-grid-val.ipynb
+status: done
+conclusion: >-
+  No: tuned greedy does not beat the #41 setting on val, so no trk_greedy_v2 config and no
+  stage 4/5 rerun; the test rows of docs/results.md stay. Laptop, CPU only,
+  notebooks/04_track/02_as_greedy_grid.py; grid max_df 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30,
+  50 MHz x max_gap 0, 1, 2, 3, 5, 8, 12, 20 frames on oracle detections of scenes val (15 scenes,
+  6 411 detections, 26 drones) and RFUAV val (19 records, 27 670 detections, one transmitter
+  each); test never used. A point beats only with higher idf1, purity not lower and mean tracks
+  per true transmitter not higher. metrics is the #41 setting on scenes val (76 tracks, purity
+  0.823, 4.31 tracks per drone, up to 8); on RFUAV val it scores idf1 0.613 (190 tracks, 10.0 per
+  transmitter, up to 22). Scenes: 0 of 88 points beat it. Along max_df idf1 and purity trade
+  against each other (0.5 MHz: idf1 0.34, purity 0.97; 50 MHz: 0.736 and 0.736, the trivial one
+  track per scene); max_gap barely moves either. Among points with purity at least 0.823 the #41
+  setting has the best idf1, so it is on the idf1-purity front already: the merging on test
+  (purity 0.62) is a limit of a nearest-centre gate, not a tuning miss. RFUAV: 23 of 88 points
+  beat it by the letter, all with max_df 20 MHz or more; the best (50 MHz, any gap) gives idf1
+  0.941 with 22 tracks for 19 records, near the trivial one track per record (1.0). RFUAV cannot
+  penalise merging (purity 1 by construction), and every one of the 23 loses on scenes (purity
+  0.736-0.750, 11-19 mixed tracks), so it is rejected: it would only encode that an RFUAV
+  record holds one transmitter. A better tracker needs a cue other than centre frequency (out of
+  #122's scope; features failed on bandwidth and hopping, 2026-12-06-as-4-features-tuning-val).
+  Data pulled with scripts/kaggle_pull_data.py into data/eval/ (the stage 2 and 3 kernel outputs;
+  scene raw/*.json from scenes-v0); Kaggle serves the latest version of each and does not
+  name it, so the versions in inputs are inferred: the #41 setting reproduces the journal on both (scenes val
+  0.566 and purity 0.823 as in the features notebook, RFUAV test 0.629 as in
+  2026-12-01-mh-4-greedy).
