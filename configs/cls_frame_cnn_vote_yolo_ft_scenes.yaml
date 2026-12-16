@@ -1,0 +1,25 @@
+# Stage 5 of the fine-tuned YOLO chain on scenes v0 (#121): the P1-7 frame CNN
+# (2026-12-01-mh-5-frame-cnn-vote, not retrained) votes on the greedy tracks of the scenes
+# fine-tuned YOLO's boxes (trk_greedy_yolo_ft_scenes.yaml), as cls_frame_cnn_vote_yolo_scenes.yaml
+# does on the old YOLO's. Predict only (classify.weights set); runs on CPU (--cpu).
+#   uv run python scripts/kaggle_run.py --stage 5 --cpu --config configs/cls_frame_cnn_vote_yolo_ft_scenes.yaml
+run_id: 2026-12-13-as-5-cnn-vote-yolo-ft-scenes
+stage: 5
+question: how often is a track of a scene right when the boxes come from the scenes fine-tuned YOLO?
+inputs:
+  - alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-scenes@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes
+  - martahr/rftrace-2026-12-01-mh-5-frame-cnn-vote@k1   # weights/frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: vote
+  crop_size: 64      # px, as the weights were trained
+  weights: weights/frame_cnn.pt
+  cnn:
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001

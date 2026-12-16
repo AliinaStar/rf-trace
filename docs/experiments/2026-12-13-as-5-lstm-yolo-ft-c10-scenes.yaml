@@ -1,0 +1,43 @@
+run_id: 2026-12-13-as-5-lstm-yolo-ft-c10-scenes
+date: 2026-12-14
+who: as
+stage: 5
+question: does the LSTM name the drones of scenes more often than voting when the
+  boxes come from the scenes fine-tuned YOLO?
+commit: e09c07131e9aa7ccfa0d456e6ffa5d4220179f07
+config: configs/cls_frame_cnn_lstm_yolo_ft_c10_scenes.yaml
+inputs:
+- alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-c10-scenes@k1
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- alinastarchenko/rftrace-weights-lstm@v1
+metrics:
+  acc_frame: 0.11525824681298462
+  acc_vote: 0.2807017543859649
+  acc_lstm: 0.3157894736842105
+  gain_pp: 20.05312268712259
+  acc_frame_by_snr:
+    0: 0.168808911739503
+    10: 0.09156398104265402
+  acc_vote_by_snr:
+    0: 0.34782608695652173
+    10: 0.23529411764705882
+  acc_lstm_by_snr:
+    0: 0.43478260869565216
+    10: 0.23529411764705882
+  gain_pp_by_snr:
+    0: 26.597369695614915
+    10: 14.373013660440481
+baseline: 2026-12-13-as-5-cnn-lstm-yolo-ft-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-5-lstm-yolo-ft-c10-scenes@v1
+status: done
+conclusion: >-
+  Worse than at conf 0.25. On the same 57 tracks as 2026-12-13-as-5-vote-yolo-ft-c10-scenes,
+  acc_lstm 0.316 vs acc_vote 0.281 (macro-F1 0.27 vs 0.18); 0.43 vs 0.35 at 0 dB, 0.24 vs 0.24
+  at 10 dB. At conf 0.25 acc_lstm was 0.356. acc_e2e 0.207 (6 of 29 drones, 1 found by no track)
+  against 0.241 at conf 0.25. Weights as 2026-12-13-as-5-cnn-lstm-yolo-ft-scenes
+  (alinastarchenko/rftrace-weights-lstm@v1). Predict only; tracks scored by their matched boxes
+  (D10); numbers from the kernel's diagnostics/classify_test.json, acc_e2e scored on the laptop
+  with `python -m rftrace.evaluate --stage e2e --split test` on the kernel's results/ and the
+  tracks. Levels are nominal (D12). Run on Alina's Kaggle account (alinastarchenko), CPU
+  (--cpu), 7 min.

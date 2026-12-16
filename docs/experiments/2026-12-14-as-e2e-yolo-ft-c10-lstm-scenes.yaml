@@ -1,0 +1,27 @@
+run_id: 2026-12-14-as-e2e-yolo-ft-c10-lstm-scenes
+date: 2026-12-14
+who: as
+stage: e2e
+question: does a lower YOLO confidence (0.1) name more drones of the test scenes right with the LSTM?
+commit: e09c07131e9aa7ccfa0d456e6ffa5d4220179f07
+config: configs/cls_frame_cnn_lstm_yolo_ft_c10_scenes.yaml
+inputs:
+  - alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-c10-scenes@k1
+  - alinastarchenko/rftrace-2026-12-13-as-5-lstm-yolo-ft-c10-scenes@k1
+  - martahr/rftrace-scenes-v0@v1
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+metrics:
+  acc_e2e: 0.20689655172413793
+  acc_e2e_by_snr:
+    0: 0.36363636363636365
+    10: 0.1111111111111111
+baseline: 2026-12-14-as-e2e-yolo-ft-lstm-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-5-lstm-yolo-ft-c10-scenes@v1
+status: done
+conclusion: >-
+  No: 6 of 29 true drones right, acc_e2e 0.207 against 0.241 at conf 0.25; 4 of 11 at 0 dB, 2 of
+  18 at 10 dB; 1 drone found by no track. Same tracks as 2026-12-14-as-e2e-yolo-ft-c10-vote-
+  scenes, one drone more than voting. Scored on the laptop with `python -m rftrace.evaluate
+  --stage e2e --split test` on the stage 5 kernel's results/, the tracks, the scenes' raw/*.json
+  and frames/*/meta.json; config is the stage 5 config of the chain. One drone is 3.4 pp. Levels
+  are nominal (D12).

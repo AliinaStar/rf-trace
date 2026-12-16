@@ -18,8 +18,10 @@ hand: when a number changes, a new journal entry comes first, then this page.
 | | YOLO, tiles + LSTM | same tracks | 0.114 | 0.240 | 0.416³ | **0.434** | **0.28** |
 | **Scenes v0** (15 test scenes, 29 drones, 0 and 10 dB) | oracle + vote | 1 | 0.577 (purity 0.62) | 0.157 | **0.333** | — | 0.138 |
 | | oracle + LSTM | 1 | 0.577 | 0.157 | 0.333 | 0.310 | 0.138 |
-| | YOLO, tiles + vote | map50 0.066, recall 0.105 | 0.115 (purity 0.87) | 0.144 | 0.295 | — | 0.207 |
-| | YOLO, tiles + LSTM | same tracks | 0.115 | 0.144 | 0.295 | **0.409** | **0.310** |
+| | YOLO, tiles fine-tuned on scenes⁴ + vote | map50 0.098, recall 0.233 | 0.202 (purity 0.76) | 0.125 | 0.322 | — | 0.207 |
+| | YOLO, tiles fine-tuned on scenes⁴ + LSTM | same tracks | 0.202 | 0.125 | 0.322 | 0.356 | 0.241 |
+| | YOLO, tiles (RFUAV only) + vote | map50 0.066, recall 0.105 | 0.115 (purity 0.87) | 0.144 | 0.295 | — | 0.207 |
+| | YOLO, tiles (RFUAV only) + LSTM | same tracks | 0.115 | 0.144 | 0.295 | **0.409** | **0.310** |
 
 Next to it:
 
@@ -32,6 +34,10 @@ Next to it:
 ¹ CNN retrained on YOLO crops, not the P1-7 CNN.
 ² P1-7 CNN and LSTM trained on oracle tracks, predicting on the YOLO tracks of 2026-12-02.
 ³ Above oracle because only the tracks YOLO finds are scored; `acc_e2e` is the fair number.
+⁴ The RFUAV tiled YOLOv8n fine-tuned 30 epochs on the 70 train scenes. It forgets the clean
+records: on RFUAV test map50 0.239 and recall 0.45, against 0.538 and 0.57 before. At conf 0.1
+(the lower value picked on the val scenes) every number is lower: idf1 0.184, `acc_vote` 0.281,
+`acc_lstm` 0.316, `acc_e2e` 0.172 (vote) and 0.207 (LSTM).
 
 ## Where each row comes from
 
@@ -46,7 +52,8 @@ Next to it:
 | RFUAV + noise, YOLO + vote | `2026-12-04-mh-3-yolov8n-tiles-noise`, `2026-12-04-mh-4-greedy-yolo-noise`, `2026-12-04-mh-5-cnn-vote-yolo-noise` |
 | RFUAV + noise, YOLO + LSTM | `2026-12-07-as-5-cnn-lstm-yolo-noise`, `2026-12-14-mh-e2e-yolo-lstm-noise` |
 | scenes, oracle | `2026-12-06-as-3-oracle-scenes`, `2026-12-06-as-4-greedy-scenes`, `2026-12-06-as-5-cnn-vote-scenes`, `2026-12-06-as-5-cnn-lstm-scenes`, `2026-12-07-as-e2e-oracle-vote-scenes`, `2026-12-07-as-e2e-oracle-lstm-scenes` |
-| scenes, YOLO | `2026-12-06-as-3-yolov8n-tiles-scenes`, `2026-12-06-as-4-greedy-yolo-scenes`, `2026-12-06-as-5-cnn-vote-yolo-scenes`, `2026-12-06-as-5-cnn-lstm-yolo-scenes`, `2026-12-07-as-e2e-yolo-vote-scenes`, `2026-12-07-as-e2e-yolo-lstm-scenes` |
+| scenes, YOLO fine-tuned | `2026-12-13-as-3-yolo-tiles-scenes-ft`, `2026-12-13-as-4-greedy-yolo-ft-scenes` (idf1, purity in its conclusion), `2026-12-13-as-5-cnn-vote-yolo-ft-scenes`, `2026-12-13-as-5-cnn-lstm-yolo-ft-scenes`, `2026-12-14-as-e2e-yolo-ft-vote-scenes`, `2026-12-14-as-e2e-yolo-ft-lstm-scenes`; RFUAV test of the same weights `2026-12-13-as-3-yolo-scenes-ft-rfuav`; conf 0.1: `2026-12-13-as-3-yolo-scenes-ft-c05`, `2026-12-13-as-3-yolo-scenes-ft-c10` (the val pick), `2026-12-13-as-4-greedy-yolo-ft-c10-scenes`, `2026-12-13-as-5-vote-yolo-ft-c10-scenes`, `2026-12-13-as-5-lstm-yolo-ft-c10-scenes`, `2026-12-14-as-e2e-yolo-ft-c10-vote-scenes`, `2026-12-14-as-e2e-yolo-ft-c10-lstm-scenes` |
+| scenes, YOLO (RFUAV only) | `2026-12-06-as-3-yolov8n-tiles-scenes`, `2026-12-06-as-4-greedy-yolo-scenes`, `2026-12-06-as-5-cnn-vote-yolo-scenes`, `2026-12-06-as-5-cnn-lstm-yolo-scenes`, `2026-12-07-as-e2e-yolo-vote-scenes`, `2026-12-07-as-e2e-yolo-lstm-scenes` |
 | fingerprint | `2026-12-06-as-6-fp-cnn1d` |
 | tracker v2 | `2026-12-06-as-4-features`, `2026-12-06-as-4-features-scenes` |
 | greedy tuning | `2026-12-13-as-4-greedy-grid-val` |
@@ -65,6 +72,11 @@ Next to it:
    CNN calls most scene tracks FUTABA.
 5. **idf1 misleads on scenes:** one track per scene scores 0.59, above greedy, so idf1 is read
    next to purity.
+6. **Fine-tuning YOLO on scenes finds the drones but does not name more of them.** Recall on
+   test scenes doubles (0.105 → 0.233), map50 0.066 → 0.098, and 28 of 29 drones get a track
+   (22 before), yet `acc_e2e` stays at 0.207 (vote) and falls to 0.241 (LSTM, from 0.310): with
+   more boxes greedy mixes a scene's drones more (purity 0.87 → 0.76). The fine-tuned detector
+   also forgets clean RFUAV (map50 0.538 → 0.239), so a detector for both needs both in training.
 
 ## Requirements
 

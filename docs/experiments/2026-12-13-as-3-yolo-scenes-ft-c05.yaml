@@ -1,0 +1,30 @@
+run_id: 2026-12-13-as-3-yolo-scenes-ft-c05
+date: 2026-12-14
+who: as
+stage: 3
+question: does a lower confidence threshold let the scenes fine-tuned YOLOv8n keep
+  more true bursts?
+commit: 75ca5eb541886caee68a064fef76b2bb5cad9af9
+config: configs/det_yolov8n_tiles_scenes_ft_c05.yaml
+inputs:
+- martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1
+- martahr/rftrace-scenes-v0@v1
+- rftrace-2026-12-13-as-3-yolo-tiles-scenes-ft@k1
+metrics:
+  map50: 0.09835726393939923
+baseline: 2026-12-13-as-3-yolo-tiles-scenes-ft
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-3-yolo-scenes-ft-c05@v1
+status: done
+conclusion: >-
+  Barely. The scenes fine-tuned weights of 2026-12-13-as-3-yolo-tiles-scenes-ft, not retrained,
+  predict at conf 0.05 instead of 0.25. map50 is the same 0.098 (it is scored over every box
+  above its own low confidence, so conf does not change it). On the test scenes the kept boxes
+  find 2 773 of 10 527 true pieces, 7 754 missed, 7 367 false: recall 0.263 (0.233 at conf 0.25)
+  at precision 0.27 (0.45). Picked on the val scenes by the F1 of the kept boxes, scored on the
+  laptop with `python -m rftrace.evaluate --stage 3 --split val` on the detections of the three
+  runs (test not used to pick): conf 0.25 P 0.55 R 0.361 F1 0.437; conf 0.1 P 0.42 R 0.375 F1
+  0.398; conf 0.05 P 0.34 R 0.385 F1 0.361. Lowering conf buys little recall (+0.01 to +0.02)
+  for many false boxes, so 0.1 is the lower value carried on (2026-12-13-as-4-greedy-yolo-
+  ft-c10-scenes); by F1 neither beats 0.25. Test counts from the kernel's
+  diagnostics/detect_test.json, same as the laptop scoring. Levels are nominal (D12). Run on
+  Alina's Kaggle account (alinastarchenko) on a P100, 8 min (inference only).

@@ -1,0 +1,30 @@
+# Stage 3, #121: the scenes fine-tuned tiled YOLOv8n (det_yolov8n_tiles_scenes_ft.yaml), not
+# retrained, predicts again at conf 0.1 instead of 0.25: more, weaker boxes for the tracker. Writes
+# detections for every split; the val scenes pick between conf 0.05 and 0.1 (scored on the laptop
+# with `python -m rftrace.evaluate --stage 3 --split val` on the detections), the test scenes
+# score here. Predict only: detect.yolo.trained is set; the yolo block matches the weights.
+#   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_scenes_ft_c10.yaml
+run_id: 2026-12-13-as-3-yolo-scenes-ft-c10
+stage: 3
+question: does a lower confidence threshold let the scenes fine-tuned YOLOv8n keep more true bursts?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes (labels, split, snr_db)
+  - rftrace-2026-12-13-as-3-yolo-tiles-scenes-ft@k1   # weights/yolo.pt, fine-tuned on scenes
+seed: 0
+smoke: false
+detect:
+  backend: yolo
+  yolo:
+    weights: weights/yolo.pt   # what the trained weights started from; not read here
+    trained: weights/yolo.pt
+    epochs: 30
+    max_hours: 6
+    imgsz: 512            # px, a tile's own size, as trained
+    batch_size: 16
+    conf: 0.1
+    iou: 0.7              # NMS
+    tiles:
+      width: 512
+      overlap: 128
+      merge_y_iou: 0.7

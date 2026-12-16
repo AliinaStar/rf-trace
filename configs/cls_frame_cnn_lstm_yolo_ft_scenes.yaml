@@ -1,0 +1,37 @@
+# Stage 5, LSTM, of the fine-tuned YOLO chain on scenes v0 (#121): the track LSTM of
+# 2026-12-06-as-5-frame-cnn-lstm and the frame CNN it reads, not retrained, on the same greedy
+# tracks as cls_frame_cnn_vote_yolo_ft_scenes.yaml. That run's kernel output is not readable
+# with this account's key, so both weights come from the private dataset
+# alinastarchenko/rftrace-weights-lstm@v1 (the files of GitHub Release weights-2026-12-07:
+# track_lstm.pt, and frame_cnn-lstm.pt as frame_cnn.pt; sha256 as in its WEIGHTS.md), linked as
+# data/weights-lstm/. The lstm block is the trained run's (hidden 64). Predict only, CPU.
+#   uv run python scripts/kaggle_run.py --stage 5 --cpu --config configs/cls_frame_cnn_lstm_yolo_ft_scenes.yaml
+run_id: 2026-12-13-as-5-cnn-lstm-yolo-ft-scenes
+stage: 5
+question: does the LSTM name the drones of scenes more often than voting when the boxes come from the scenes fine-tuned YOLO?
+inputs:
+  - alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-scenes@k1   # tracks
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes
+  - alinastarchenko/rftrace-weights-lstm@v1   # track_lstm.pt + frame_cnn.pt
+seed: 0
+smoke: false
+classify:
+  backend: lstm
+  cell: lstm
+  crop_size: 64      # px, as the CNN was trained
+  weights: weights-lstm/frame_cnn.pt
+  cnn:               # the vote run's settings; batch_size is used for the feature pass
+    arch: resnet18
+    pretrained: true
+    epochs: 10
+    batch_size: 256
+    lr: 0.001
+  lstm:              # the trained LSTM's (2026-12-06-as-5-frame-cnn-lstm)
+    hidden: 64
+    layers: 1
+    max_len: 64
+    epochs: 30
+    batch_size: 128
+    lr: 0.001
+    weights: weights-lstm/track_lstm.pt

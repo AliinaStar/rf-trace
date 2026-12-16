@@ -1,0 +1,29 @@
+run_id: 2026-12-13-as-3-yolo-scenes-ft-rfuav
+date: 2026-12-14
+who: as
+stage: 3
+question: does the scenes fine-tuned YOLOv8n still find the bursts of the clean RFUAV
+  records?
+commit: 75ca5eb541886caee68a064fef76b2bb5cad9af9
+config: configs/det_yolov8n_tiles_scenes_ft_rfuav.yaml
+inputs:
+- martahr/rftrace-2026-12-01-mh-2-stft-512@k1
+- martahr/rftrace-raw@v2
+- rftrace-2026-12-13-as-3-yolo-tiles-scenes-ft@k1
+metrics:
+  map50: 0.23927207876451229
+baseline: 2026-12-04-mh-3-yolov8n-tiles
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-3-yolo-scenes-ft-rfuav@v1
+status: done
+conclusion: >-
+  Yes, it forgets a lot. The scenes fine-tuned weights (2026-12-13-as-3-yolo-tiles-scenes-ft),
+  not retrained, on the 37 clean RFUAV test records: map50 on whole frames 0.239 against 0.538
+  for the weights it started from (2026-12-04-mh-3-yolov8n-tiles). The kept boxes (conf 0.25)
+  find 27 335 of 61 276 true pieces (35 039 before), 33 941 missed, 43 873 false (14 684):
+  recall 0.446 (0.57) at precision 0.38 (0.70). mAP@0.5:0.95 on the test tiles 0.17 (0.39).
+  Recall per SNR level 0.13-0.91 (one or two packs of one model per level). With only boxes at
+  or above conf 0.25 joined across tiles frame AP50 is 0.325. So the fine-tune trades the clean
+  records for the scenes: a detector for both needs RFUAV and scenes in one training set, not a
+  fine-tune on scenes alone. Numbers from the kernel's diagnostics/detect_test.json. Run on
+  Alina's Kaggle account (alinastarchenko) on a P100, 34 min (inference and scoring on every
+  split).

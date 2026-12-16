@@ -1,0 +1,30 @@
+run_id: 2026-12-13-as-4-greedy-yolo-ft-c10-scenes
+date: 2026-12-14
+who: as
+stage: 4
+question: how does the greedy tracker do on the detections of the scenes fine-tuned
+  YOLO?
+commit: e09c07131e9aa7ccfa0d456e6ffa5d4220179f07
+config: configs/trk_greedy_yolo_ft_c10_scenes.yaml
+inputs:
+- alinastarchenko/rftrace-2026-12-13-as-3-yolo-scenes-ft-c10@k1
+metrics:
+  idf1: 0.18364197530864199
+  idf1_by_snr:
+    '0': 0.14950007935248374
+    '10': 0.20180697458414254
+baseline: 2026-12-13-as-4-greedy-yolo-ft-scenes
+artifacts: kaggle:alinastarchenko/rftrace-2026-12-13-as-4-greedy-yolo-ft-c10-scenes@v1
+status: done
+conclusion: >-
+  Worse than at conf 0.25. On the conf 0.1 detections of the scenes fine-tuned YOLO
+  (2026-12-13-as-3-yolo-scenes-ft-c10, the lower conf picked on val) greedy scores idf1 0.184 on
+  the 15 test scenes (0.150 at 0 dB, 0.202 at 10 dB) against 0.202 at conf 0.25. 7 617
+  detections in tracks, 7 879 true pieces missed, 4 969 false; MOTA -0.30 (-0.13), 860 id
+  switches. 60 tracks for 29 true transmitters, purity 0.729 (0.755), 32 tracks mixed. The extra
+  weak boxes are mostly false and glue tracks together. One-track-per-scene on the same boxes:
+  idf1 0.179 at purity 0.615. Scored on the laptop with `python -m rftrace.evaluate --stage 4
+  --split test` on the kernel's tracks/, the detections, the scenes' raw/*.json and
+  frames/*/meta.json; purity and the one-track-per-scene tracker with the functions of
+  notebooks/04_track/01_as_features_tuning.py. Levels are nominal (D12). Run on Alina's Kaggle
+  account (alinastarchenko), CPU, 6 s.

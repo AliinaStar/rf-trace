@@ -1,0 +1,32 @@
+# Stage 3, #121 (audit 2026-12-07, item 3): the tiled YOLOv8n trained on RFUAV
+# (2026-12-04-mh-3-yolov8n-tiles, map50 0.538 on RFUAV test, 0.066 on scenes test unchanged:
+# 2026-12-06-as-3-yolov8n-tiles-scenes) fine-tuned on the 70 train scenes of scenes v0 (15 val
+# scenes pick best.pt), scored on the 15 test scenes. Starts from its weights (`yolo.weights` is a
+# path under the data dir: `weights/yolo.pt` of that kernel output). The tile and NMS settings are
+# the RFUAV run's, so only the training data differ. Writes detections at conf 0.25 for every
+# split; det_yolov8n_tiles_scenes_ft_c*.yaml predict again at lower conf with these weights.
+# 30 epochs, max_hours caps the run (Kaggle: 12 h).
+#   uv run python scripts/kaggle_run.py --stage 3 --config configs/det_yolov8n_tiles_scenes_ft.yaml
+run_id: 2026-12-13-as-3-yolo-tiles-scenes-ft
+stage: 3
+question: does fine-tuning the tiled YOLOv8n on the train scenes let it find the bursts of the test scenes?
+inputs:
+  - martahr/rftrace-2026-12-04-mh-2-stft-512-scenes@k1   # frames
+  - martahr/rftrace-scenes-v0@v1   # raw/*.json of the scenes (labels, split, snr_db)
+  - martahr/rftrace-2026-12-04-mh-3-yolov8n-tiles@k1   # weights/yolo.pt: the starting weights
+seed: 0
+smoke: false
+detect:
+  backend: yolo
+  yolo:
+    weights: weights/yolo.pt   # 2026-12-04-mh-3-yolov8n-tiles, trained on RFUAV
+    epochs: 30
+    max_hours: 6
+    imgsz: 512            # px, a tile's own size, as the starting weights
+    batch_size: 16
+    conf: 0.25            # kept boxes in detections/
+    iou: 0.7              # NMS
+    tiles:
+      width: 512
+      overlap: 128
+      merge_y_iou: 0.7
