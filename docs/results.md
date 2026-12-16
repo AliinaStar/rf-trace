@@ -62,12 +62,18 @@ records: on RFUAV test map50 0.239 and recall 0.45, against 0.538 and 0.57 befor
 
 1. **Track beats frame on RFUAV.** Voting adds 12 pp over one box, the LSTM 15.5 pp; the LSTM
    is ahead of voting on oracle tracks and on YOLO tracks.
-2. **On clean records the cascade loses little** (`acc_e2e` 0.70 → 0.59). Under noise and on
-   scenes the detector is the bottleneck: map50 0.066–0.095 against 0.52–0.54 on clean records.
+2. **On clean records the loss from YOLO boxes depends on the classifier.** Against the oracle
+   chain, `acc_e2e` falls 0.70 → 0.59 with voting (26 → 22 of 37 drones) but not with the LSTM
+   (0.84 → 0.86, 31 → 32 of 37; one drone, so a tie, not a gain). Under noise and on scenes
+   detection collapses (map50 0.066–0.098 against 0.52–0.54 on clean records), but it is not what
+   limits `acc_e2e`. Under noise the CNN trained on clean records is: on oracle boxes `acc_e2e`
+   already drops to 0.28 (vote) and 0.34 (LSTM), and YOLO boxes take only 3–7 pp more. For scenes
+   see point 3.
 3. **On scenes the oracle chain scores below the YOLO chain** (0.138 vs 0.207). On oracle boxes
    greedy merges the drones of a scene (purity 0.62) and a merged track carries one name; on YOLO
-   boxes the tracks are purer (0.87). So on scenes the tracker costs more than the detector's
-   misses.
+   boxes the tracks are purer (0.87). So on scenes better boxes alone do not raise `acc_e2e`
+   (point 6 shows the same for the fine-tuned YOLO): the limits are merging in the tracker and
+   the CNN, which names few scene boxes right even when the boxes are perfect (`acc_frame` 0.157).
 4. **Scene rows are weak evidence:** 42–65 tracks and 29 drones (one drone ≈ 3.4 pp), and the
    CNN calls most scene tracks FUTABA.
 5. **idf1 misleads on scenes:** one track per scene scores 0.59, above greedy, so idf1 is read
