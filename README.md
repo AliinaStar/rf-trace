@@ -82,7 +82,7 @@ replaces step 1 and also puts the model weights into `runs/`.
 ### Check the numbers
 
 The release [`data-2026-12-17`](https://github.com/AliinaStar/rf-trace/releases/tag/data-2026-12-17)
-has the labels and the outputs of 34 runs, and the commands that re-score a chain from them.
+has the labels and the outputs of 43 runs, and the commands that re-score a chain from them.
 
 ## Data
 
@@ -93,10 +93,8 @@ Data and weights are not in git:
 | raw recordings (our subset is about 78 GB) | [RFUAV](https://huggingface.co/datasets/kitofrank/RFUAV), subset in `configs/data_rfuav_subset.yaml` |
 | labels, detections, tracks, results | release [`data-2026-12-17`](https://github.com/AliinaStar/rf-trace/releases/tag/data-2026-12-17) |
 | trained weights, demo record with its raw signal | release [`weights-2026-12-07`](https://github.com/AliinaStar/rf-trace/releases/tag/weights-2026-12-07) |
-| spectrograms, raw signal of the scenes | not published; stages 1–2 and the scene generator rebuild them |
-
-The outputs of nine runs, among them the LSTM runs on clean and noisy records, are not in the data
-release yet; their numbers are in the journal.
+| raw signal of the generated scenes (16 GB) | Kaggle dataset [`rftrace-scenes-v0`](https://www.kaggle.com/datasets/martahr/rftrace-scenes-v0) |
+| spectrograms | not published; stages 1–2 rebuild them from the recordings |
 
 Training and the full runs happen on Kaggle, because the laptops have no GPU:
 [kaggle/README.md](kaggle/README.md).
